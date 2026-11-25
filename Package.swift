@@ -13,6 +13,8 @@ let package = Package(
         // UIKit-free session logic of the app (connection lifecycle, reconnect, TOFU, typing).
         .library(name: "DuoVNCSession", targets: ["DuoVNCSession"]),
         .executable(name: "rfbprobe", targets: ["rfbprobe"]),
+        // Standalone demo-desktop mock server that logs client input as JSONL, plus checks over the log.
+        .executable(name: "rfbmock", targets: ["rfbmock"]),
     ],
     targets: [
         .target(name: "RFBBase"),
@@ -24,11 +26,14 @@ let package = Package(
         .target(name: "DuoVNCKit"),
         .target(name: "DuoVNCSession", dependencies: ["RFBCore", "RFBMockServer", "DuoVNCKit"]),
         .executableTarget(name: "rfbprobe", dependencies: ["RFBCore", "RFBMockServer"]),
+        .target(name: "RFBMockOracle", dependencies: ["RFBMockServer"]),
+        .executableTarget(name: "rfbmock", dependencies: ["RFBMockServer", "RFBMockOracle"]),
         .testTarget(name: "RFBBaseTests", dependencies: ["RFBBase"]),
         .testTarget(name: "RFBSecurityTests", dependencies: ["RFBSecurity"]),
         .testTarget(name: "RFBDecodersTests", dependencies: ["RFBDecoders"]),
         .testTarget(name: "RFBClientTests", dependencies: ["RFBClient"]),
         .testTarget(name: "RFBMockServerTests", dependencies: ["RFBMockServer"]),
+        .testTarget(name: "RFBMockOracleTests", dependencies: ["RFBMockOracle", "RFBMockServer", "RFBCore"]),
         .testTarget(name: "DuoVNCKitTests", dependencies: ["DuoVNCKit"]),
         .testTarget(name: "DuoVNCSessionTests", dependencies: ["DuoVNCSession", "RFBCore", "RFBMockServer", "DuoVNCKit"]),
         .testTarget(name: "RFBCoreTests", dependencies: ["RFBCore", "RFBMockServer"]),

@@ -46,6 +46,9 @@ public struct MockServerConfiguration: Sendable {
     public var sceneFactory: @Sendable (_ width: Int, _ height: Int) -> any MockScene
     /// Maximum number of entries kept in `receivedEvents` / `sentUpdates` (oldest dropped). 0 = record nothing.
     public var eventLogLimit: Int
+    /// Called with every received event as it arrives, independent of `eventLogLimit` (e.g. to stream
+    /// events to a file). Runs on the connection's reader task; keep it short.
+    public var eventObserver: (@Sendable (MockEvent) -> Void)?
 
     public init(width: Int = 1280, height: Int = 800, desktopName: String = "Duo VNC Mock",
                 versionLine: String = "RFB 003.008\n", security: MockSecurity = .none,
@@ -53,6 +56,7 @@ public struct MockServerConfiguration: Sendable {
                 supportedEncodings: Set<Int32> = MockServerConfiguration.allEncodings,
                 useLastRect: Bool = false,
                 eventLogLimit: Int = 10_000,
+                eventObserver: (@Sendable (MockEvent) -> Void)? = nil,
                 sceneFactory: @escaping @Sendable (_ width: Int, _ height: Int) -> any MockScene = { _, _ in TestPatternScene() }) {
         self.width = width
         self.height = height
@@ -63,6 +67,7 @@ public struct MockServerConfiguration: Sendable {
         self.supportedEncodings = supportedEncodings
         self.useLastRect = useLastRect
         self.eventLogLimit = eventLogLimit
+        self.eventObserver = eventObserver
         self.sceneFactory = sceneFactory
     }
 

@@ -73,7 +73,27 @@ xcrun simctl launch booted com.lanjunq.duovnc -DuoVNCDemo
 Debug builds can also connect straight to a server without touching the screen, which is useful in the
 simulator: launch with the environment variables `DUOVNC_AUTO_HOST`, `DUOVNC_AUTO_USER`,
 `DUOVNC_AUTO_PASS` and optionally `DUOVNC_AUTO_KEY` (the pinned key fingerprint), each prefixed with
-`SIMCTL_CHILD_` when passed through `simctl launch`.
+`SIMCTL_CHILD_` when passed through `simctl launch`. `DUOVNC_AUTO_VNC_PASS` instead of USER/PASS logs
+in with a VNC password; `DUOVNC_AUTO_PORT` overrides 5900.
+
+Input oracle (checking gestures without screenshots): `rfbmock` serves the demo desktop over TCP and
+appends every pointer and key event it receives to a JSONL file; `scripts/oracle.sh` wires it to the
+simulator and checks the log.
+
+```sh
+zsh scripts/oracle.sh up               # Debug build, simulator "iPhone Duo oracle", rfbmock on 127.0.0.1:5999, app auto-connects
+N=$(zsh scripts/oracle.sh mark)        # log position before the gesture
+# ...inject a gesture (tap, swipe, two-finger tap)...
+zsh scripts/oracle.sh check --from $N clicks 1   # or: moves-only, no-buttons, no-keys, clicks 2, right-click, drag
+zsh scripts/oracle.sh summary --from $N          # the reduced sequence (moves merged, press/release, keys)
+zsh scripts/oracle.sh down
+```
+
+`ORACLE_SIM` picks another simulator by name. Standalone server: `swift run rfbmock serve [--port N]
+[--events PATH] [--bind ADDR]` (binds 127.0.0.1 unless told otherwise; set `RFBMOCK_VNC_PASSWORD` to
+require a VNC password). Current limit: touches can only be injected through the Claude iOS Simulator
+control tool, and a newly created simulator needs the owner's one-time approval before that tool may
+drive it.
 
 ## Using it with a Mac
 

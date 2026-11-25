@@ -101,6 +101,7 @@ public final class MockRFBServer: @unchecked Sendable {
     // MARK: Internal
 
     func record(_ e: MockEvent) {
+        configuration.eventObserver?(e)
         let limit = configuration.eventLogLimit
         guard limit > 0 else { return }
         lock.withLock {

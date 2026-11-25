@@ -2,7 +2,7 @@ import Foundation
 import Network
 import RFBBase
 
-/// Accepts TCP connections on 127.0.0.1 and serves each with a `MockRFBServer` (Network.framework).
+/// Accepts TCP connections (on 127.0.0.1 unless told otherwise) and serves each with a `MockRFBServer` (Network.framework).
 public final class MockRFBListener: @unchecked Sendable {
     public let server: MockRFBServer
     private let queue = DispatchQueue(label: "duovnc.mock.listener")
@@ -18,11 +18,12 @@ public final class MockRFBListener: @unchecked Sendable {
     /// The bound port once `start` returned, else nil.
     public var port: UInt16? { lock.withLock { _port } }
 
-    /// Starts listening on 127.0.0.1:`port` (0 = ephemeral) and returns the bound port.
-    public func start(port: UInt16 = 0) async throws -> UInt16 {
+    /// Starts listening on `host`:`port` (0 = ephemeral) and returns the bound port. The default
+    /// host keeps the server reachable from this machine only.
+    public func start(port: UInt16 = 0, host: String = "127.0.0.1") async throws -> UInt16 {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
-        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port) ?? .any)
+        params.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? .any)
         let l: NWListener
         do {
             l = try NWListener(using: params)
