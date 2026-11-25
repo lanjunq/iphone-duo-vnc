@@ -8,6 +8,8 @@ public enum SessionGesture: Equatable, Sendable, CaseIterable {
     case twoFingerTap
     case twoFingerPan
     case pinch
+    /// Three or more fingers (`PointerEngine` multi-finger swipe).
+    case multiFinger
 }
 
 /// What a gesture does.
@@ -30,8 +32,8 @@ public enum GestureRoute: Equatable, Sendable {
 /// - `.pointer` (trackpad): every gesture keeps its trackpad meaning, pinch zooms the view. Locked, only
 ///   the pinch (local zoom and pan) remains.
 /// - `.view` (upper half in the laptop posture): one finger and two fingers pan the view, pinch zooms
-///   it, a two-finger tap does nothing; taps never click. The same when locked, since nothing here
-///   reaches the remote side.
+///   it, a two-finger tap and a multi-finger swipe do nothing; taps never click. The same when locked,
+///   since nothing here reaches the remote side.
 public struct GestureRouter: Equatable, Sendable {
     public var inputLocked: Bool
 
@@ -54,7 +56,7 @@ public struct GestureRouter: Equatable, Sendable {
             switch gesture {
             case .oneFinger, .twoFingerPan: return .panView
             case .pinch: return .zoomView
-            case .twoFingerTap: return .ignore
+            case .twoFingerTap, .multiFinger: return .ignore
             }
         case .pointer:
             if gesture == .pinch { return .zoomView }

@@ -20,6 +20,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `SessionViewController.swift` | session screen: view tree, layout, toolbar, hardware keyboard, loading overlay, TOFU alert |
 | `PointerInputController.swift` | pointer input: recognizers, gesture routing, `PointerEngine` → `SessionController`, viewport, cursor, loupe, zoom badge, haptics; the test drivers' way into it |
 | `OneFingerTouchRecognizer.swift` | forwards the raw one-finger touch stream (location + timestamp) to `PointerEngine`, which classifies it |
+| `MultiFingerTouchRecognizer.swift` | forwards the stream of three or more fingers (count, centroid, timestamp) to `PointerEngine`, which recognizes swipes |
 | `GestureScriptPlayer.swift` | Debug only: plays a scripted touch timeline into the gesture handlers, for `scripts/gesture-regression.sh` |
 | `FramebufferMetalView.swift` | MTKView renderer, shader compiled at runtime from a string |
 | `CursorOverlayView.swift`, `LoupeView.swift`, `ConnectionHUDView.swift` | overlays |
@@ -147,7 +148,7 @@ It boots the worktree's simulator, builds the Debug app, starts `rfbmock` on a f
 the app with `DUOVNC_GESTURE_SCRIPT` pointing at a touch timeline expanded from
 `scripts/gesture-scenarios.json`. The app's gesture-script player (`App/GestureScriptPlayer.swift`,
 Debug only) plays each scenario at real speed into the same entry points the recognizers use (the
-one-finger stream into `PointerEngine`; the two-finger tap, scroll and pinch handlers via stand-in
+one-finger and multi-finger streams into `PointerEngine`; the two-finger tap, scroll and pinch handlers via stand-in
 recognizers), after the same pointer-area filter, and taps toolbar, category-row and key-strip keys
 through `UIControl` actions. Clipboard markers on the wire delimit each scenario, so `rfbmock gestures check` checks
 every scenario's own slice of the log, prints PASS / FAIL with the reduced events of failures, and
@@ -190,7 +191,8 @@ launching with `-showsPerformanceStats YES` (a UserDefaults argument, any build)
    it changed.
 4. Gestures: the picture works as a trackpad. Slide one finger to move the cursor (loupe shows the
    exact pixel), tap to click at the cursor, tap twice to double-click, tap then touch again and slide
-   to drag. Two-finger tap = right click, two-finger drag = scroll, pinch = zoom.
+   to drag. Two-finger tap = right click, two-finger drag = scroll, pinch = zoom; three-finger swipes press the
+   Mac's Mission Control and Spaces shortcuts (up ⌃↑, down ⌃↓, left ⌃→, right ⌃←).
 5. Passwords: 密码 opens a secure field (AutoFill works). 发送 types it as key presses; 发送并回车 adds
    Return. Nothing goes through the clipboard or into logs.
 6. Dictation: 键盘 ▸ 口述 opens a text panel with the system keyboard; dictate with its microphone

@@ -8,7 +8,8 @@ import UIKit.UIGestureRecognizerSubclass
 // `rfbmock gestures expand`, shape documented in Sources/RFBMockOracle/GestureRegression.swift).
 // Once the session delivers input, the player plays each scenario on the main thread at its real
 // timing and feeds the events into the session screen's gesture handlers: the one-finger stream goes
-// to the same call the `OneFingerTouchRecognizer` action makes, and the two-finger tap, scroll and
+// to the same call the `OneFingerTouchRecognizer` action makes, the multi-finger stream to the same
+// call the `MultiFingerTouchRecognizer` action makes, and the two-finger tap, scroll and
 // pinch handlers receive stand-in recognizers that report the scripted state, location, translation
 // and scale. Every touch-down first goes through the same pointer-area filter as the real recognizers
 // (`gestureRecognizer(_:shouldReceive:)`), and a touch that lands on a control taps that control.
@@ -45,6 +46,8 @@ protocol GestureScriptPointer: AnyObject {
     /// Whether a touch landing at `point` would reach the pointer recognizers.
     func scriptAcceptsPointerTouch(at point: CGPoint) -> Bool
     func scriptOneFinger(_ state: UIGestureRecognizer.State, at point: CGPoint, timestamp: TimeInterval)
+    /// The multi-finger stream: `fingers` fingers down with their centroid at `point`.
+    func scriptMultiFinger(_ state: UIGestureRecognizer.State, at point: CGPoint, fingers: Int, timestamp: TimeInterval)
     func scriptTwoFingerTap(_ recognizer: UITapGestureRecognizer)
     func scriptScroll(_ recognizer: UIPanGestureRecognizer)
     func scriptPinch(_ recognizer: UIPinchGestureRecognizer)
@@ -70,6 +73,7 @@ private struct ScriptEvent: Decodable {
     var y: Double
     var spread: Double?
     var scale: Double?
+    var fingers: Int?
 }
 
 @MainActor
@@ -176,6 +180,7 @@ final class GestureScriptPlayer {
 
     private var oneFinger: OneFingerTarget = .none
     private var twoFingerAccepted: Bool = false
+    private var multiFingerAccepted: Bool = false
     private let tap: ScriptedTapRecognizer = ScriptedTapRecognizer(target: nil, action: nil)
     private let pan: ScriptedPanRecognizer = ScriptedPanRecognizer(target: nil, action: nil)
     private let pinch: ScriptedPinchRecognizer = ScriptedPinchRecognizer(target: nil, action: nil)
@@ -238,6 +243,11 @@ final class GestureScriptPlayer {
                 break
             }
             if phase == .ended || phase == .cancelled { oneFinger = .none }
+        case "multi":
+            let fingers: Int = e.fingers ?? 3
+            if phase == .began { multiFingerAccepted = fingersAccepted(e, count: fingers) }
+            guard multiFingerAccepted else { return }
+            host.scriptPointer.scriptMultiFinger(phase, at: p, fingers: fingers, timestamp: timestamp)
         case "two-tap":
             guard bothFingersAccepted(e) else { return }
             tap.configure(root: host.scriptRootView, location: p, state: .ended)
@@ -257,11 +267,16 @@ final class GestureScriptPlayer {
         }
     }
 
-    private func bothFingersAccepted(_ e: ScriptEvent) -> Bool {
-        guard let host else { return false }
-        let half: Double = (e.spread ?? 40) / 2
-        return host.scriptPointer.scriptAcceptsPointerTouch(at: point(e, dx: -half))
-            && host.scriptPointer.scriptAcceptsPointerTouch(at: point(e, dx: half))
+    private func bothFingersAccepted(_ e: ScriptEvent) -> Bool { fingersAccepted(e, count: 2) }
+
+    /// Whether every one of `count` fingers in a row `spread` pt wide (default 40) around the point
+    /// reaches the pointer recognizers.
+    private func fingersAccepted(_ e: ScriptEvent, count: Int) -> Bool {
+        guard let host, count >= 2 else { return false }
+        let spread: Double = e.spread ?? 40
+        return (0..<count).allSatisfy { (i: Int) -> Bool in
+            host.scriptPointer.scriptAcceptsPointerTouch(at: point(e, dx: spread * (Double(i) / Double(count - 1) - 0.5)))
+        }
     }
 }
 

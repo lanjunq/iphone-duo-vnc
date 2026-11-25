@@ -37,10 +37,12 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
     /// The route of the gestures in progress, fixed when each began.
     private var oneFingerRoute: GestureRoute = .ignore
     private var scrollRoute: GestureRoute = .ignore
+    private var multiFingerRoute: GestureRoute = .ignore
     private var lastViewPanLocation: CGPoint = .zero
     /// The region the current pinch began in (whether its end may bring the cursor back).
     private var pinchRegion: TouchRegion = .none
     private weak var oneFinger: OneFingerTouchRecognizer?
+    private weak var multiFinger: MultiFingerTouchRecognizer?
     private weak var framebuffer: Framebuffer?
     private var isStopped: Bool = false
     private let impact: UIImpactFeedbackGenerator = UIImpactFeedbackGenerator(style: .medium)
@@ -108,6 +110,7 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
         apply(engine.cancel())
         if oneFingerRoute == .trackpad { oneFingerRoute = .ignore }
         if scrollRoute == .trackpad { scrollRoute = .ignore }
+        if multiFingerRoute == .trackpad { multiFingerRoute = .ignore }
     }
 
     /// The session screen closed: cancels the gesture under way and stops the test drivers.
@@ -144,9 +147,17 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
 
         let pinch: UIPinchGestureRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
 
+        // Three or more fingers: the raw stream goes to the engine, which recognizes swipes. A touch
+        // sequence that had three fingers is never a two-finger tap (the tap waits for this to fail,
+        // which it does as the last finger of a sequence that stayed below three lifts).
+        let multiFinger: MultiFingerTouchRecognizer = MultiFingerTouchRecognizer(target: self, action: #selector(handleMultiFinger(_:)))
+        multiFinger.cancelsTouchesInView = false
+        self.multiFinger = multiFinger
+        twoFingerTap.require(toFail: multiFinger)
+
         // On the root view, so that touches on the touchpad outside the desktop reach them too; locations
         // are still taken in the desktop view (the pointer only uses their movement).
-        let all: [UIGestureRecognizer] = [oneFinger, twoFingerTap, scroll, pinch]
+        let all: [UIGestureRecognizer] = [oneFinger, twoFingerTap, scroll, pinch, multiFinger]
         for recognizer in all {
             recognizer.delegate = self
             views.root.addGestureRecognizer(recognizer)
@@ -175,8 +186,9 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         // The one-finger stream begins on touch-down; it must not block the two-finger recognizers,
-        // which cancel it when the second finger lands.
-        gestureRecognizer === oneFinger || other === oneFinger
+        // which cancel it when the second finger lands. The multi-finger stream runs alongside the
+        // two-finger recognizers; the engine ignores them once it has begun.
+        gestureRecognizer === oneFinger || other === oneFinger || gestureRecognizer === multiFinger || other === multiFinger
     }
 
     @objc private func handleOneFinger(_ recognizer: OneFingerTouchRecognizer) {
@@ -240,6 +252,35 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
             apply(engine.oneFingerCancelled())
         default:
             break
+        }
+    }
+
+    @objc private func handleMultiFinger(_ recognizer: MultiFingerTouchRecognizer) {
+        let sample: TouchSample = TouchSample(location: recognizer.centroid(in: views.desktop), timestamp: recognizer.timestamp)
+        deliverMultiFinger(recognizer.state, sample, fingers: recognizer.fingerCount,
+                           rootPoint: recognizer.centroid(in: views.root))
+    }
+
+    /// The multi-finger stream: into the engine on the trackpad (unlocked), nowhere else; where the
+    /// fingers' centroid was when the third one landed decides.
+    private func deliverMultiFinger(_ state: UIGestureRecognizer.State, _ sample: TouchSample, fingers: Int, rootPoint: CGPoint) {
+        if state == .began {
+            multiFingerRoute = route(.multiFinger, at: rootPoint)
+        }
+        if multiFingerRoute == .trackpad {
+            switch state {
+            case .began:
+                apply(engine.multiFingerBegan(sample, fingers: fingers))
+            case .changed:
+                apply(engine.multiFingerMoved(sample, fingers: fingers))
+            case .ended, .cancelled, .failed:
+                apply(engine.multiFingerEnded())
+            default:
+                break
+            }
+        }
+        if state == .ended || state == .cancelled || state == .failed {
+            multiFingerRoute = .ignore
         }
     }
 
@@ -317,6 +358,7 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
         var pointer: Bool = false
         var press: Bool = false
         var scroll: Bool = false
+        var keys: Bool = false
         for action in actions {
             switch action {
             case .sendPointer(_, _, let buttons):
@@ -324,6 +366,8 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
                 if !buttons.isEmpty { press = true }
             case .sendScroll:
                 scroll = true
+            case .sendKeys:
+                keys = true
             case .viewportChanged, .loupe, .feedback:
                 break
             }
@@ -335,6 +379,8 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
             signposter.emitEvent(PerfSignposts.touch, "move")
         } else if scroll {
             signposter.emitEvent(PerfSignposts.touch, "scroll")
+        } else if keys {
+            signposter.emitEvent(PerfSignposts.touch, "swipe")
         }
     }
 
@@ -374,7 +420,7 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
 
     private func giveFeedback(_ kind: PointerFeedback) {
         switch kind {
-        case .click, .doubleClick, .rightClick:
+        case .click, .doubleClick, .rightClick, .swipe:
             impact.impactOccurred()
         case .dragBegan, .dragEnded:
             impact.impactOccurred(intensity: 0.6)
@@ -478,6 +524,11 @@ extension PointerInputController: GestureScriptPointer {
     func scriptOneFinger(_ state: UIGestureRecognizer.State, at point: CGPoint, timestamp: TimeInterval) {
         deliverOneFinger(state, TouchSample(location: views.root.convert(point, to: views.desktop), timestamp: timestamp),
                          rootPoint: point)
+    }
+
+    func scriptMultiFinger(_ state: UIGestureRecognizer.State, at point: CGPoint, fingers: Int, timestamp: TimeInterval) {
+        deliverMultiFinger(state, TouchSample(location: views.root.convert(point, to: views.desktop), timestamp: timestamp),
+                           fingers: fingers, rootPoint: point)
     }
 
     func scriptTwoFingerTap(_ recognizer: UITapGestureRecognizer) { handleTwoFingerTap(recognizer) }

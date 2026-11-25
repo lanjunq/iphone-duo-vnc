@@ -310,6 +310,171 @@
       ]
     },
     {
+      "name": "three-finger-swipe-up",
+      "about": "three fingers up = ⌃↑ (Mission Control), once, even for a long swipe; nothing else",
+      "gesture": [
+        {
+          "op": "multi-finger-swipe",
+          "at": "desktop",
+          "by": [
+            0,
+            -300
+          ],
+          "duration": 0.5
+        }
+      ],
+      "expect": [
+        [
+          "key-sequence",
+          "0xffe3+",
+          "0xff52+",
+          "0xff52-",
+          "0xffe3-"
+        ]
+      ]
+    },
+    {
+      "name": "three-finger-swipe-down",
+      "about": "three fingers down = ⌃↓ (App Exposé)",
+      "gesture": [
+        {
+          "op": "multi-finger-swipe",
+          "at": "desktop",
+          "by": [
+            0,
+            150
+          ],
+          "duration": 0.3
+        }
+      ],
+      "expect": [
+        [
+          "key-sequence",
+          "0xffe3+",
+          "0xff54+",
+          "0xff54-",
+          "0xffe3-"
+        ]
+      ]
+    },
+    {
+      "name": "three-finger-swipe-left",
+      "about": "three fingers left = ⌃→ (the space on the right, as on a Mac trackpad)",
+      "gesture": [
+        {
+          "op": "multi-finger-swipe",
+          "at": "desktop",
+          "by": [
+            -150,
+            0
+          ],
+          "duration": 0.3
+        }
+      ],
+      "expect": [
+        [
+          "key-sequence",
+          "0xffe3+",
+          "0xff53+",
+          "0xff53-",
+          "0xffe3-"
+        ]
+      ]
+    },
+    {
+      "name": "three-finger-swipe-right",
+      "about": "three fingers right = ⌃← (the space on the left)",
+      "gesture": [
+        {
+          "op": "multi-finger-swipe",
+          "at": "desktop",
+          "by": [
+            150,
+            0
+          ],
+          "duration": 0.3
+        }
+      ],
+      "expect": [
+        [
+          "key-sequence",
+          "0xffe3+",
+          "0xff51+",
+          "0xff51-",
+          "0xffe3-"
+        ]
+      ]
+    },
+    {
+      "name": "three-finger-tap",
+      "about": "a three-finger tap and a three-finger nudge below the swipe distance send nothing: no click, no right click",
+      "gesture": [
+        {
+          "op": "multi-finger-tap",
+          "at": "desktop"
+        },
+        {
+          "op": "wait",
+          "duration": 0.5
+        },
+        {
+          "op": "multi-finger-swipe",
+          "at": "desktop",
+          "by": [
+            0,
+            -30
+          ],
+          "duration": 0.3
+        }
+      ],
+      "expect": [
+        [
+          "nothing"
+        ]
+      ]
+    },
+    {
+      "name": "scroll-then-third-finger",
+      "about": "a third finger joining a two-finger scroll ends the scroll: the swipe presses ⌃↓ and the two scrolling fingers send nothing more",
+      "setup": [
+        {
+          "op": "two-finger-swipe",
+          "at": "desktop",
+          "by": [
+            0,
+            -60
+          ],
+          "duration": 0.3,
+          "end": "hold"
+        }
+      ],
+      "gesture": [
+        {
+          "op": "multi-finger-swipe",
+          "at": "desktop",
+          "offset": [
+            0,
+            -60
+          ],
+          "by": [
+            0,
+            150
+          ],
+          "duration": 0.4,
+          "from": "scroll"
+        }
+      ],
+      "expect": [
+        [
+          "key-sequence",
+          "0xffe3+",
+          "0xff54+",
+          "0xff54-",
+          "0xffe3-"
+        ]
+      ]
+    },
+    {
       "name": "slide-cancelled",
       "about": "a slide cancelled by the system mid-way leaves nothing pressed",
       "gesture": [
@@ -465,7 +630,7 @@
     },
     {
       "name": "locked-input",
-      "about": "after 锁定: a slide, a tap, a two-finger tap, a two-finger scroll and the 手势 key send nothing",
+      "about": "after 锁定: a slide, a tap, a two-finger tap, a two-finger scroll, a three-finger swipe and the 手势 key send nothing",
       "setup": [
         {
           "op": "tap",
@@ -506,6 +671,15 @@
             -60
           ],
           "duration": 0.4
+        },
+        {
+          "op": "multi-finger-swipe",
+          "at": "desktop",
+          "by": [
+            0,
+            -150
+          ],
+          "duration": 0.3
         },
         {
           "op": "tap",

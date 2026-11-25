@@ -448,7 +448,8 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         let (c, s) = await connected()
         c.setInputLocked(true)
         #expect(c.isInputLocked)
-        c.apply([.sendPointer(x: 1, y: 2, buttons: [.left]), .sendScroll(x: 1, y: 2, deltaX: 0, deltaY: 1, buttons: [])])
+        c.apply([.sendPointer(x: 1, y: 2, buttons: [.left]), .sendScroll(x: 1, y: 2, deltaX: 0, deltaY: 1, buttons: []),
+                 .sendKeys(TrackpadSwipe.up.keyCombo)])
         c.typeText("abc")
         c.press(.escape)
         c.sendKeyEvents([KeyEvent(keysym: 0x61, down: true)])
@@ -469,6 +470,14 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         c.setInputLocked(false)
         c.press(.escape)
         #expect(await waitUntil { keyEvents(s).count == 2 })
+        c.close()
+    }
+
+    @Test func swipeShortcutsArePressedAsOneCombination() async {
+        let (c, s) = await connected()
+        c.apply([.sendKeys(TrackpadSwipe.left.keyCombo), .feedback(.swipe)])
+        #expect(await waitUntil { keyEvents(s).count == 4 })
+        #expect(keyEvents(s) == TrackpadSwipe.left.keyCombo.keyEvents)
         c.close()
     }
 

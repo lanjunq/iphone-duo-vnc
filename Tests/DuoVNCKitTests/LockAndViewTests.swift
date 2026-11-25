@@ -6,12 +6,12 @@ import Testing
 @Suite struct GestureRouterTests {
     @Test func pointerRegionIsTheTrackpadUntilLocked() {
         let open = GestureRouter()
-        for g in [SessionGesture.oneFinger, .twoFingerTap, .twoFingerPan] {
+        for g in [SessionGesture.oneFinger, .twoFingerTap, .twoFingerPan, .multiFinger] {
             #expect(open.route(g, in: .pointer) == .trackpad)
         }
         #expect(open.route(.pinch, in: .pointer) == .zoomView)
         let locked = GestureRouter(inputLocked: true)
-        for g in [SessionGesture.oneFinger, .twoFingerTap, .twoFingerPan] {
+        for g in [SessionGesture.oneFinger, .twoFingerTap, .twoFingerPan, .multiFinger] {
             #expect(locked.route(g, in: .pointer) == .ignore)
         }
         // Looking closer stays possible while locked.
@@ -24,6 +24,7 @@ import Testing
             #expect(router.route(.twoFingerPan, in: .view) == .panView)
             #expect(router.route(.pinch, in: .view) == .zoomView)
             #expect(router.route(.twoFingerTap, in: .view) == .ignore)
+            #expect(router.route(.multiFinger, in: .view) == .ignore)
             for g in SessionGesture.allCases { #expect(router.route(g, in: .view) != .trackpad) }
         }
     }

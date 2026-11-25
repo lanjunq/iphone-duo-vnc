@@ -59,10 +59,15 @@ public struct GestureScenario: Codable, Equatable, Sendable {
 ///   then lifts; `end: "cancel"` cancels the touch (system interruption) instead of lifting.
 /// - `wait`: nothing for `duration` seconds.
 /// - `two-finger-tap`: two fingers `spread` pt apart (default 40) tap (`duration`, default 0.1 s).
-/// - `two-finger-swipe`: two fingers move by `by` in `duration` seconds.
+/// - `two-finger-swipe`: two fingers move by `by` in `duration` seconds; `end: "hold"` leaves them
+///   down and the scroll running (for a following `multi-finger-swipe` with `from: "scroll"`).
 /// - `pinch`: two fingers spread to `scale` times their distance (default 80 pt) in `duration` seconds.
-/// Two-finger steps start, as on a real screen, with the first finger landing alone and being
-/// cancelled when the second one lands.
+/// - `multi-finger-swipe`: `fingers` fingers (default 3) in a row `spread` pt wide (default 80) move
+///   by `by` in `duration` seconds, then lift. `from: "scroll"`: the extra fingers join two that are
+///   already scrolling, which keep reporting their scroll until they lift too.
+/// - `multi-finger-tap`: `fingers` fingers (default 3) down and up in place (`duration`, default 0.1 s).
+/// Two- and multi-finger steps start, as on a real screen, with the first finger landing alone and
+/// being cancelled when the second one lands.
 public struct GestureOp: Codable, Equatable, Sendable {
     public var op: String
     public var at: String?
@@ -72,9 +77,11 @@ public struct GestureOp: Codable, Equatable, Sendable {
     public var scale: Double?
     public var spread: Double?
     public var end: String?
+    public var fingers: Int?
+    public var from: String?
 
     public init(op: String, at: String? = nil, offset: [Double]? = nil, by: [Double]? = nil, duration: Double? = nil,
-                scale: Double? = nil, spread: Double? = nil, end: String? = nil) {
+                scale: Double? = nil, spread: Double? = nil, end: String? = nil, fingers: Int? = nil, from: String? = nil) {
         self.op = op
         self.at = at
         self.offset = offset
@@ -83,6 +90,8 @@ public struct GestureOp: Codable, Equatable, Sendable {
         self.scale = scale
         self.spread = spread
         self.end = end
+        self.fingers = fingers
+        self.from = from
     }
 }
 
@@ -101,9 +110,11 @@ public struct GesturePlayback: Codable, Equatable, Sendable {
 }
 
 /// One timed input event. `t` is seconds from the start of its phase (setup or gesture).
-/// `kind`: `one` (one-finger stream), `two-tap`, `scroll` (two-finger drag) or `pinch`.
+/// `kind`: `one` (one-finger stream), `two-tap`, `scroll` (two-finger drag), `pinch` or `multi`
+/// (the stream of `fingers` fingers, three or more).
 /// `phase`: `began`, `moved`, `ended` or `cancelled` (`two-tap` only has `ended`).
-/// The point (`at` + `x`, `y`) is the finger, or the centroid of two fingers `spread` pt apart.
+/// The point (`at` + `x`, `y`) is the finger, or the centroid of the fingers, which lie in a row
+/// `spread` pt wide.
 public struct GestureEvent: Codable, Equatable, Sendable {
     public var t: Double
     public var kind: String
@@ -113,6 +124,7 @@ public struct GestureEvent: Codable, Equatable, Sendable {
     public var y: Double
     public var spread: Double?
     public var scale: Double?
+    public var fingers: Int?
 }
 
 public enum GestureExpansion {
@@ -145,9 +157,15 @@ public enum GestureExpansion {
             guard off.count == 2 else { throw fail("offset needs [x, y]") }
             let x0: Double = off[0], y0: Double = off[1]
             func ev(_ time: Double, _ kind: String, _ phase: String, _ x: Double, _ y: Double,
-                    spread: Double? = nil, scale: Double? = nil) -> GestureEvent {
+                    spread: Double? = nil, scale: Double? = nil, fingers: Int? = nil) -> GestureEvent {
                 GestureEvent(t: (time * 10000).rounded() / 10000, kind: kind, phase: phase, at: anchor,
-                             x: (x * 100).rounded() / 100, y: (y * 100).rounded() / 100, spread: spread, scale: scale)
+                             x: (x * 100).rounded() / 100, y: (y * 100).rounded() / 100, spread: spread, scale: scale,
+                             fingers: fingers)
+            }
+            func fingerCount() throws -> Int {
+                let n: Int = op.fingers ?? 3
+                guard n >= 3 else { throw fail("fingers must be at least 3") }
+                return n
             }
             func by() throws -> (Double, Double) {
                 guard let b = op.by, b.count == 2 else { throw fail("needs by: [dx, dy]") }
@@ -212,8 +230,44 @@ public enum GestureExpansion {
                     let f: Double = Double(k) / Double(n)
                     out.append(ev(start + Double(k) * d / Double(n), "scroll", "moved", x0 + dx * f, y0 + dy * f, spread: spread))
                 }
-                out.append(ev(start + d + dt, "scroll", "ended", x0 + dx, y0 + dy, spread: spread))
+                switch op.end ?? "lift" {
+                case "lift": out.append(ev(start + d + dt, "scroll", "ended", x0 + dx, y0 + dy, spread: spread))
+                case "hold": break
+                default: throw fail("end must be lift or hold")
+                }
                 t = start + d + dt
+            case "multi-finger-swipe":
+                let d: Double = try duration(nil)
+                let (dx, dy): (Double, Double) = try by()
+                let fingers: Int = try fingerCount()
+                let spread: Double = op.spread ?? 80
+                let n: Int = max(1, Int((d * sampleRate).rounded()))
+                let withScroll: Bool
+                switch op.from {
+                case nil: withScroll = false
+                case "scroll": withScroll = true
+                default: throw fail("from must be scroll")
+                }
+                if !withScroll { firstFinger(spread) }
+                let start: Double = withScroll ? t : t + 0.033
+                out.append(ev(start, "multi", "began", x0, y0, spread: spread, fingers: fingers))
+                for k in 1...n {
+                    let f: Double = Double(k) / Double(n)
+                    let time: Double = start + Double(k) * d / Double(n)
+                    out.append(ev(time, "multi", "moved", x0 + dx * f, y0 + dy * f, spread: spread, fingers: fingers))
+                    if withScroll { out.append(ev(time, "scroll", "moved", x0 + dx * f, y0 + dy * f)) }
+                }
+                out.append(ev(start + d + dt, "multi", "ended", x0 + dx, y0 + dy, spread: spread, fingers: 0))
+                if withScroll { out.append(ev(start + d + dt, "scroll", "ended", x0 + dx, y0 + dy)) }
+                t = start + d + dt
+            case "multi-finger-tap":
+                let d: Double = try duration(0.1)
+                let fingers: Int = try fingerCount()
+                let spread: Double = op.spread ?? 80
+                firstFinger(spread)
+                out.append(ev(t + 0.033, "multi", "began", x0, y0, spread: spread, fingers: fingers))
+                out.append(ev(t + d, "multi", "ended", x0, y0, spread: spread, fingers: 0))
+                t += d
             case "pinch":
                 let d: Double = try duration(nil)
                 guard let scale = op.scale, scale.isFinite, scale > 0 else { throw fail("needs a positive scale") }
@@ -229,7 +283,7 @@ public enum GestureExpansion {
                 out.append(ev(start + d + dt, "pinch", "ended", x0, y0, spread: spread * scale, scale: scale))
                 t = start + d + dt
             default:
-                throw fail("unknown step (tap, hold, swipe, wait, two-finger-tap, two-finger-swipe, pinch)")
+                throw fail("unknown step (tap, hold, swipe, wait, two-finger-tap, two-finger-swipe, pinch, multi-finger-swipe, multi-finger-tap)")
             }
         }
         return out

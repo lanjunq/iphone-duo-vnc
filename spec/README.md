@@ -26,6 +26,7 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 - `protocol-and-decoding.md`：RFB 握手、消息、编码解码。`RFBBase`、`RFBClient`、`RFBDecoders`、`RFBCore`。
 - `session-and-input-pacing.md`：连接生命周期、重连、输入的排队和发送节奏。`DuoVNCSession`（`SessionController`、`InputPacer`、`SessionOverlay`）、`ReconnectPolicy`、`App/NetworkMonitor`、`App/ConnectionHUDView`。
 - `pointer-and-gestures.md`：触控板手势、光标、放大镜、本地缩放。`PointerEngine`、`GestureRouting`、`LoupeGeometry`、`App/PointerInputController`、`App/OneFingerTouchRecognizer`、`App/LoupeView`、`App/ZoomBadgeView`。
+- `multi-finger-gestures.md`：三指滑动对应的 Mac 快捷键、和其他手势的互斥规则。`PointerEngine`（多指部分）、`TrackpadSwipe`、`App/MultiFingerTouchRecognizer`。
 - `keyboard-and-toolbar.md`：打字、密码、修饰键、工具栏按钮、剪贴板。`KeyMapper`、`HardwareKeyMap`、`ModifierLatch`、`ControlTree`、`ToolbarStyle`、`App/KeyInputView`、`App/KeyStripView`、`App/GlassKey`、`App/SecureEntryViewController`。
 - `dictation.md`：口述面板，把手机上口述、打字或粘贴的一段文字作为按键发到 Mac。`App/DictationViewController`。
 - `layout-and-viewport.md`：屏幕分区、折叠姿态、视口几何。`LayoutEngine`、`FoldLayout`、`SessionLayout`、`ToolbarLayout`、`CategoryRowLayout`、`Viewport`、`App/DuoHardware`。

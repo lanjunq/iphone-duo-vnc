@@ -536,8 +536,9 @@ public final class SessionController {
         pacer.enqueue(input)
     }
 
-    /// Sends the network actions (`.sendPointer`, `.sendScroll`) of a `PointerEngine` result; the
-    /// UI handles the others. Dropped while not connected; held in order until input is ready.
+    /// Sends the network actions (`.sendPointer`, `.sendScroll`, `.sendKeys`) of a `PointerEngine`
+    /// result; the UI handles the others. Dropped while not connected or locked; held in order until
+    /// input is ready.
     public func apply(_ actions: [PointerAction]) {
         guard client != nil, state.isConnected else { return }
         for action in actions {
@@ -546,6 +547,8 @@ public final class SessionController {
                 enqueue(.pointer(x: x, y: y, buttons: buttons.rawValue))
             case .sendScroll(let x, let y, let dx, let dy, let buttons):
                 enqueue(.scroll(x: x, y: y, deltaX: dx, deltaY: dy, buttons: buttons.rawValue))
+            case .sendKeys(let combo):
+                send(combo.keyEvents)
             case .viewportChanged, .loupe, .feedback:
                 break
             }

@@ -100,14 +100,17 @@ public enum ControlAction: Hashable, Sendable {
         }
     }
 
-    /// The keys an action presses as one combination (macOS defaults: ⌃↑ Mission Control, ⌃↓ App Exposé).
-    public var keyCombo: KeyCombo? {
+    /// The trackpad swipe an action stands for (上滑, 下滑).
+    public var trackpadSwipe: TrackpadSwipe? {
         switch self {
-        case .swipeUp: return KeyCombo([.control], .up)
-        case .swipeDown: return KeyCombo([.control], .down)
+        case .swipeUp: return .up
+        case .swipeDown: return .down
         default: return nil
         }
     }
+
+    /// The keys an action presses as one combination (see `TrackpadSwipe.keyCombo`).
+    public var keyCombo: KeyCombo? { trackpadSwipe?.keyCombo }
 
     /// Whether the action's category row closes after it: the keyboard, the password field and the
     /// dictation panel take over the screen; pointer actions and swipes may be repeated, so the row stays.
@@ -119,6 +122,25 @@ public enum ControlAction: Hashable, Sendable {
         switch self {
         case .toggleLock, .disconnect, .zoomOut, .zoomIn, .hideKeyboard: return true
         default: return false
+        }
+    }
+}
+
+/// A Mac trackpad multi-finger swipe, named by the way the fingers move. VNC cannot send trackpad
+/// gestures, so each one presses the macOS default shortcut of what the swipe does on a Mac. The one
+/// definition for the 手势 ▸ 上滑 / 下滑 keys and the multi-finger swipes of `PointerEngine`.
+public enum TrackpadSwipe: String, CaseIterable, Sendable {
+    case up, down, left, right
+
+    /// ⌃↑ Mission Control, ⌃↓ App Exposé. Sideways the content follows the fingers, as on a Mac
+    /// trackpad: fingers moving left bring in the space on the right (⌃→, "Move right a space"),
+    /// fingers moving right the one on the left (⌃←).
+    public var keyCombo: KeyCombo {
+        switch self {
+        case .up: return KeyCombo([.control], .up)
+        case .down: return KeyCombo([.control], .down)
+        case .left: return KeyCombo([.control], .right)
+        case .right: return KeyCombo([.control], .left)
         }
     }
 }

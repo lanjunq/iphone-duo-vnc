@@ -293,6 +293,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
 
     override var canBecomeFirstResponder: Bool { true }
 
+    /// No system editing gestures (three-finger swipe to undo / redo, three-finger pinch to copy /
+    /// paste, the editing menu they bring up) while the soft keyboard is up: three fingers are the
+    /// trackpad's multi-finger swipes here, and the text input only ever holds unfinished composition.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         rootView.setNeedsUpdateConstraints()

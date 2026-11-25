@@ -20,6 +20,8 @@ public enum PointerFeedback: Equatable, Sendable {
     case dragBegan
     /// A drag released the left button.
     case dragEnded
+    /// A multi-finger swipe pressed its shortcut.
+    case swipe
 }
 
 /// One thing for the UI to do, in order.
@@ -37,6 +39,8 @@ public enum PointerAction: Equatable, Sendable {
     case loupe(visible: Bool)
     /// Give feedback (haptic tick etc.).
     case feedback(PointerFeedback)
+    /// Press this key combination (a multi-finger swipe's shortcut, `TrackpadSwipe.keyCombo`).
+    case sendKeys(KeyCombo)
 }
 
 /// One sample of a finger's touch: its location in the desktop view (may lie outside the bounds)
@@ -97,12 +101,19 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
     /// `followMinimum` points) it pushes the view along. Defaults 0.2 / 40.
     public var followFraction: CGFloat
     public var followMinimum: CGFloat
+    /// Multi-finger swipe: with at least `swipeFingers` fingers down, the fingers' centroid travelling
+    /// `swipeDistance` points along one axis, at least `swipeAxisRatio` times as far as along the other,
+    /// presses the swipe's shortcut once. Defaults 3 / 50 / 2.
+    public var swipeFingers: Int
+    public var swipeDistance: CGFloat
+    public var swipeAxisRatio: CGFloat
 
     public init(slowGain: CGFloat = 0.25, fastGain: CGFloat = 2.5, slowSpeed: CGFloat = 50, fastSpeed: CGFloat = 1000,
                 tapSlop: CGFloat = 8, tapMaxDuration: TimeInterval = 0.35,
                 tapDragInterval: TimeInterval = 0.3, tapDragRadius: CGFloat = 50,
                 scrollRemotePixelsPerStep: CGFloat = 2, scrollGain: CGFloat = 2, maxScrollStepsPerUpdate: Int = 100,
-                naturalScrolling: Bool = true, followFraction: CGFloat = 0.2, followMinimum: CGFloat = 40) {
+                naturalScrolling: Bool = true, followFraction: CGFloat = 0.2, followMinimum: CGFloat = 40,
+                swipeFingers: Int = 3, swipeDistance: CGFloat = 50, swipeAxisRatio: CGFloat = 2) {
         self.slowGain = slowGain
         self.fastGain = fastGain
         self.slowSpeed = slowSpeed
@@ -117,6 +128,9 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
         self.naturalScrolling = naturalScrolling
         self.followFraction = followFraction
         self.followMinimum = followMinimum
+        self.swipeFingers = swipeFingers
+        self.swipeDistance = swipeDistance
+        self.swipeAxisRatio = swipeAxisRatio
     }
 
     /// View points of cursor travel per point of finger travel at `speed` points per second.
@@ -146,6 +160,12 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
 /// - tap, then touch again within `tapDragInterval` and slide = drag with the left button held;
 /// - holding still, for any time, presses nothing.
 ///
+/// Three or more fingers (`swipeFingers`) make a multi-finger swipe: the first swipe direction the
+/// fingers' centroid clearly travels in presses its `TrackpadSwipe` shortcut, once; the touch sequence
+/// then belongs to the swipe until every finger has lifted, so nothing else (scroll, pinch, two-finger
+/// tap) starts from its remaining fingers. A multi-finger tap, or fingers that never travel far
+/// enough, send nothing.
+///
 /// State machine (`mode`):
 /// - `.idle` — nothing in progress.
 /// - `.tracking` — a finger is down but has not left `tapSlop` yet: nothing sent, no loupe.
@@ -153,6 +173,7 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
 /// - `.dragging` — tap-and-a-half: left button held while the cursor moves; released on end/cancel.
 /// - `.scrolling` — two-finger drag: wheel clicks at the cursor; the content moves `scrollGain` × the finger travel.
 /// - `.pinching` — pinch: zoom around the centroid and pan with centroid movement.
+/// - `.swiping` — three or more fingers went down: at most one swipe shortcut, nothing else.
 /// Beginning any gesture or discrete command (tap, click...) first finishes the current one cleanly
 /// (buttons released, loupe hidden), so a lost `ended` event can never leave the engine stuck. `changed`/`ended` events for a gesture that is not the current mode are ignored.
 /// Coordinates sent are integer remote pixels: `floor` of the continuous cursor, which is clamped to
@@ -165,6 +186,7 @@ public struct PointerEngine: Sendable {
         case dragging
         case scrolling
         case pinching
+        case swiping
     }
 
     public var configuration: PointerEngineConfiguration
@@ -190,6 +212,13 @@ public struct PointerEngine: Sendable {
     private var scrollRemainder: CGVector = .zero
     private var lastPinchScale: CGFloat = 1
     private var lastPinchCentroid: CGPoint = .zero
+    /// The multi-finger swipe: fingers down at the last sample, the centroid then, the centroid's
+    /// travel so far (counted only while enough fingers stay down and their number does not change),
+    /// and whether the swipe has pressed its shortcut.
+    private var swipeFingerCount: Int = 0
+    private var lastSwipeCentroid: CGPoint = .zero
+    private var swipeTravel: CGVector = .zero
+    private var swipeFired: Bool = false
     private var lastSent: (x: Int, y: Int, buttons: PointerButtons)?
 
     public init(viewport: Viewport, configuration: PointerEngineConfiguration = PointerEngineConfiguration()) {
@@ -369,7 +398,9 @@ public struct PointerEngine: Sendable {
     // MARK: - Two-finger scroll
 
     /// Two-finger drag began.
+    /// Ignored during a multi-finger swipe: its fingers never scroll.
     public mutating func scrollBegan() -> [PointerAction] {
+        guard mode != .swiping else { return [] }
         let out = finishCurrentMode()
         mode = .scrolling
         scrollRemainder = .zero
@@ -414,8 +445,9 @@ public struct PointerEngine: Sendable {
 
     /// Pinch began at `centroid` (view points). A centroid outside the view (a pinch on the touchpad
     /// beside the desktop) counts as the nearest point of the view, here and in `pinchChanged`.
+    /// Ignored during a multi-finger swipe.
     public mutating func pinchBegan(centroid: CGPoint) -> [PointerAction] {
-        guard finite(centroid) else { return [] }
+        guard mode != .swiping, finite(centroid) else { return [] }
         let centroid = clampedToView(centroid)
         let out = finishCurrentMode()
         mode = .pinching
@@ -454,6 +486,56 @@ public struct PointerEngine: Sendable {
         return moveCursor(to: viewport.remotePoint(forView: target))
     }
 
+    // MARK: - Multi-finger swipe
+
+    /// `fingers` fingers (at least `swipeFingers`) are down, their centroid at `centroid`: ends whatever
+    /// was in progress (a two-finger scroll or pinch the extra finger joined) and starts a swipe.
+    /// Nothing is sent and the cursor does not move. Fewer fingers do nothing.
+    public mutating func multiFingerBegan(_ centroid: TouchSample, fingers: Int) -> [PointerAction] {
+        guard viewport.isValid, centroid.isValid, fingers >= max(1, configuration.swipeFingers) else { return [] }
+        let out = finishCurrentMode()
+        mode = .swiping
+        swipeFingerCount = fingers
+        lastSwipeCentroid = centroid.location
+        swipeTravel = .zero
+        swipeFired = false
+        return out
+    }
+
+    /// The fingers moved, or their number changed (fingers landing or lifting move the centroid,
+    /// so a change of count only re-bases it). Once the travel is long enough and clearly along one
+    /// axis, presses that direction's shortcut; at most once per swipe.
+    public mutating func multiFingerMoved(_ centroid: TouchSample, fingers: Int) -> [PointerAction] {
+        guard mode == .swiping, centroid.isValid else { return [] }
+        let countChanged: Bool = fingers != swipeFingerCount
+        let delta = CGVector(dx: centroid.location.x - lastSwipeCentroid.x, dy: centroid.location.y - lastSwipeCentroid.y)
+        swipeFingerCount = fingers
+        lastSwipeCentroid = centroid.location
+        guard !swipeFired, !countChanged, fingers >= configuration.swipeFingers else { return [] }
+        swipeTravel.dx += delta.dx
+        swipeTravel.dy += delta.dy
+        guard let swipe = recognizedSwipe() else { return [] }
+        swipeFired = true
+        return [.sendKeys(swipe.keyCombo), .feedback(.swipe)]
+    }
+
+    /// Every finger lifted: the swipe is over. Sends nothing.
+    public mutating func multiFingerEnded() -> [PointerAction] {
+        guard mode == .swiping else { return [] }
+        return finishCurrentMode()
+    }
+
+    /// The direction the swipe's travel has clearly taken, if any. Screen y grows downwards.
+    private func recognizedSwipe() -> TrackpadSwipe? {
+        let distance: CGFloat = configuration.swipeDistance
+        let ratio: CGFloat = configuration.swipeAxisRatio
+        guard distance.isFinite, distance > 0, ratio.isFinite, ratio >= 1 else { return nil }
+        let ax: CGFloat = abs(swipeTravel.dx), ay: CGFloat = abs(swipeTravel.dy)
+        if ay >= distance && ay >= ax * ratio { return swipeTravel.dy < 0 ? .up : .down }
+        if ax >= distance && ax >= ay * ratio { return swipeTravel.dx < 0 ? .left : .right }
+        return nil
+    }
+
     // MARK: - Toolbar / discrete commands
 
     /// Left click (press + release) at the cursor.
@@ -477,8 +559,12 @@ public struct PointerEngine: Sendable {
         return out + clickSequence(.right, count: 1) + [.feedback(.rightClick)]
     }
 
-    /// Two-finger tap: right click at the cursor (not at the tap location).
-    public mutating func twoFingerTap() -> [PointerAction] { rightClick() }
+    /// Two-finger tap: right click at the cursor (not at the tap location). Ignored during a
+    /// multi-finger swipe.
+    public mutating func twoFingerTap() -> [PointerAction] {
+        guard mode != .swiping else { return [] }
+        return rightClick()
+    }
 
     /// Abort whatever is in progress (gesture cancelled, app backgrounded, disconnect):
     /// releases held buttons and hides the loupe.
@@ -492,12 +578,14 @@ public struct PointerEngine: Sendable {
         switch mode {
         case .moving, .dragging:
             out.append(.loupe(visible: false))
-        case .idle, .tracking, .scrolling, .pinching:
+        case .idle, .tracking, .scrolling, .pinching, .swiping:
             break
         }
         let wasDragging = mode == .dragging
         mode = .idle
         scrollRemainder = .zero
+        swipeTravel = .zero
+        swipeFingerCount = 0
         lastTap = nil
         if !buttons.isEmpty {
             buttons = []

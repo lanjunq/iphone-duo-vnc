@@ -143,7 +143,33 @@ private func passes(_ t: OracleTimeline, _ check: String...) -> Bool {
         #expect(pinch.first(where: { $0.kind == "pinch" })?.scale == 1)
     }
 
+    @Test func multiFingerStepsReportTheirFingers() throws {
+        let swipe: [GestureEvent] = try GestureExpansion.events([GestureOp(op: "multi-finger-swipe", by: [0, -120], duration: 0.25)])
+        #expect(swipe[0].kind == "one" && swipe[1].phase == "cancelled")
+        let multi: [GestureEvent] = swipe.filter { $0.kind == "multi" }
+        #expect(multi.count == 2 + 30)
+        #expect(multi.first?.phase == "began" && multi.first?.fingers == 3)
+        #expect(multi.last?.phase == "ended" && multi.last?.y == -120)
+        #expect(!swipe.contains { $0.kind == "scroll" })
+        // Joining a held scroll: no first finger, the scroll keeps reporting and ends with the swipe.
+        let held: [GestureEvent] = try GestureExpansion.events([
+            GestureOp(op: "two-finger-swipe", by: [0, -60], duration: 0.1, end: "hold"),
+            GestureOp(op: "multi-finger-swipe", offset: [0, -60], by: [0, 120], duration: 0.1, fingers: 4, from: "scroll"),
+        ])
+        #expect(held.filter { $0.kind == "scroll" && $0.phase == "ended" }.count == 1)
+        #expect(held.last?.kind == "scroll" && held.last?.phase == "ended")
+        #expect(held.filter { $0.kind == "one" }.count == 2)
+        #expect(held.first { $0.kind == "multi" }?.fingers == 4)
+        let tap: [GestureEvent] = try GestureExpansion.events([GestureOp(op: "multi-finger-tap")])
+        #expect(tap.filter { $0.kind == "multi" }.map(\.phase) == ["began", "ended"])
+    }
+
     @Test func badStepsAndScenariosAreRejected() {
+        #expect(throws: OracleError.self) { try GestureExpansion.events([GestureOp(op: "multi-finger-tap", fingers: 2)]) }
+        #expect(throws: OracleError.self) {
+            try GestureExpansion.events([GestureOp(op: "multi-finger-swipe", by: [0, 1], duration: 1, from: "pinch")])
+        }
+        #expect(throws: OracleError.self) { try GestureExpansion.events([GestureOp(op: "two-finger-swipe", by: [0, 1], duration: 1, end: "drop")]) }
         #expect(throws: OracleError.self) { try GestureExpansion.events([GestureOp(op: "fling")]) }
         #expect(throws: OracleError.self) { try GestureExpansion.events([GestureOp(op: "swipe", duration: 1)]) }
         #expect(throws: OracleError.self) { try GestureExpansion.events([GestureOp(op: "pinch", duration: 1)]) }

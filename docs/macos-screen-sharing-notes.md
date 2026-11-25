@@ -112,3 +112,7 @@ tried.
 
 DesktopSize changes during a session, multiple displays, the lock screen and the login window, sessions lasting more than a few minutes, and anything over a slow or
 lossy network.
+
+System shortcuts (⌃↑ Mission Control, ⌃↓ App Exposé, ⌃← / ⌃→ between Spaces, F11 Show Desktop):
+not confirmed. The test account's session was still in Setup Assistant, where ⌃↑ changed nothing on
+screen (November 2026, macOS 27.0.1).
