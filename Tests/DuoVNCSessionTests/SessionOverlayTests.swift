@@ -9,9 +9,10 @@ import DuoVNCKit
     let info = ServerInfo(width: 320, height: 200, nativePixelFormat: .bgrx8888, name: "Example",
                           serverVersion: "003.889", securityType: 1, offeredSecurityTypes: [1])
 
-    func overlay(_ state: SessionState, step: ConnectStep = .reaching, onScreen: Bool = false,
-                 current: Bool = false, ready: Bool = false) -> SessionOverlay {
-        SessionOverlay.make(state: state, step: step, pictureOnScreen: onScreen, pictureCurrent: current, inputReady: ready)
+    func overlay(_ state: SessionState, step: ConnectStep = .reaching, picture: PictureStatus = .shown,
+                 onScreen: Bool = false, current: Bool = false, ready: Bool = false) -> SessionOverlay {
+        SessionOverlay.make(state: state, step: step, picture: picture, pictureOnScreen: onScreen,
+                            pictureCurrent: current, inputReady: ready)
     }
 
     @Test func firstConnectionCoversTheScreenStageByStage() {
@@ -58,6 +59,31 @@ import DuoVNCKit
         #expect(waiting.offersRetry && waiting.offersClose)
         #expect(waiting.appearanceDelay == 0)
         #expect(overlay(.suspended, onScreen: true).title == "已暂停")
+    }
+
+    @Test func connectedWithoutAPictureIsNeverSilent() {
+        // Waiting for the first pixels: loading, as on any connection.
+        let waiting = overlay(.connected(info), picture: .awaiting, onScreen: true)
+        #expect(waiting.placement == .card && waiting.title == "正在载入画面" && !waiting.offersRetry)
+        // Past the deadline: says so at once and offers a reconnect, over the last picture or not.
+        let late = overlay(.connected(info), picture: .overdue, onScreen: true)
+        #expect(late.placement == .card)
+        #expect(late.title == "画面迟迟没有出现")
+        #expect(late.offersRetry && late.offersClose && late.showsSpinner)
+        #expect(late.appearanceDelay == 0)
+        #expect(!late.toolbarEnabled)
+        #expect(overlay(.connected(info), picture: .overdue).placement == .cover)
+    }
+
+    @Test func allBlackPictureGetsAHint() {
+        let blank = overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: true)
+        #expect(blank.placement == .hint)
+        #expect(blank.title == "Mac 的画面是全黑的")
+        #expect(blank.toolbarEnabled && !blank.showsSpinner)
+        #expect(blank.appearanceDelay == SessionOverlay.blankPictureGrace)
+        // Preparing comes first; a picture that is not black needs nothing.
+        #expect(overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: false).title == "准备中")
+        #expect(overlay(.connected(info), picture: .shown, onScreen: true, current: true, ready: true) == .none)
     }
 
     @Test func failureIsShownAtOnceWithRetryAndBack() {

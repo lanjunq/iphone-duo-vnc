@@ -65,6 +65,25 @@ public final class Framebuffer: @unchecked Sendable {
         }
     }
 
+    /// True when every pixel of an evenly spaced `grid` x `grid` sample is black (all channels at
+    /// most `threshold`), or the framebuffer is empty. Cheap enough to call after every update.
+    public func looksBlack(grid: Int = 64, threshold: UInt8 = 4) -> Bool {
+        lock.withLock {
+            guard _width > 0, _height > 0, grid > 0 else { return true }
+            let columns = min(grid, _width), rows = min(grid, _height)
+            for r in 0..<rows {
+                let y = (r * 2 + 1) * _height / (rows * 2)
+                for c in 0..<columns {
+                    let i = (y * _width + (c * 2 + 1) * _width / (columns * 2)) * 4
+                    if storage[i] > threshold || storage[i + 1] > threshold || storage[i + 2] > threshold {
+                        return false
+                    }
+                }
+            }
+            return true
+        }
+    }
+
     /// Solid fill.
     public func fill(_ rect: RFBRect, blue: UInt8, green: UInt8, red: UInt8) throws {
         try lock.withLock {

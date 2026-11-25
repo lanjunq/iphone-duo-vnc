@@ -18,12 +18,16 @@ final class RecordingDelegate: SessionControllerDelegate {
     var confirmAnswer = true
     var confirmations: [String] = []
     var pinned: [SavedHost] = []
+    var emptyUpdates = 0
+    var pictures: [PictureStatus] = []
 
     func session(_ session: SessionController, didChangeState state: SessionState) { states.append(state) }
     func session(_ session: SessionController, didUpdate framebuffer: Framebuffer, rects: [RFBRect]) {
         updates += 1
+        if rects.isEmpty { emptyUpdates += 1 }
         lastFramebuffer = framebuffer
     }
+    func session(_ session: SessionController, didChangePicture picture: PictureStatus) { pictures.append(picture) }
     func session(_ session: SessionController, didResizeToWidth width: Int, height: Int) { sizes.append("\(width)x\(height)") }
     func session(_ session: SessionController, didChangeCursor cursor: RFBCursor) { cursors += 1 }
     func sessionDidRingBell(_ session: SessionController) { bells += 1 }

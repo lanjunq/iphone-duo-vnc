@@ -30,6 +30,8 @@ public struct SessionOverlay: Equatable, Sendable {
 
     /// The wait before a busy overlay appears.
     public static let quickConnectGrace: TimeInterval = 0.3
+    /// How long an all-black picture stays unremarked: a waking display turns black for a moment.
+    public static let blankPictureGrace: TimeInterval = 1.5
 
     public init(placement: Placement, title: String, detail: String? = nil, showsSpinner: Bool = false,
                 offersRetry: Bool = false, offersClose: Bool = false, appearanceDelay: TimeInterval = 0,
@@ -50,11 +52,12 @@ public struct SessionOverlay: Equatable, Sendable {
     /// - Parameters:
     ///   - state: the session state.
     ///   - step: progress of the attempt while `state` is `.connecting`.
+    ///   - picture: what the current connection has delivered of the picture.
     ///   - pictureOnScreen: some frame (possibly from an earlier connection) is drawn on screen.
     ///   - pictureCurrent: the current connection's first frame is drawn.
     ///   - inputReady: input reaches the server (the warm-up after connecting is over).
-    public static func make(state: SessionState, step: ConnectStep, pictureOnScreen: Bool,
-                            pictureCurrent: Bool, inputReady: Bool) -> SessionOverlay {
+    public static func make(state: SessionState, step: ConnectStep, picture: PictureStatus,
+                            pictureOnScreen: Bool, pictureCurrent: Bool, inputReady: Bool) -> SessionOverlay {
         let blocking: Placement = pictureOnScreen ? .card : .cover
         func busy(_ title: String, _ detail: String? = nil) -> SessionOverlay {
             SessionOverlay(placement: blocking, title: title, detail: detail, showsSpinner: true,
@@ -68,11 +71,20 @@ public struct SessionOverlay: Equatable, Sendable {
             return busy(title, attempt > 0 ? "第 \(attempt) 次重连" : nil)
         case .connected:
             if !pictureCurrent {
+                if picture == .overdue {
+                    // Never a silent black screen: a connection without a picture says so and offers a way out.
+                    return SessionOverlay(placement: blocking, title: "画面迟迟没有出现", detail: "已重新请求画面，也可以点「重试」重新连接",
+                                          showsSpinner: true, offersRetry: true, offersClose: true, toolbarEnabled: false)
+                }
                 return busy("正在载入画面")
             }
             if !inputReady {
                 return SessionOverlay(placement: .hint, title: "准备中", showsSpinner: true,
                                       appearanceDelay: quickConnectGrace, toolbarEnabled: true)
+            }
+            if picture == .blank {
+                return SessionOverlay(placement: .hint, title: "Mac 的画面是全黑的",
+                                      appearanceDelay: blankPictureGrace, toolbarEnabled: true)
             }
             return .none
         case .waitingToReconnect(_, let delay, let reason):

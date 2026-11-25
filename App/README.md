@@ -121,7 +121,13 @@ zsh scripts/oracle.sh down
 require a VNC password). `--stall-greeting MS`, `--stall-login MS` and `--stall-picture MS` pause every
 connection before the version line, the login result and the first picture, to look at the app's
 loading stages (正在连接, 正在登录, 正在载入画面); Debug and Profile builds log each change of that status as
-`DuoVNC overlay` lines. `oracle.sh` alone still needs someone to inject the touches (for example the
+`DuoVNC overlay` lines. `--cursor-before-picture` answers each connection's first update request with
+only the cursor shape (a server answer that once left a black screen with a live cursor);
+`zsh scripts/background-return.sh` uses it to check, by screenshot, that the desktop really appears
+after connecting and again after the app went to the background and came back (exit 0 = PASS; about a
+minute with the build). Every build logs the picture's life cycle (status changes, repeated full
+requests, draws the GPU refused) to the unified log under subsystem `com.lanjunq.duovnc`, category
+`Picture`. `oracle.sh` alone still needs someone to inject the touches (for example the
 Claude iOS Simulator control tool, which needs the owner's one-time approval per simulator).
 
 Gesture regression (no screen, no touch injection, one command; run it after changing gestures, input

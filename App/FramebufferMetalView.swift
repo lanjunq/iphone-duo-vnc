@@ -5,6 +5,7 @@ import MetalKit
 import simd
 import RFBCore
 import DuoVNCKit
+import DuoVNCSession
 
 /// Shows the remote framebuffer with Metal.
 ///
@@ -153,7 +154,9 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
     private var lastCommandBuffer: MTLCommandBuffer?
 
     var viewport: Viewport?
-    /// One-shot: called (on the main thread) after the next drawn frame that contains the texture.
+    /// One-shot: called (on the main thread) once a frame that contains the texture has been drawn
+    /// successfully. A frame the GPU rejects (for example work submitted while the app is in the
+    /// background) does not count; the callback waits for the next good one.
     var pictureDrawn: (() -> Void)?
 
     init?(device: MTLDevice, pixelFormat: MTLPixelFormat) {
@@ -259,13 +262,19 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
               let drawable = view.currentDrawable,
               let commandBuffer = queue.makeCommandBuffer() else { return }
 
+        // Mipmaps count as generated only once the GPU has run this frame (see the completion handler).
+        var generatesMipmaps: Bool = false
         if mipmapsDirty, let t = texture, t.mipmapLevelCount > 1, let blit = commandBuffer.makeBlitCommandEncoder() {
             blit.generateMipmaps(for: t)
             blit.endEncoding()
             mipmapsDirty = false
+            generatesMipmaps = true
         }
 
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDescriptor) else { return }
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDescriptor) else {
+            if generatesMipmaps { mipmapsDirty = true }
+            return
+        }
         if let t = texture, let vp = viewport, vp.isValid, vp.scale > 0 {
             var uniforms: FramebufferUniforms = FramebufferUniforms(
                 viewSize: SIMD2<Float>(Float(vp.viewSize.width), Float(vp.viewSize.height)),
@@ -281,10 +290,26 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
         encoder.endEncoding()
-        if texture != nil, viewport?.isValid == true, let drawn = pictureDrawn {
+        var drawn: (() -> Void)? = nil
+        if texture != nil, viewport?.isValid == true {
+            drawn = pictureDrawn
             pictureDrawn = nil
-            commandBuffer.addCompletedHandler { (_: MTLCommandBuffer) in
-                DispatchQueue.main.async(execute: drawn)
+        }
+        commandBuffer.addCompletedHandler { [weak self, weak view] (buffer: MTLCommandBuffer) in
+            let succeeded: Bool = buffer.status == .completed
+            let reason: String = buffer.error.map { String(describing: $0) } ?? "status \(buffer.status.rawValue)"
+            DispatchQueue.main.async {
+                if succeeded {
+                    drawn?()
+                    return
+                }
+                // The frame never reached the screen: redo what it carried on the next draw.
+                SessionLog.picture.error("draw failed: \(reason, privacy: .public)")
+                guard let self = self else { return }
+                if generatesMipmaps { self.mipmapsDirty = true }
+                if let drawn = drawn, self.pictureDrawn == nil { self.pictureDrawn = drawn }
+                // Retry at a calm pace rather than every display refresh, in case the GPU keeps refusing.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { view?.setNeedsDisplay() }
             }
         }
         commandBuffer.present(drawable)

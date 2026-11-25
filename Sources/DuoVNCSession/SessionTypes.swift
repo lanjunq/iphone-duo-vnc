@@ -1,4 +1,5 @@
 import Foundation
+import os
 import RFBCore
 import RFBMockServer
 import DuoVNCKit
@@ -47,6 +48,26 @@ public enum ConnectStep: Equatable, Sendable {
     case reaching
     /// The server greeted; security handshake and login are under way (including the host-key prompt).
     case loggingIn
+}
+
+/// Unified-log channel for the picture's life cycle (status changes, repeated requests, failed draws),
+/// kept in every build so a black screen on a device can be traced afterwards (`log show`, sysdiagnose).
+public enum SessionLog {
+    public static let picture: Logger = Logger(subsystem: "com.lanjunq.duovnc", category: "Picture")
+}
+
+/// What the current connection has delivered of the remote picture.
+public enum PictureStatus: Equatable, Sendable {
+    /// No pixels yet (cursor shapes and size changes do not count).
+    case awaiting
+    /// Still no pixels `SessionController.pictureDeadline` after connecting; a whole picture was
+    /// requested again.
+    case overdue
+    /// Pixels arrived and the picture is not entirely black.
+    case shown
+    /// Pixels arrived but every sampled pixel is black (a sleeping display, or a server that has not
+    /// sent the real picture yet).
+    case blank
 }
 
 public enum SessionState: Equatable, Sendable {

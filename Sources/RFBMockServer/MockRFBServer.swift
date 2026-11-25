@@ -139,6 +139,7 @@ final class MockSession: @unchecked Sendable {
     private var dirty: [RFBRect] = []
     private var cursorPending = false
     private var cursorSent = false
+    private var answeredFirstRequest = false
     private var pendingResize: (width: Int, height: Int)?
     private var pendingCopies: [(srcX: Int, srcY: Int, dest: RFBRect)] = []
     private var outbox: [Data] = []
@@ -460,6 +461,16 @@ final class MockSession: @unchecked Sendable {
             guard handshakeDone, fullRequest != nil || incrementalRequest != nil else { return nil }
             var plan = Plan()
             plan.encodings = encodings
+            if config.cursorBeforePicture && !answeredFirstRequest && cursorPending {
+                answeredFirstRequest = true
+                cursorPending = false
+                cursorSent = true
+                fullRequest = nil
+                incrementalRequest = nil
+                plan.cursor = true
+                return plan
+            }
+            answeredFirstRequest = true
             if let r = pendingResize {
                 pendingResize = nil
                 plan.resize = r

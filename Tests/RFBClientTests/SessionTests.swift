@@ -94,6 +94,29 @@ func rectHeader(_ b: inout ByteBuilder, _ x: Int, _ y: Int, _ w: Int, _ h: Int, 
         sess.client.disconnect()
     }
 
+    @Test func fullRequestStaysOutstandingUntilPixelsArrive() async throws {
+        let sess = try await Session.start()
+        // The answer to the first (full) request carries only a cursor shape: ask for everything again.
+        var b = ByteBuilder()
+        b.u8(0); b.u8(0); b.u16(1)
+        rectHeader(&b, 0, 0, 1, 1, RFBEncoding.cursor)
+        b.bytes([1, 2, 3, 0]); b.u8(0b1000_0000)
+        try await sess.server.send(b)
+        let full: [UInt8] = [3, 0, 0, 0, 0, 0, 0, 64, 0, 32]
+        #expect(try await sess.server.read(10) == full)
+        // Pixels arrive: from now on only the changes.
+        var b2 = ByteBuilder()
+        b2.u8(0); b2.u8(0); b2.u16(1)
+        rectHeader(&b2, 0, 0, 1, 1, RFBEncoding.raw); b2.bytes([9, 9, 9, 0])
+        try await sess.server.send(b2)
+        let incremental: [UInt8] = [3, 1, 0, 0, 0, 0, 0, 64, 0, 32]
+        #expect(try await sess.server.read(10) == incremental)
+        // A later cursor-only update changes nothing about that.
+        try await sess.server.send(b)
+        #expect(try await sess.server.read(10) == incremental)
+        sess.client.disconnect()
+    }
+
     @Test func desktopSizeResizesAndRequestsFullUpdate() async throws {
         let sess = try await Session.start()
         var b = ByteBuilder()

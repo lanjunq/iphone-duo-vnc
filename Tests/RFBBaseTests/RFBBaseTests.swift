@@ -51,4 +51,19 @@ import Foundation
         #expect(throws: RFBError.self) { try fb.fill(RFBRect(x: 7, y: 5, width: 2, height: 1), blue: 0, green: 0, red: 0) }
         #expect(fb.makeCGImage()?.width == 8)
     }
+
+    @Test func looksBlackSamplesTheWholeScreen() throws {
+        let fb = Framebuffer(width: 640, height: 400)
+        #expect(fb.looksBlack())
+        try fb.fill(RFBRect(x: 0, y: 0, width: 640, height: 400), blue: 3, green: 3, red: 3)
+        #expect(fb.looksBlack())                       // within the threshold: still black
+        // A small lit area anywhere (here the bottom-right corner) is enough to count as a picture.
+        try fb.fill(RFBRect(x: 600, y: 370, width: 40, height: 30), blue: 0, green: 0, red: 200)
+        #expect(!fb.looksBlack())
+        #expect(Framebuffer(width: 0, height: 0).looksBlack())
+        // Smaller than the grid: every pixel is looked at.
+        let tiny = Framebuffer(width: 3, height: 2)
+        try tiny.fill(RFBRect(x: 2, y: 1, width: 1, height: 1), blue: 0, green: 50, red: 0)
+        #expect(!tiny.looksBlack())
+    }
 }

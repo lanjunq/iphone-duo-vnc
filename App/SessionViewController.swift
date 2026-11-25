@@ -915,6 +915,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         let first: Bool = !pictureOnScreen
         pictureCurrent = true
         pictureOnScreen = true
+        SessionLog.picture.notice("first picture of this connection drawn")
         refreshOverlay()
         if first {
             showToast("已连接 \(sessionTitle)。单指滑动移动光标，轻点点击；双指滑动滚动，捏合缩放")
@@ -924,6 +925,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     /// Shows what `SessionOverlay` says for the current state; the views only display it.
     private func refreshOverlay() {
         let next: SessionOverlay = SessionOverlay.make(state: session.state, step: session.connectStep,
+                                                       picture: session.picture,
                                                        pictureOnScreen: pictureOnScreen, pictureCurrent: pictureCurrent,
                                                        inputReady: session.isInputReady)
         guard next != overlay else { return }
@@ -1046,6 +1048,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     }
 
     func session(_ session: SessionController, didChangeConnectStep step: ConnectStep) {
+        refreshOverlay()
+    }
+
+    func session(_ session: SessionController, didChangePicture picture: PictureStatus) {
         refreshOverlay()
     }
 

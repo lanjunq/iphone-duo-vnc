@@ -462,6 +462,11 @@ private final class ReceiveLoop: @unchecked Sendable {
     private let client: RFBClient
     private let reader: RFBReader
     private var decoders: [Int32: any RectDecoder] = [:]
+    /// A whole picture is still owed: true from the first (non-incremental) request and after a
+    /// DesktopSize, until an update carries pixels. Until then every request stays non-incremental,
+    /// because a server may answer a full request with only a cursor shape and would then send just
+    /// the changes, leaving a blank framebuffer on screen.
+    private var awaitingPicture = true
 
     init(client: RFBClient, reader: RFBReader, decoders: [any RectDecoder]) {
         self.client = client
@@ -519,7 +524,7 @@ private final class ReceiveLoop: @unchecked Sendable {
         try await reader.skip(1)
         let count = Int(try await reader.u16())
         var rects: [RFBRect] = []
-        var needFullUpdate = false
+        var resized = false
         rectLoop: for _ in 0..<count {
             let x = Int(try await reader.u16())
             let y = Int(try await reader.u16())
@@ -538,7 +543,7 @@ private final class ReceiveLoop: @unchecked Sendable {
                 try RFBClient.validateSize(width: w, height: h)
                 client.framebuffer.resize(width: w, height: h)
                 client.emit(.desktopResized(width: w, height: h))
-                needFullUpdate = true
+                resized = true
             default:
                 guard let decoder = decoders[encoding] else {
                     throw RFBError.unsupportedEncoding(encoding)
@@ -555,7 +560,12 @@ private final class ReceiveLoop: @unchecked Sendable {
         signposter.endInterval(PerfSignposts.receiveAndDecode, signpost, "rects=\(rects.count) pixels=\(pixels)")
         client.recordUpdate()
         client.emit(.framebufferUpdated(rects))
-        client.requestUpdate(incremental: !needFullUpdate)
+        if resized {
+            awaitingPicture = true
+        } else if !rects.isEmpty {
+            awaitingPicture = false
+        }
+        client.requestUpdate(incremental: !awaitingPicture)
     }
 
     /// Cursor pseudo-encoding: w*h pixels in our pixel format (B,G,R,X) then a 1-bpp mask,

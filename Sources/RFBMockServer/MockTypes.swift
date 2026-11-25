@@ -51,6 +51,10 @@ public struct MockServerConfiguration: Sendable {
     public var eventObserver: (@Sendable (MockEvent) -> Void)?
     /// Test-only pauses that stretch the connection stages so a client's loading states can be seen.
     public var stalls: MockStalls = MockStalls()
+    /// Answers the first FramebufferUpdateRequest with only the cursor shape, as if that answered it;
+    /// pixels follow only for areas that change later. Mimics a server that leaves a client which then
+    /// asks incrementally with a black screen and a live cursor.
+    public var cursorBeforePicture: Bool = false
 
     public init(width: Int = 1280, height: Int = 800, desktopName: String = "Duo VNC Mock",
                 versionLine: String = "RFB 003.008\n", security: MockSecurity = .none,

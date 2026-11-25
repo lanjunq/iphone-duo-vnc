@@ -26,11 +26,14 @@ public protocol SessionControllerDelegate: AnyObject {
     func session(_ session: SessionController, didChangeInputReady ready: Bool)
     /// A connection attempt moved on (see `ConnectStep`). Optional.
     func session(_ session: SessionController, didChangeConnectStep step: ConnectStep)
+    /// What the current connection has delivered of the picture changed (see `PictureStatus`). Optional.
+    func session(_ session: SessionController, didChangePicture picture: PictureStatus)
 }
 
 public extension SessionControllerDelegate {
     func session(_ session: SessionController, didChangeInputReady ready: Bool) {}
     func session(_ session: SessionController, didChangeConnectStep step: ConnectStep) {}
+    func session(_ session: SessionController, didChangePicture picture: PictureStatus) {}
 }
 
 /// One remote-desktop session: connection lifecycle, automatic reconnect, host-key trust, and input.
@@ -58,6 +61,18 @@ public final class SessionController {
             if connectStep != oldValue { delegate?.session(self, didChangeConnectStep: connectStep) }
         }
     }
+    /// What the current connection has delivered of the picture; `.awaiting` at the start of each attempt.
+    public private(set) var picture: PictureStatus = .awaiting {
+        didSet {
+            if picture != oldValue {
+                SessionLog.picture.notice("picture \(String(describing: self.picture), privacy: .public) (connection \(self.generation))")
+                delegate?.session(self, didChangePicture: picture)
+            }
+        }
+    }
+    /// How long after ServerInit a connection may go without a usable picture (no pixels, or only
+    /// black ones) before a whole picture is requested again and `picture` turns `.overdue`.
+    public var pictureDeadline: TimeInterval = 5
     public var shiftStrategy: ShiftStrategy = .keysymOnly
     public private(set) var modifiers = ModifierLatch() {
         didSet {
@@ -77,9 +92,9 @@ public final class SessionController {
     private var retryTask: Task<Void, Never>?
     private var hostKeyEvent: HostKeyEvent?
     private var inProcessServer: MockRFBServer?
-    private var sawFirstUpdate = false
     private var warmupElapsed = false
     private var warmupTask: Task<Void, Never>?
+    private var pictureTask: Task<Void, Never>?
 
     /// How long after ServerInit input is held back. macOS Screen Sharing silently drops clicks and
     /// keys sent during roughly the first 2 seconds of a session (measured on macOS 27.0.1), so the
@@ -184,6 +199,8 @@ public final class SessionController {
         retryTask = nil
         connectTask?.cancel()
         connectTask = nil
+        pictureTask?.cancel()
+        pictureTask = nil
         client?.disconnect()
         client = nil
         closeInputGate()
@@ -202,8 +219,11 @@ public final class SessionController {
         if wasOpen { delegate?.session(self, didChangeInputReady: false) }
     }
 
+    /// The current connection has delivered pixels (input waits for them, see `inputWarmup`).
+    private var hasPixels: Bool { picture == .shown || picture == .blank }
+
     private func openInputGateIfReady(generation gen: Int) {
-        guard gen == generation, state.isConnected, sawFirstUpdate, warmupElapsed, !pacer.isOpen else { return }
+        guard gen == generation, state.isConnected, hasPixels, warmupElapsed, !pacer.isOpen else { return }
         pacer.isOpen = true
         delegate?.session(self, didChangeInputReady: true)
     }
@@ -227,9 +247,9 @@ public final class SessionController {
     private func connect() {
         invalidate()
         let gen = generation
-        sawFirstUpdate = false
         hostKeyEvent = nil
         connectStep = .reaching
+        picture = .awaiting
         state = .connecting(attempt: reconnectPolicy.attempts)
 
         let greeted: @Sendable () -> Void = { [weak self] in
@@ -307,15 +327,40 @@ public final class SessionController {
                 me.openInputGateIfReady(generation: gen)
             }
         }
+        let deadline = max(0, pictureDeadline)
+        pictureTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(deadline * 1_000_000_000))
+            if Task.isCancelled { return }
+            self?.pictureDeadlinePassed(generation: gen)
+        }
         return true
+    }
+
+    /// No usable picture in time: ask for the whole picture again (a server that answered the first
+    /// request without pixels, or with a black screen it has since redrawn, sends it now).
+    private func pictureDeadlinePassed(generation gen: Int) {
+        guard gen == generation, state.isConnected else { return }
+        switch picture {
+        case .awaiting, .blank:
+            SessionLog.picture.notice("no usable picture after \(self.pictureDeadline, format: .fixed(precision: 1)) s; requesting the whole picture again")
+            if picture == .awaiting { picture = .overdue }
+            client?.requestFullUpdate()
+        case .overdue, .shown:
+            break
+        }
     }
 
     private func handle(_ event: RFBEvent, from source: RFBClient, generation gen: Int) {
         guard gen == generation else { return }
         switch event {
         case .framebufferUpdated(let rects):
-            if !sawFirstUpdate {
-                sawFirstUpdate = true
+            // Only pixels make a picture; a cursor-only update leaves the framebuffer as it was.
+            guard !rects.isEmpty else { return }
+            let first = !hasPixels
+            if picture != .shown {
+                picture = source.framebuffer.looksBlack() ? .blank : .shown
+            }
+            if first {
                 // Only a session that actually delivered a frame counts as a success for the backoff,
                 // so a server that accepts and drops at once does not retry at full speed forever.
                 reconnectPolicy.reset()
