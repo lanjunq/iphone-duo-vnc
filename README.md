@@ -6,7 +6,7 @@ Screen Sharing server built into macOS. Tap the right button, type a password, l
 ![Demo mode on the outer display](docs/images/demo-outer-display.png)
 
 - **macOS account login** (Apple's type 33 scheme), with the server key pinned on first use.
-- **Aim, then click**: drag moves a local cursor under a loupe; nothing is clicked until you press 点击.
+- **Trackpad pointer**: slide to move the cursor (with a loupe), tap to click where it is, tap then slide to drag.
 - **Passwords** go through a secure field and are sent as key presses, never via the clipboard.
 - **Foldable layout**: the strip a 16:9 desktop leaves empty becomes the toolbar; folding keeps the session.
 - **Demo mode** works offline against a built-in fake server.
@@ -14,7 +14,7 @@ Screen Sharing server built into macOS. Tap the right button, type a password, l
 ## Status
 
 A personal project, not on the App Store; the interface is in Simplified Chinese. It runs on a real
-iPhone Duo against macOS 27 over Tailscale, and the protocol code has 356 tests. VNC-password and
+iPhone Duo against macOS 27 over Tailscale, and the protocol code has 370 tests. VNC-password and
 Apple Remote Desktop logins, the clipboard, and cellular performance are untested against a real Mac.
 Most of the code was written by AI agents (Claude) directed and tested by the author.
 

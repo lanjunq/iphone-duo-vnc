@@ -13,14 +13,12 @@ public struct PointerButtons: OptionSet, Sendable, Hashable {
 
 /// Haptic / visual feedback the UI may give.
 public enum PointerFeedback: Equatable, Sendable {
-    /// The cursor was placed by a tap without clicking (aim mode).
-    case aimed
     case click
     case doubleClick
     case rightClick
-    /// Long-press drag pressed the left button.
+    /// A tap-and-a-half drag pressed the left button.
     case dragBegan
-    /// Long-press drag released the left button.
+    /// A drag released the left button.
     case dragEnded
 }
 
@@ -41,16 +39,43 @@ public enum PointerAction: Equatable, Sendable {
     case feedback(PointerFeedback)
 }
 
+/// One sample of a finger's touch: its location in the desktop view (may lie outside the bounds)
+/// and its `UITouch.timestamp` (seconds, system uptime).
+public struct TouchSample: Equatable, Sendable {
+    public var location: CGPoint
+    public var timestamp: TimeInterval
+    public init(location: CGPoint, timestamp: TimeInterval) {
+        self.location = location
+        self.timestamp = timestamp
+    }
+
+    var isValid: Bool { location.x.isFinite && location.y.isFinite && timestamp.isFinite }
+}
+
 /// Tunables for `PointerEngine`. All distances are in view points unless stated otherwise.
 public struct PointerEngineConfiguration: Equatable, Sendable {
-    /// Cursor movement = finger movement converted to remote pixels × `gain`. Default 0.5.
-    public var gain: CGFloat
-    /// On drag begin the cursor jumps to the finger position moved up by this many points, so the
-    /// finger does not cover it. Default 0.
-    public var aimVerticalOffset: CGFloat
-    /// A one-finger tap clicks directly when `viewport.zoomRelativeToFit >= directTapMinZoom`;
-    /// below that it only aims. Default 4.0.
-    public var directTapMinZoom: CGFloat
+    /// Pointer acceleration. The cursor moves `gain(forSpeed:)` view points per point of finger travel,
+    /// where the gain depends on the finger speed (points per second): `slowGain` at or below
+    /// `slowSpeed`, `fastGain` at or above `fastSpeed`, linear in between. Because the gain is in view
+    /// space, zooming in moves the cursor proportionally fewer remote pixels for the same finger motion.
+    /// Defaults 0.25 / 2.5.
+    public var slowGain: CGFloat
+    public var fastGain: CGFloat
+    /// Finger speeds (points per second) where the gain curve starts and stops rising. Defaults 50 / 1000.
+    public var slowSpeed: CGFloat
+    public var fastSpeed: CGFloat
+    /// A touch is a tap while it has travelled at most this far from where it went down; beyond that
+    /// it moves the cursor (or drags). Default 8.
+    public var tapSlop: CGFloat
+    /// A touch released within this many seconds without leaving `tapSlop` clicks; held longer it
+    /// does nothing. Default 0.35.
+    public var tapMaxDuration: TimeInterval
+    /// Tap-and-a-half drag: a touch that goes down at most `tapDragInterval` seconds after a tap ended,
+    /// within `tapDragRadius` points of that tap, holds the left button once it moves beyond `tapSlop`
+    /// (and is simply the second click of a double click if it lifts without moving). An interval of 0
+    /// disables dragging. Defaults 0.3 s / 50 pt.
+    public var tapDragInterval: TimeInterval
+    public var tapDragRadius: CGFloat
     /// Finger travel (points) per scroll-wheel click. Default 12.
     public var scrollPointsPerStep: CGFloat
     /// Upper bound of wheel clicks emitted per axis for one gesture update (the rest is dropped). Default 10.
@@ -60,33 +85,61 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
     public var naturalScrolling: Bool
     /// `ensureVisible` margin: the viewport follows the cursor so it stays this far inside the edges. Default 40.
     public var followMargin: CGFloat
-    /// Zoom (relative to fit) used by `toggleZoom()` when zooming in. Default = 4.0 so taps then click.
+    /// Zoom (relative to fit) used by `toggleZoom()` when zooming in. Default 4.0.
     public var toggleZoomLevel: CGFloat
 
-    public init(gain: CGFloat = 0.5, aimVerticalOffset: CGFloat = 0, directTapMinZoom: CGFloat = 4.0,
+    public init(slowGain: CGFloat = 0.25, fastGain: CGFloat = 2.5, slowSpeed: CGFloat = 50, fastSpeed: CGFloat = 1000,
+                tapSlop: CGFloat = 8, tapMaxDuration: TimeInterval = 0.35,
+                tapDragInterval: TimeInterval = 0.3, tapDragRadius: CGFloat = 50,
                 scrollPointsPerStep: CGFloat = 12, maxScrollStepsPerUpdate: Int = 10,
                 naturalScrolling: Bool = true, followMargin: CGFloat = 40, toggleZoomLevel: CGFloat = 4.0) {
-        self.gain = gain
-        self.aimVerticalOffset = aimVerticalOffset
-        self.directTapMinZoom = directTapMinZoom
+        self.slowGain = slowGain
+        self.fastGain = fastGain
+        self.slowSpeed = slowSpeed
+        self.fastSpeed = fastSpeed
+        self.tapSlop = tapSlop
+        self.tapMaxDuration = tapMaxDuration
+        self.tapDragInterval = tapDragInterval
+        self.tapDragRadius = tapDragRadius
         self.scrollPointsPerStep = scrollPointsPerStep
         self.maxScrollStepsPerUpdate = maxScrollStepsPerUpdate
         self.naturalScrolling = naturalScrolling
         self.followMargin = followMargin
         self.toggleZoomLevel = toggleZoomLevel
     }
+
+    /// View points of cursor travel per point of finger travel at `speed` points per second.
+    /// Non-finite or negative speeds count as 0; non-finite or negative gains count as 0.
+    public func gain(forSpeed speed: CGFloat) -> CGFloat {
+        let slow: CGFloat = slowGain.isFinite ? max(0, slowGain) : 0
+        let fast: CGFloat = fastGain.isFinite ? max(0, fastGain) : 0
+        let v: CGFloat = speed.isFinite ? max(0, speed) : 0
+        guard slowSpeed.isFinite, fastSpeed.isFinite, v > slowSpeed else { return slow }
+        guard fastSpeed > slowSpeed, v < fastSpeed else { return fast }
+        return slow + (fast - slow) * (v - slowSpeed) / (fastSpeed - slowSpeed)
+    }
 }
 
-/// The "aim, then click" interaction model. Pure, deterministic, UIKit-free.
+/// The trackpad interaction model. Pure, deterministic, UIKit-free.
 ///
-/// The UI feeds recognized gestures (view-space points of the desktop area) and toolbar commands;
-/// each call returns the ordered `PointerAction`s to apply. The engine owns the remote cursor position
-/// (continuous, in remote pixels), the held buttons and the `Viewport`.
+/// The whole desktop area works like a laptop trackpad: finger position and cursor position are
+/// unrelated. The UI feeds the raw one-finger touch stream (`TouchSample`s with `UITouch.timestamp`),
+/// recognized two-finger gestures and toolbar commands; each call returns the ordered `PointerAction`s
+/// to apply. The engine classifies one-finger touches itself (tap, tap-and-a-half drag, move) and owns
+/// the remote cursor position (continuous, in remote pixels), the held buttons and the `Viewport`.
+///
+/// One finger:
+/// - tap (lift within `tapMaxDuration` without leaving `tapSlop`) = left click at the cursor, sent at
+///   once; two quick taps are two clicks, which the remote side counts as a double click;
+/// - slide = relative cursor motion with speed-dependent gain; the cursor never jumps to the finger;
+/// - tap, then touch again within `tapDragInterval` and slide = drag with the left button held;
+/// - holding still, for any time, presses nothing.
 ///
 /// State machine (`mode`):
 /// - `.idle` — nothing in progress.
-/// - `.aiming` — one-finger drag: cursor follows the finger with `gain`; loupe visible; ends without clicking.
-/// - `.dragging` — long-press drag: left button held, cursor follows the finger; released on end/cancel.
+/// - `.tracking` — a finger is down but has not left `tapSlop` yet: nothing sent, no loupe.
+/// - `.moving` — the finger slides: the cursor follows relatively; loupe visible; ends without clicking.
+/// - `.dragging` — tap-and-a-half: left button held while the cursor moves; released on end/cancel.
 /// - `.scrolling` — two-finger drag: wheel clicks at the cursor.
 /// - `.pinching` — pinch: zoom around the centroid and pan with centroid movement.
 /// Beginning any gesture or discrete command (tap, click...) first finishes the current one cleanly
@@ -96,7 +149,8 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
 public struct PointerEngine: Sendable {
     public enum Mode: Equatable, Sendable {
         case idle
-        case aiming
+        case tracking
+        case moving
         case dragging
         case scrolling
         case pinching
@@ -110,7 +164,14 @@ public struct PointerEngine: Sendable {
     /// Buttons currently held down on the remote side.
     public private(set) var buttons: PointerButtons = []
 
-    private var lastFinger: CGPoint = .zero
+    /// The last one-finger tap (when it lifted and where), for tap-and-a-half; nil once anything else happens.
+    private var lastTap: TouchSample?
+    /// The current one-finger touch: where and when it went down, whether it may become a
+    /// tap-and-a-half drag, its previous sample and its smoothed speed (points per second).
+    private var touchDown: TouchSample = TouchSample(location: .zero, timestamp: 0)
+    private var touchMayDrag: Bool = false
+    private var lastTouch: TouchSample = TouchSample(location: .zero, timestamp: 0)
+    private var touchSpeed: CGFloat = 0
     private var scrollRemainder: CGVector = .zero
     private var lastPinchScale: CGFloat = 1
     private var lastPinchCentroid: CGPoint = .zero
@@ -131,11 +192,6 @@ public struct PointerEngine: Sendable {
     public var cursorViewPoint: CGPoint {
         let p = cursorPixel
         return viewport.viewPoint(forRemote: CGPoint(x: CGFloat(p.x) + 0.5, y: CGFloat(p.y) + 0.5))
-    }
-
-    /// Whether a one-finger tap would click right now (vs. only aim).
-    public var tapClicksDirectly: Bool {
-        viewport.zoomRelativeToFit >= configuration.directTapMinZoom - 1e-9
     }
 
     // MARK: - Viewport management
@@ -178,75 +234,76 @@ public struct PointerEngine: Sendable {
         return viewport != before ? [.viewportChanged(viewport)] : []
     }
 
-    // MARK: - One-finger tap
+    // MARK: - One-finger touch stream
 
-    /// One-finger tap at a view point. Zoomed in enough → move there and left-click. Otherwise → aim only.
-    public mutating func tap(at viewPoint: CGPoint) -> [PointerAction] {
-        guard viewport.isValid, finite(viewPoint) else { return [] }
-        let direct = tapClicksDirectly
-        var out = finishCurrentMode()
-        out += moveCursor(to: viewport.remotePoint(forView: viewPoint))
-        if direct {
+    /// The first finger went down. Nothing is sent and the cursor does not move.
+    public mutating func oneFingerBegan(_ sample: TouchSample) -> [PointerAction] {
+        guard viewport.isValid, sample.isValid else { return [] }
+        var mayDrag: Bool = false
+        if let tap = lastTap, configuration.tapDragInterval > 0 {
+            let gap: TimeInterval = sample.timestamp - tap.timestamp
+            mayDrag = gap >= 0 && gap <= configuration.tapDragInterval
+                && distance(sample.location, tap.location) <= configuration.tapDragRadius
+        }
+        let out = finishCurrentMode()
+        mode = .tracking
+        touchDown = sample
+        lastTouch = sample
+        touchMayDrag = mayDrag
+        touchSpeed = 0
+        return out
+    }
+
+    /// The finger moved. Once it leaves `tapSlop` the touch becomes a move (or a tap-and-a-half drag)
+    /// and the whole travel since touch-down is applied, so there is no dead zone.
+    public mutating func oneFingerMoved(_ sample: TouchSample) -> [PointerAction] {
+        guard mode == .tracking || mode == .moving || mode == .dragging, sample.isValid else { return [] }
+        let previous: TouchSample = lastTouch
+        let dt: TimeInterval = sample.timestamp - previous.timestamp
+        let step: CGFloat = distance(sample.location, previous.location)
+        if dt > 0 {
+            // Light smoothing of the per-event speed; touch events arrive every 8-16 ms.
+            touchSpeed = 0.5 * touchSpeed + 0.5 * step / CGFloat(max(dt, 0.004))
+        }
+        lastTouch = sample
+        var out: [PointerAction] = []
+        var from: CGPoint = previous.location
+        if mode == .tracking {
+            guard distance(sample.location, touchDown.location) > configuration.tapSlop else { return [] }
+            from = touchDown.location
+            out.append(.loupe(visible: true))
+            if touchMayDrag {
+                mode = .dragging
+                buttons = [.left]
+                out.append(sendPointerForced())
+                out.append(.feedback(.dragBegan))
+            } else {
+                mode = .moving
+            }
+        }
+        out += moveCursor(by: CGVector(dx: sample.location.x - from.x, dy: sample.location.y - from.y), speed: touchSpeed)
+        return out
+    }
+
+    /// The finger lifted. A tap clicks at the cursor; a move ends without clicking; a drag releases.
+    public mutating func oneFingerEnded(_ sample: TouchSample) -> [PointerAction] {
+        guard mode == .tracking || mode == .moving || mode == .dragging, sample.isValid else { return [] }
+        var out = oneFingerMoved(sample)
+        guard mode == .tracking else { return out + finishCurrentMode() }
+        let isTap: Bool = sample.timestamp - touchDown.timestamp <= configuration.tapMaxDuration
+        out += finishCurrentMode()
+        if isTap {
             out += clickSequence(.left, count: 1)
             out.append(.feedback(.click))
-        } else {
-            out.append(.feedback(.aimed))
+            lastTap = sample
         }
         return out
     }
 
-    // MARK: - One-finger drag (aim)
-
-    /// One-finger drag began. Pass the initial touch-down location (not the location after the
-    /// recognizer's movement threshold) so the cursor lands where the finger first touched.
-    public mutating func aimBegan(at viewPoint: CGPoint) -> [PointerAction] {
-        guard viewport.isValid, finite(viewPoint) else { return [] }
-        var out = finishCurrentMode()
-        mode = .aiming
-        lastFinger = viewPoint
-        let target = CGPoint(x: viewPoint.x, y: viewPoint.y - configuration.aimVerticalOffset)
-        out.append(.loupe(visible: true))
-        out += moveCursor(to: viewport.remotePoint(forView: target))
-        return out
-    }
-
-    /// One-finger drag moved to `viewPoint` (absolute location in the desktop view).
-    public mutating func aimChanged(to viewPoint: CGPoint) -> [PointerAction] {
-        guard mode == .aiming, finite(viewPoint) else { return [] }
-        return followFinger(to: viewPoint)
-    }
-
-    /// One-finger drag ended: the cursor stays, nothing is clicked.
-    public mutating func aimEnded() -> [PointerAction] {
-        guard mode == .aiming else { return [] }
-        mode = .idle
-        return [.loupe(visible: false)]
-    }
-
-    // MARK: - Long-press drag
-
-    /// Long press recognized: press the left button at the cursor (not at the finger).
-    public mutating func dragBegan(at viewPoint: CGPoint) -> [PointerAction] {
-        guard viewport.isValid, finite(viewPoint) else { return [] }
-        var out = finishCurrentMode()
-        mode = .dragging
-        lastFinger = viewPoint
-        buttons = [.left]
-        out.append(.loupe(visible: true))
-        out.append(sendPointerForced())
-        out.append(.feedback(.dragBegan))
-        return out
-    }
-
-    /// Long-press drag moved.
-    public mutating func dragChanged(to viewPoint: CGPoint) -> [PointerAction] {
-        guard mode == .dragging, finite(viewPoint) else { return [] }
-        return followFinger(to: viewPoint)
-    }
-
-    /// Long-press drag ended (or was cancelled): release the left button at the cursor.
-    public mutating func dragEnded() -> [PointerAction] {
-        guard mode == .dragging else { return [] }
+    /// The touch was cancelled (a second finger went down, or the system took the touch): never
+    /// clicks; a drag releases the button.
+    public mutating func oneFingerCancelled() -> [PointerAction] {
+        guard mode == .tracking || mode == .moving || mode == .dragging else { return [] }
         return finishCurrentMode()
     }
 
@@ -355,16 +412,15 @@ public struct PointerEngine: Sendable {
     private mutating func finishCurrentMode() -> [PointerAction] {
         var out: [PointerAction] = []
         switch mode {
-        case .aiming:
+        case .moving, .dragging:
             out.append(.loupe(visible: false))
-        case .dragging:
-            out.append(.loupe(visible: false))
-        case .idle, .scrolling, .pinching:
+        case .idle, .tracking, .scrolling, .pinching:
             break
         }
         let wasDragging = mode == .dragging
         mode = .idle
         scrollRemainder = .zero
+        lastTap = nil
         if !buttons.isEmpty {
             buttons = []
             out.append(sendPointerForced())
@@ -373,13 +429,13 @@ public struct PointerEngine: Sendable {
         return out
     }
 
-    private mutating func followFinger(to viewPoint: CGPoint) -> [PointerAction] {
+    /// Relative cursor motion: `translation` finger points × gain(speed) view points, converted to
+    /// remote pixels at the current viewport scale.
+    private mutating func moveCursor(by translation: CGVector, speed: CGFloat) -> [PointerAction] {
         let s = viewport.scale
-        guard s > 0 else { return [] }
-        let g = configuration.gain.isFinite ? configuration.gain : 0
-        let d = CGPoint(x: (viewPoint.x - lastFinger.x) / s * g, y: (viewPoint.y - lastFinger.y) / s * g)
-        lastFinger = viewPoint
-        return moveCursor(to: CGPoint(x: cursor.x + d.x, y: cursor.y + d.y))
+        guard s > 0, translation.dx.isFinite, translation.dy.isFinite else { return [] }
+        let g = configuration.gain(forSpeed: speed) / s
+        return moveCursor(to: CGPoint(x: cursor.x + translation.dx * g, y: cursor.y + translation.dy * g))
     }
 
     /// Moves the (continuous) cursor, clamps it, follows it with the viewport and emits a pointer
@@ -436,4 +492,9 @@ public struct PointerEngine: Sendable {
     }
 
     private func finite(_ p: CGPoint) -> Bool { p.x.isFinite && p.y.isFinite }
+
+    private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+        let dx = a.x - b.x, dy = a.y - b.y
+        return (dx * dx + dy * dy).squareRoot()
+    }
 }

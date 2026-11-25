@@ -34,7 +34,7 @@ struct HostListView: View {
     @State private var blockedMessage: String? = nil
     @AppStorage(SessionSettings.explicitShiftKey) private var explicitShift: Bool = false
     @AppStorage(SessionSettings.naturalScrollingKey) private var naturalScrolling: Bool = true
-    @AppStorage(SessionSettings.directTapZoomKey) private var directTapZoom: Double = 4.0
+    @AppStorage(SessionSettings.zoomButtonLevelKey) private var zoomButtonLevel: Double = 4.0
 
     var body: some View {
         NavigationStack {
@@ -95,13 +95,13 @@ struct HostListView: View {
                 Section {
                     Toggle("大写字母和符号显式按 Shift", isOn: $explicitShift)
                     Toggle("自然滚动", isOn: $naturalScrolling)
-                    Stepper(value: $directTapZoom, in: 2.0...16.0, step: 1.0) {
-                        Text("放大到 \(Int(directTapZoom)) 倍后，轻点直接点击")
+                    Stepper(value: $zoomButtonLevel, in: 2.0...16.0, step: 1.0) {
+                        Text("「缩放」按钮放大到 \(Int(zoomButtonLevel)) 倍")
                     }
                 } header: {
                     Text("设置")
                 } footer: {
-                    Text("没放大时，轻点只移动光标，再按「点击」才点下去，这样不容易点错。如果 Mac 上打出的大写字母或符号不对，打开第一项再试。")
+                    Text("画面当触控板用：单指滑动移动光标，轻点在光标处点击，点一下再按住滑动是拖拽。如果 Mac 上打出的大写字母或符号不对，打开第一项再试。")
                 }
             }
             .navigationTitle("Duo VNC")

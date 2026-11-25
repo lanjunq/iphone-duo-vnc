@@ -8,20 +8,20 @@ import RFBCore
 struct SessionSettings {
     var explicitShift: Bool
     var naturalScrolling: Bool
-    /// Zoom (relative to fit) from which a one-finger tap clicks directly instead of only aiming.
-    var directTapZoom: CGFloat
+    /// Zoom (relative to fit) the toolbar's 缩放 button zooms in to.
+    var zoomButtonLevel: CGFloat
 
     static let explicitShiftKey: String = "explicitShift"
     static let naturalScrollingKey: String = "naturalScrolling"
-    static let directTapZoomKey: String = "directTapZoom"
+    static let zoomButtonLevelKey: String = "zoomButtonLevel"
 
     static func current() -> SessionSettings {
         let d: UserDefaults = UserDefaults.standard
         let explicitShift: Bool = d.bool(forKey: explicitShiftKey)
         let natural: Bool = d.object(forKey: naturalScrollingKey) == nil ? true : d.bool(forKey: naturalScrollingKey)
-        let zoomValue: Double = d.object(forKey: directTapZoomKey) == nil ? 4.0 : d.double(forKey: directTapZoomKey)
+        let zoomValue: Double = d.object(forKey: zoomButtonLevelKey) == nil ? 4.0 : d.double(forKey: zoomButtonLevelKey)
         let zoom: CGFloat = CGFloat(zoomValue >= 1.0 && zoomValue <= 16.0 ? zoomValue : 4.0)
-        return SessionSettings(explicitShift: explicitShift, naturalScrolling: natural, directTapZoom: zoom)
+        return SessionSettings(explicitShift: explicitShift, naturalScrolling: natural, zoomButtonLevel: zoom)
     }
 }
 

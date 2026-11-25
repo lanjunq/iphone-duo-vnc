@@ -22,6 +22,51 @@ func lastPointer(_ actions: [PointerAction]) -> (Int, Int, PointerButtons)? {
     return nil
 }
 
+/// Feeds one finger: down at `from` (time `t0`), then evenly spaced straight-line samples (at most
+/// 10 ms apart; a power-of-two count, so the steps are exact in binary floating point) at `speed`
+/// points per second until it has travelled `d`, then (optionally) lifts at the last sample.
+/// With the default slow speed (25 pt/s, below `slowSpeed`) and the fitted 0.25 pt/px test viewport,
+/// one finger point moves the cursor exactly one remote pixel.
+@discardableResult
+func slide(_ e: inout PointerEngine, from: CGPoint = CGPoint(x: 500, y: 300), by d: CGVector,
+           speed: CGFloat = 25, t0: TimeInterval = 100, lift: Bool = true) -> [PointerAction] {
+    var out = e.oneFingerBegan(TouchSample(location: from, timestamp: t0))
+    let length = (d.dx * d.dx + d.dy * d.dy).squareRoot()
+    var n = 1
+    while CGFloat(n) < length / (speed * 0.01) { n *= 2 }
+    let dt = TimeInterval(length / speed) / TimeInterval(n)
+    var last = TouchSample(location: from, timestamp: t0)
+    for i in 1...n {
+        last = TouchSample(location: CGPoint(x: from.x + d.dx * CGFloat(i) / CGFloat(n), y: from.y + d.dy * CGFloat(i) / CGFloat(n)),
+                           timestamp: t0 + dt * TimeInterval(i))
+        out += e.oneFingerMoved(last)
+    }
+    if lift { out += e.oneFingerEnded(last) }
+    return out
+}
+
+/// A one-finger tap at `p` going down at `t` and lifting 80 ms later.
+@discardableResult
+func tap(_ e: inout PointerEngine, at p: CGPoint = CGPoint(x: 300, y: 200), t: TimeInterval = 100) -> [PointerAction] {
+    e.oneFingerBegan(TouchSample(location: p, timestamp: t)) + e.oneFingerEnded(TouchSample(location: p, timestamp: t + 0.08))
+}
+
+func sample(_ x: CGFloat, _ y: CGFloat, _ t: TimeInterval) -> TouchSample {
+    TouchSample(location: CGPoint(x: x, y: y), timestamp: t)
+}
+
+func presses(_ actions: [PointerAction]) -> Int {
+    var count = 0
+    var held: PointerButtons = []
+    for a in actions {
+        if case let .sendPointer(_, _, b) = a {
+            if b.contains(.left) && !held.contains(.left) { count += 1 }
+            held = b
+        }
+    }
+    return count
+}
+
 @Suite struct PointerEngineBasics {
     @Test func initialState() {
         let e = makeEngine()
@@ -29,7 +74,6 @@ func lastPointer(_ actions: [PointerAction]) -> (Int, Int, PointerButtons)? {
         #expect(e.buttons.isEmpty)
         #expect(e.cursorPixel == (1920, 1080))
         #expect(e.viewport.isFitted)
-        #expect(!e.tapClicksDirectly)
         #expect(approx(e.cursorViewPoint, CGPoint(x: 480.125, y: 270.125)))
     }
 
@@ -40,102 +84,146 @@ func lastPointer(_ actions: [PointerAction]) -> (Int, Int, PointerButtons)? {
     }
 }
 
-@Suite struct AimTests {
-    @Test func beginJumpsToFingerAndShowsLoupe() {
+@Suite struct GainCurveTests {
+    @Test func defaultCurve() {
+        let c = PointerEngineConfiguration()
+        #expect(c.gain(forSpeed: 0) == 0.25)
+        #expect(c.gain(forSpeed: 50) == 0.25)
+        #expect(approx(c.gain(forSpeed: 525), 1.375))      // halfway between 50 and 1000
+        #expect(c.gain(forSpeed: 1000) == 2.5)
+        #expect(c.gain(forSpeed: 100_000) == 2.5)
+    }
+
+    @Test func monotonicAndBounded() {
+        let c = PointerEngineConfiguration()
+        var previous: CGFloat = -1
+        for v in stride(from: 0.0, through: 3000.0, by: 7.5) {
+            let g = c.gain(forSpeed: CGFloat(v))
+            #expect(g >= previous)
+            #expect(g >= c.slowGain && g <= c.fastGain)
+            previous = g
+        }
+    }
+
+    @Test func badInputAndConfig() {
+        let c = PointerEngineConfiguration()
+        #expect(c.gain(forSpeed: .nan) == 0.25)
+        #expect(c.gain(forSpeed: -500) == 0.25)
+        #expect(c.gain(forSpeed: .infinity) == 0.25)
+        #expect(PointerEngineConfiguration(slowGain: .nan).gain(forSpeed: 0) == 0)
+        #expect(PointerEngineConfiguration(fastGain: -1).gain(forSpeed: 5000) == 0)
+        // Degenerate speed range: a step at slowSpeed.
+        let step = PointerEngineConfiguration(slowSpeed: 300, fastSpeed: 300)
+        #expect(step.gain(forSpeed: 300) == 0.25)
+        #expect(step.gain(forSpeed: 301) == 2.5)
+    }
+}
+
+@Suite struct MoveTests {
+    @Test func touchDownNeitherMovesNorSends() {
         var e = makeEngine()
-        let a = e.aimBegan(at: CGPoint(x: 100, y: 50))
-        #expect(a == [.loupe(visible: true), .sendPointer(x: 400, y: 200, buttons: [])])
-        #expect(e.mode == .aiming)
+        #expect(e.oneFingerBegan(sample(10, 10, 100)).isEmpty)
+        #expect(e.mode == .tracking)
+        #expect(e.cursorPixel == (1920, 1080))
+        // Within the slop: still nothing.
+        #expect(e.oneFingerMoved(sample(16, 15, 100.2)).isEmpty)
+        #expect(e.mode == .tracking)
     }
 
-    @Test func followsWithGain() {
+    @Test func leavingSlopAppliesWholeTravelAndShowsLoupe() {
         var e = makeEngine()
-        _ = e.aimBegan(at: CGPoint(x: 100, y: 50))
-        // 10 pt → 40 px of remote space → ×0.5 = 20 px.
-        #expect(e.aimChanged(to: CGPoint(x: 110, y: 50)) == [.sendPointer(x: 420, y: 200, buttons: [])])
-        #expect(e.aimChanged(to: CGPoint(x: 110, y: 40)) == [.sendPointer(x: 420, y: 180, buttons: [])])
-        // Moving back to the start point returns exactly to the start pixel (no drift).
-        #expect(e.aimChanged(to: CGPoint(x: 100, y: 50)) == [.sendPointer(x: 400, y: 200, buttons: [])])
+        _ = e.oneFingerBegan(sample(500, 300, 100))
+        #expect(e.oneFingerMoved(sample(504, 300, 100.16)).isEmpty)
+        // 9 pt from touch-down at ~25 pt/s: slow gain 0.25 view pt per pt = 1 remote px per pt.
+        let a = e.oneFingerMoved(sample(509, 300, 100.36))
+        #expect(a == [.loupe(visible: true), .sendPointer(x: 1929, y: 1080, buttons: [])])
+        #expect(e.mode == .moving)
+        #expect(e.oneFingerMoved(sample(509, 296, 100.52)) == [.sendPointer(x: 1929, y: 1076, buttons: [])])
     }
 
-    @Test func customGain() {
-        var e = makeEngine(PointerEngineConfiguration(gain: 1.0))
-        _ = e.aimBegan(at: CGPoint(x: 100, y: 50))
-        #expect(e.aimChanged(to: CGPoint(x: 110, y: 55)) == [.sendPointer(x: 440, y: 220, buttons: [])])
-    }
-
-    @Test func gainIsInRemoteSpaceSoZoomSlowsTheCursor() {
+    @Test func cursorDoesNotJumpToTheFinger() {
         var e = makeEngine()
-        _ = e.toggleZoom()   // zoom 4 → scale 1.0 pt/px
-        #expect(approx(e.viewport.scale, 1.0))
-        _ = e.aimBegan(at: CGPoint(x: 480, y: 270))
-        let start = e.cursorPixel
-        let a = e.aimChanged(to: CGPoint(x: 490, y: 270))   // 10 pt → 10 px × 0.5 = 5 px
-        #expect(lastPointer(a)! == (start.x + 5, start.y, []))
+        // Fingers far from the cursor in opposite corners: only the relative motion counts.
+        slide(&e, from: CGPoint(x: 900, y: 500), by: CGVector(dx: -20, dy: 0))
+        #expect(e.cursorPixel == (1900, 1080))
+        let a = slide(&e, from: CGPoint(x: 10, y: 10), by: CGVector(dx: 0, dy: 12))
+        #expect(e.cursorPixel == (1900, 1092))
+        // Every event of the second stroke is at x 1900: no jump on touch-down.
+        for case let .sendPointer(x, _, _) in a { #expect(x == 1900) }
     }
 
-    @Test func subPixelMovementAccumulates() {
-        var e = makeEngine(PointerEngineConfiguration(gain: 0.5))
-        _ = e.aimBegan(at: CGPoint(x: 100, y: 50))   // cursor 400.0
-        // Each 0.125 pt step = 0.5 px remote × 0.5 gain = 0.25 px (exact in binary floating point).
-        var perStep: [[PointerAction]] = []
-        for i in 1...8 { perStep.append(e.aimChanged(to: CGPoint(x: 100 + 0.125 * CGFloat(i), y: 50))) }
-        #expect(perStep[0].isEmpty && perStep[1].isEmpty && perStep[2].isEmpty)
-        #expect(perStep[3] == [.sendPointer(x: 401, y: 200, buttons: [])])
-        #expect(perStep[4].isEmpty && perStep[5].isEmpty && perStep[6].isEmpty)
-        #expect(perStep[7] == [.sendPointer(x: 402, y: 200, buttons: [])])
-        #expect(e.cursor.x == 402)
+    @Test func strokesAccumulate() {
+        var e = makeEngine()
+        for _ in 0..<5 { slide(&e, by: CGVector(dx: 10, dy: 0)) }
+        #expect(e.cursorPixel == (1970, 1080))
     }
 
     @Test func endDoesNotClick() {
         var e = makeEngine()
-        _ = e.aimBegan(at: CGPoint(x: 100, y: 50))
-        _ = e.aimChanged(to: CGPoint(x: 120, y: 60))
-        let a = e.aimEnded()
-        #expect(a == [.loupe(visible: false)])
-        #expect(e.mode == .idle)
-        #expect(e.buttons.isEmpty)
-        #expect(e.cursorPixel == (440, 220))
+        let a = slide(&e, by: CGVector(dx: 20, dy: 10))
+        #expect(a.last == .loupe(visible: false))
+        #expect(presses(a) == 0)
+        #expect(e.mode == .idle && e.buttons.isEmpty)
+        #expect(e.cursorPixel == (1940, 1090))
     }
 
-    @Test func clampsToRemoteBounds() {
-        var e = makeEngine(PointerEngineConfiguration(gain: 1))
-        _ = e.aimBegan(at: CGPoint(x: 10, y: 10))
-        var a = e.aimChanged(to: CGPoint(x: -5000, y: -5000))
-        #expect(lastPointer(a)! == (0, 0, []))
-        a = e.aimChanged(to: CGPoint(x: 50000, y: 50000))
-        #expect(lastPointer(a)! == (3839, 2159, []))
-        // Begin outside the view also clamps.
-        _ = e.aimEnded()
-        a = e.aimBegan(at: CGPoint(x: 2000, y: -30))
-        #expect(lastPointer(a)! == (3839, 0, []))
+    @Test func slowMovementResolvesSinglePixels() {
+        var e = makeEngine()
+        _ = e.oneFingerBegan(sample(500, 300, 100))
+        _ = e.oneFingerMoved(sample(509, 300, 100.4))    // past the slop: +9 px
+        // 0.25 pt steps at 25 pt/s = 0.25 px each: one new pixel every 4 steps.
+        var perStep: [[PointerAction]] = []
+        for i in 1...8 { perStep.append(e.oneFingerMoved(sample(509 + 0.25 * CGFloat(i), 300, 100.4 + 0.01 * Double(i)))) }
+        #expect(perStep[0].isEmpty && perStep[1].isEmpty && perStep[2].isEmpty)
+        #expect(perStep[3] == [.sendPointer(x: 1930, y: 1080, buttons: [])])
+        #expect(perStep[4].isEmpty && perStep[5].isEmpty && perStep[6].isEmpty)
+        #expect(perStep[7] == [.sendPointer(x: 1931, y: 1080, buttons: [])])
     }
 
-    @Test func clampedCursorDoesNotWindUp() {
-        // After pushing against the edge, moving back moves immediately (cursor is clamped, not the finger).
-        var e = makeEngine(PointerEngineConfiguration(gain: 1))
-        _ = e.aimBegan(at: CGPoint(x: 1, y: 100))      // remote x = 4
-        _ = e.aimChanged(to: CGPoint(x: -100, y: 100)) // clamp at 0
-        let a = e.aimChanged(to: CGPoint(x: -99, y: 100))
-        #expect(lastPointer(a)! == (4, 400, []))
+    @Test func fastStrokeTravelsFurtherThanSlowStroke() {
+        var slow = makeEngine(), fast = makeEngine()
+        slide(&slow, by: CGVector(dx: -100, dy: 0), speed: 25)
+        slide(&fast, by: CGVector(dx: -100, dy: 0), speed: 2000)
+        let slowTravel = 1920 - slow.cursor.x, fastTravel = 1920 - fast.cursor.x
+        #expect(slowTravel == 100)                       // 0.25 gain: 100 pt → 25 view pt → 100 px
+        #expect(fastTravel > 8 * slowTravel)             // close to the 2.5 gain (10x)
+        #expect(fastTravel <= 10 * slowTravel + 1e-9)
     }
 
-    @Test func verticalAimOffset() {
-        var e = makeEngine(PointerEngineConfiguration(aimVerticalOffset: 20))
-        let a = e.aimBegan(at: CGPoint(x: 100, y: 50))
-        #expect(lastPointer(a)! == (400, 120, []))   // (50-20)/0.25
-        // Offset applies only to the jump; tap is unaffected.
-        _ = e.aimEnded()
-        let t = e.tap(at: CGPoint(x: 100, y: 50))
-        #expect(lastPointer(t)! == (400, 200, []))
+    @Test func normalSwipeCrossesMostOfTheInnerScreenDesktop() {
+        // Inner display: 3840x2160 desktop fitted into 890 pt width.
+        var e = PointerEngine(viewport: Viewport(remoteSize: CGSize(width: 3840, height: 2160),
+                                                 viewSize: CGSize(width: 890, height: 500.625)))
+        slide(&e, by: CGVector(dx: -1000, dy: 0), speed: 2000)   // park the cursor at the left edge
+        #expect(e.cursorPixel.x == 0)
+        // A 300 pt swipe in 0.25 s with a minimum-jerk speed profile, sampled at 120 Hz.
+        let duration = 0.25, distance: CGFloat = 300, n = 30
+        _ = e.oneFingerBegan(sample(100, 250, 200))
+        for i in 1...n {
+            let tau = CGFloat(i) / CGFloat(n)
+            let x = 100 + distance * (10 * pow(tau, 3) - 15 * pow(tau, 4) + 6 * pow(tau, 5))
+            _ = e.oneFingerMoved(sample(x, 250, 200 + duration * Double(i) / Double(n)))
+        }
+        _ = e.oneFingerEnded(sample(100 + distance, 250, 200 + duration))
+        let travelledView = e.cursor.x * e.viewport.scale
+        #expect(travelledView > 0.5 * 890)
+        #expect(travelledView < 890)
+    }
+
+    @Test func clampsToRemoteBoundsWithoutWindUp() {
+        var e = makeEngine()
+        slide(&e, by: CGVector(dx: 50_000, dy: -50_000), speed: 100_000)
+        #expect(e.cursorPixel == (3839, 0))
+        // Moving back moves at once: the cursor is clamped, nothing accumulates past the edge.
+        slide(&e, by: CGVector(dx: -10, dy: 10))
+        #expect(e.cursorPixel == (3829, 10))
     }
 
     @Test func changedWithoutBeginIsIgnored() {
         var e = makeEngine()
-        #expect(e.aimChanged(to: CGPoint(x: 1, y: 1)).isEmpty)
-        #expect(e.aimEnded().isEmpty)
-        #expect(e.dragChanged(to: CGPoint(x: 1, y: 1)).isEmpty)
-        #expect(e.dragEnded().isEmpty)
+        #expect(e.oneFingerMoved(sample(1, 1, 1)).isEmpty)
+        #expect(e.oneFingerEnded(sample(1, 1, 1)).isEmpty)
+        #expect(e.oneFingerCancelled().isEmpty)
         #expect(e.scrollChanged(by: CGVector(dx: 0, dy: 100)).isEmpty)
         #expect(e.scrollEnded().isEmpty)
         #expect(e.pinchChanged(scale: 2, centroid: .zero).isEmpty)
@@ -145,136 +233,160 @@ func lastPointer(_ actions: [PointerAction]) -> (Int, Int, PointerButtons)? {
 
     @Test func nonFiniteInputIgnored() {
         var e = makeEngine()
-        #expect(e.aimBegan(at: CGPoint(x: CGFloat.nan, y: 0)).isEmpty)
-        #expect(e.tap(at: CGPoint(x: 0, y: CGFloat.infinity)).isEmpty)
-        _ = e.aimBegan(at: CGPoint(x: 10, y: 10))
-        #expect(e.aimChanged(to: CGPoint(x: CGFloat.nan, y: 0)).isEmpty)
-        #expect(e.cursorPixel == (40, 40))
-        var g = makeEngine(PointerEngineConfiguration(gain: .nan))
-        _ = g.aimBegan(at: CGPoint(x: 10, y: 10))
-        #expect(g.aimChanged(to: CGPoint(x: 100, y: 100)).isEmpty)  // gain NaN treated as 0
-        #expect(g.cursorPixel == (40, 40))
+        #expect(e.oneFingerBegan(sample(.nan, 0, 1)).isEmpty)
+        #expect(e.oneFingerBegan(sample(0, 0, .infinity)).isEmpty)
+        #expect(e.mode == .idle)
+        slide(&e, by: CGVector(dx: 20, dy: 0), lift: false)
+        #expect(e.oneFingerMoved(sample(.nan, 0, 200)).isEmpty)
+        #expect(e.cursorPixel == (1940, 1080))
+        var g = makeEngine(PointerEngineConfiguration(slowGain: .nan, fastGain: .nan))
+        slide(&g, by: CGVector(dx: 100, dy: 100))   // NaN gains are treated as 0
+        #expect(g.cursorPixel == (1920, 1080))
+    }
+
+    @Test func zoomKeepsViewSpaceGainSoRemoteStepsGetFiner() {
+        var e = makeEngine()
+        _ = e.toggleZoom()   // zoom 4 → scale 1.0 pt/px
+        #expect(approx(e.viewport.scale, 1.0))
+        let start = e.cursor
+        let startView = e.viewport.viewPoint(forRemote: start)
+        slide(&e, by: CGVector(dx: 40, dy: 0))   // slow: 40 pt × 0.25 = 10 view pt = 10 px (4x finer than fitted)
+        #expect(e.cursor.x - start.x == 10)
+        #expect(approx(e.viewport.viewPoint(forRemote: e.cursor).x - startView.x, 10))
     }
 
     @Test func viewportFollowsCursorWhenZoomed() {
-        var e = makeEngine(PointerEngineConfiguration(gain: 1, followMargin: 40))
+        var e = makeEngine(PointerEngineConfiguration(followMargin: 40))
         _ = e.toggleZoom()   // zoom 4 around cursor (1920,1080) → scale 1
         let vp0 = e.viewport
-        _ = e.aimBegan(at: CGPoint(x: 480, y: 270))
-        // Move the finger 470 pt right: cursor moves 470 px right, beyond the 40pt margin of a 960pt view.
-        let a = e.aimChanged(to: CGPoint(x: 950, y: 270))
+        // Slow 1880 pt stroke = 470 view pt right, beyond the 40 pt margin of a 960 pt view.
+        let a = slide(&e, by: CGVector(dx: 1880, dy: 0))
         #expect(hasViewportChange(a))
-        // Pointer event comes before the viewport change.
-        if case .sendPointer = a.first! {} else { Issue.record("first action should be sendPointer") }
         #expect(e.viewport.offset.x < vp0.offset.x)
         let cv = e.viewport.viewPoint(forRemote: e.cursor)
         #expect(approx(cv.x, 960 - 40, 1e-6))
         checkInvariants(e.viewport)
     }
 
+    @Test func pointerEventPrecedesViewportChange() {
+        var e = makeEngine()
+        _ = e.toggleZoom()
+        _ = e.oneFingerBegan(sample(500, 300, 100))
+        let a = e.oneFingerMoved(sample(900, 300, 100.01))   // big fast jump past the margin
+        #expect(hasViewportChange(a))
+        #expect(a.first == .loupe(visible: true))
+        if case .sendPointer = a[1] {} else { Issue.record("sendPointer should come before viewportChanged") }
+    }
+
     @Test func noViewportChangeWhenFitted() {
-        var e = makeEngine(PointerEngineConfiguration(gain: 1))
-        _ = e.aimBegan(at: CGPoint(x: 0, y: 0))
-        let a = e.aimChanged(to: CGPoint(x: 959, y: 539))
+        var e = makeEngine()
+        let a = slide(&e, by: CGVector(dx: 3000, dy: 3000), speed: 3000)
         #expect(!hasViewportChange(a))
     }
 }
 
 @Suite struct TapTests {
-    @Test func tapBelowThresholdOnlyAims() {
+    @Test func tapClicksAtTheCursorNotAtTheFinger() {
         var e = makeEngine()
-        let a = e.tap(at: CGPoint(x: 200, y: 100))
-        #expect(a == [.sendPointer(x: 800, y: 400, buttons: []), .feedback(.aimed)])
+        let a = tap(&e, at: CGPoint(x: 10, y: 500))
+        #expect(a == [.sendPointer(x: 1920, y: 1080, buttons: []),
+                      .sendPointer(x: 1920, y: 1080, buttons: [.left]),
+                      .sendPointer(x: 1920, y: 1080, buttons: []),
+                      .feedback(.click)])
+        #expect(e.mode == .idle && e.buttons.isEmpty)
+    }
+
+    @Test func tapClicksAtAnyZoom() {
+        for z: CGFloat in [1, 1.5, 2, 3.99, 4, 16] {
+            var e = z == 1 ? makeEngine() : zoomed(makeEngine(), to: z)
+            let p = e.cursorPixel
+            let a = tap(&e, at: CGPoint(x: 5, y: 5))
+            #expect(pointerEvents(a).contains(.sendPointer(x: p.x, y: p.y, buttons: [.left])))
+            #expect(a.last == .feedback(.click))
+        }
+    }
+
+    @Test func tapAfterMoveClicksWhereTheCursorWent() {
+        var e = makeEngine()
+        slide(&e, by: CGVector(dx: -20, dy: 30))
+        let a = tap(&e, t: 200)
+        #expect(a == [.sendPointer(x: 1900, y: 1110, buttons: [.left]),
+                      .sendPointer(x: 1900, y: 1110, buttons: []), .feedback(.click)])
+    }
+
+    @Test func wobbleWithinSlopStillClicksAndDoesNotMove() {
+        var e = makeEngine()
+        _ = e.oneFingerBegan(sample(300, 200, 100))
+        #expect(e.oneFingerMoved(sample(305, 196, 100.03)).isEmpty)
+        let a = e.oneFingerEnded(sample(306, 195, 100.1))
+        #expect(presses(a) == 1)
+        #expect(e.cursorPixel == (1920, 1080))
+    }
+
+    @Test func holdingStillPressesNothing() {
+        var e = makeEngine()
+        _ = e.oneFingerBegan(sample(300, 200, 100))
+        #expect(e.oneFingerMoved(sample(301, 200, 102)).isEmpty)
+        #expect(e.oneFingerMoved(sample(302, 201, 105)).isEmpty)
         #expect(e.buttons.isEmpty)
-    }
-
-    @Test func tapAtThresholdClicksAtTapPoint() {
-        var e = makeEngine()
-        e = zoomed(e, to: 4.0)
-        #expect(e.tapClicksDirectly)
-        let tapPoint = CGPoint(x: 300.6, y: 200.2)
-        let r = e.viewport.remotePoint(forView: tapPoint)
-        let px = (Int(r.x.rounded(.down)), Int(r.y.rounded(.down)))
-        let a = e.tap(at: tapPoint)
-        let pointers = pointerEvents(a)
-        #expect(pointers == [.sendPointer(x: px.0, y: px.1, buttons: []),
-                             .sendPointer(x: px.0, y: px.1, buttons: [.left]),
-                             .sendPointer(x: px.0, y: px.1, buttons: [])])
-        #expect(a.last == .feedback(.click))
-        #expect(e.buttons.isEmpty)
-    }
-
-    @Test func tapJustBelowThresholdAims() {
-        var e = zoomed(makeEngine(), to: 3.99)
-        #expect(!e.tapClicksDirectly)
-        let a = e.tap(at: CGPoint(x: 300, y: 200))
-        #expect(pointerEvents(a).count == 1)
-        #expect(a.last == .feedback(.aimed))
-    }
-
-    @Test func customThreshold() {
-        var e = zoomed(makeEngine(PointerEngineConfiguration(directTapMinZoom: 2)), to: 2)
-        #expect(e.tapClicksDirectly)
-        #expect(e.tap(at: CGPoint(x: 300, y: 200)).last == .feedback(.click))
-        var f = makeEngine(PointerEngineConfiguration(directTapMinZoom: 1))
-        #expect(f.tapClicksDirectly)   // threshold 1 → taps always click, even fitted
-        #expect(f.tap(at: CGPoint(x: 10, y: 10)) == [
-            .sendPointer(x: 40, y: 40, buttons: []), .sendPointer(x: 40, y: 40, buttons: [.left]),
-            .sendPointer(x: 40, y: 40, buttons: []), .feedback(.click)])
-    }
-
-    @Test func tapOnLetterboxClampsIntoScreen() {
-        // View wider than content: tapping the empty band left of the content aims at x=0.
-        var e = PointerEngine(viewport: Viewport(remoteSize: CGSize(width: 3840, height: 2160), viewSize: CGSize(width: 1200, height: 540)))
-        #expect(approx(e.viewport.offset.x, 120))
-        let a = e.tap(at: CGPoint(x: 10, y: 100))
-        #expect(lastPointer(a)! == (0, 400, []))
-    }
-
-    @Test func tapFinishesAnInterruptedGesture() {
-        var e = makeEngine()
-        _ = e.aimBegan(at: CGPoint(x: 10, y: 10))   // 'ended' never arrives
-        let a = e.tap(at: CGPoint(x: 20, y: 20))
-        #expect(a.first == .loupe(visible: false))
+        // Lifting after a long hold is not a tap.
+        #expect(e.oneFingerEnded(sample(302, 201, 110)).isEmpty)
         #expect(e.mode == .idle)
     }
 
-    @Test func smallButtonHitInTwoSteps() {
-        // A 32x24 px (2x) button. Fitted (0.25 pt/px) a sloppy finger tap lands 20 px right, 16 px up.
-        let button = CGRect(x: 2001, y: 1301, width: 32, height: 24)
+    @Test func holdThenSlideIsAMoveWithoutButtons() {
         var e = makeEngine()
-        let sloppy = CGPoint(x: button.midX * 0.25 + 5.0, y: button.midY * 0.25 - 4.0)
-        let t = e.tap(at: sloppy)
-        #expect(!t.contains { if case let .sendPointer(_, _, b) = $0 { return !b.isEmpty } else { return false } })
-        let p = e.cursorPixel
-        #expect(!button.contains(CGPoint(x: CGFloat(p.x) + 0.5, y: CGFloat(p.y) + 0.5)))
-        // Fine-tune: start a drag on the cursor and move the finger by (needed px) × scale / gain.
-        let startView = e.cursorViewPoint
-        _ = e.aimBegan(at: startView)
-        let need = CGVector(dx: button.midX - e.cursor.x, dy: button.midY - e.cursor.y)
-        let s = e.viewport.scale, g = e.configuration.gain
-        _ = e.aimChanged(to: CGPoint(x: startView.x + need.dx * s / g, y: startView.y + need.dy * s / g))
-        #expect(e.aimEnded() == [.loupe(visible: false)])
-        let a = e.click()
-        let press = a.first { if case let .sendPointer(_, _, b) = $0 { return b == [.left] } else { return false } }
-        guard case let .sendPointer(x, y, _)? = press else { Issue.record("no press"); return }
-        #expect(button.contains(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)))
-        #expect(x == Int(button.midX) && y == Int(button.midY))
+        _ = e.oneFingerBegan(sample(300, 200, 100))
+        _ = e.oneFingerMoved(sample(301, 200, 101))
+        let a = e.oneFingerMoved(sample(312, 200, 101.5))
+        #expect(e.mode == .moving)
+        #expect(presses(a) == 0)
+        #expect(lastPointer(a)! == (1932, 1080, []))
     }
 
-    @Test func directTapAccuracyAtZoom4() {
-        // At zoom 4 (1 pt per px), tapping anywhere inside a 24 px tall button's view rect hits it.
-        var e = zoomed(makeEngine(), to: 4)
-        let vr = e.viewport.visibleRemoteRect
-        let button = CGRect(x: vr.minX + 300, y: vr.minY + 200, width: 40, height: 24)
-        let tl = e.viewport.viewPoint(forRemote: button.origin)
-        for dx in stride(from: 0.0, to: 40.0, by: 3.7) {
-            for dy in stride(from: 0.0, to: 24.0, by: 2.9) {
-                let a = e.tap(at: CGPoint(x: tl.x + dx, y: tl.y + dy))
-                guard let (x, y, _) = lastPointer(a) else { Issue.record("no event"); continue }
-                #expect(button.contains(CGPoint(x: CGFloat(x) + 0.5, y: CGFloat(y) + 0.5)))
-            }
-        }
+    @Test func tapDurationLimit() {
+        var e = makeEngine(PointerEngineConfiguration(tapMaxDuration: 0.2))
+        _ = e.oneFingerBegan(sample(300, 200, 100))
+        #expect(e.oneFingerEnded(sample(300, 200, 100.19)).last == .feedback(.click))
+        _ = e.oneFingerBegan(sample(300, 200, 200))
+        #expect(e.oneFingerEnded(sample(300, 200, 200.21)).isEmpty)
+    }
+
+    @Test func twoQuickTapsAreTwoClicksSentAtOnce() {
+        var e = makeEngine()
+        let first = tap(&e, t: 100)
+        #expect(presses(first) == 1)          // the first click does not wait for a possible second tap
+        let second = tap(&e, at: CGPoint(x: 305, y: 203), t: 100.2)
+        #expect(second == [.sendPointer(x: 1920, y: 1080, buttons: [.left]),
+                           .sendPointer(x: 1920, y: 1080, buttons: []), .feedback(.click)])
+        #expect(e.buttons.isEmpty && e.mode == .idle)
+    }
+
+    @Test func secondFingerCancelsWithoutClicking() {
+        var e = makeEngine()
+        _ = e.oneFingerBegan(sample(300, 200, 100))
+        #expect(e.oneFingerCancelled().isEmpty)
+        #expect(e.mode == .idle)
+        #expect(e.oneFingerEnded(sample(300, 200, 100.05)).isEmpty)   // a late end is ignored
+        // Two-finger tap right after: a right click only.
+        let a = e.twoFingerTap()
+        #expect(a == [.sendPointer(x: 1920, y: 1080, buttons: []), .sendPointer(x: 1920, y: 1080, buttons: [.right]),
+                      .sendPointer(x: 1920, y: 1080, buttons: []), .feedback(.rightClick)])
+    }
+
+    @Test func scrollStartingDuringTrackingDoesNotClick() {
+        var e = makeEngine()
+        _ = e.oneFingerBegan(sample(300, 200, 100))
+        #expect(e.scrollBegan().isEmpty)
+        #expect(e.mode == .scrolling)
+        #expect(e.oneFingerEnded(sample(300, 200, 100.05)).isEmpty)
+    }
+
+    @Test func cancelDuringMoveHidesLoupe() {
+        var e = makeEngine()
+        slide(&e, by: CGVector(dx: 20, dy: 0), lift: false)
+        #expect(e.oneFingerCancelled() == [.loupe(visible: false)])
+        #expect(e.mode == .idle)
     }
 }
 
@@ -288,6 +400,116 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
     #expect(approx(e.viewport.zoomRelativeToFit, z, 1e-9))
     e.configuration.toggleZoomLevel = 4
     return e
+}
+
+@Suite struct TapDragTests {
+    @Test func tapThenTouchAndSlideDragsFromTheCursor() {
+        var e = makeEngine()
+        _ = tap(&e, t: 100)                                         // lifts at 100.08
+        #expect(e.oneFingerBegan(sample(310, 205, 100.25)).isEmpty) // nothing until it moves
+        #expect(e.oneFingerMoved(sample(314, 205, 100.4)).isEmpty)  // within the slop
+        var a = e.oneFingerMoved(sample(319, 205, 100.6))           // 9 pt: drag starts
+        #expect(a == [.loupe(visible: true), .sendPointer(x: 1920, y: 1080, buttons: [.left]), .feedback(.dragBegan),
+                      .sendPointer(x: 1929, y: 1080, buttons: [.left])])
+        #expect(e.mode == .dragging && e.buttons == [.left])
+        a = e.oneFingerMoved(sample(319, 215, 100.9))
+        #expect(a == [.sendPointer(x: 1929, y: 1090, buttons: [.left])])
+        a = e.oneFingerEnded(sample(319, 215, 101))
+        #expect(a == [.loupe(visible: false), .sendPointer(x: 1929, y: 1090, buttons: []), .feedback(.dragEnded)])
+        #expect(e.mode == .idle && e.buttons.isEmpty)
+    }
+
+    @Test func secondTouchWithoutMovingIsTheDoubleClicksSecondClick() {
+        var e = makeEngine()
+        let a = tap(&e, t: 100) + tap(&e, t: 100.25)
+        #expect(presses(a) == 2)
+        #expect(!a.contains(.feedback(.dragBegan)))
+        #expect(e.buttons.isEmpty)
+    }
+
+    @Test func holdingTheSecondTouchStillPressesNothingUntilItMoves() {
+        var e = makeEngine()
+        _ = tap(&e, t: 100)
+        _ = e.oneFingerBegan(sample(300, 200, 100.2))
+        #expect(e.oneFingerMoved(sample(301, 200, 102)).isEmpty)
+        #expect(e.buttons.isEmpty)
+        let a = e.oneFingerMoved(sample(310, 200, 102.3))
+        #expect(e.mode == .dragging)
+        #expect(presses(a) == 1)
+    }
+
+    @Test func secondTouchTooLateIsAPlainMove() {
+        var e = makeEngine()
+        _ = tap(&e, t: 100)                                     // lifts at 100.08
+        let a = slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 20, dy: 0), t0: 100.39)
+        #expect(presses(a) == 0)
+        #expect(e.cursorPixel == (1940, 1080))
+    }
+
+    @Test func secondTouchTooFarIsAPlainMove() {
+        var e = makeEngine()
+        _ = tap(&e, at: CGPoint(x: 300, y: 200), t: 100)
+        let a = slide(&e, from: CGPoint(x: 300, y: 251), by: CGVector(dx: 20, dy: 0), t0: 100.2)
+        #expect(presses(a) == 0)
+    }
+
+    @Test func intervalZeroDisablesDrag() {
+        var e = makeEngine(PointerEngineConfiguration(tapDragInterval: 0))
+        _ = tap(&e, t: 100)
+        let a = slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 20, dy: 0), t0: 100.08)
+        #expect(presses(a) == 0)
+    }
+
+    @Test func anythingElseBetweenTapAndTouchDisarmsDrag() {
+        var e = makeEngine()
+        _ = tap(&e, t: 100)
+        _ = e.click()   // toolbar click
+        let a = slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 20, dy: 0), t0: 100.15)
+        #expect(presses(a) == 0)
+        // And a move consumes the armed tap: a drag needs a fresh tap.
+        _ = tap(&e, t: 200)
+        slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 20, dy: 0), t0: 200.4)
+        let b = slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 20, dy: 0), t0: 200.7)
+        #expect(presses(b) == 0)
+    }
+
+    @Test func cancelDuringDragReleasesTheButton() {
+        var e = makeEngine()
+        _ = tap(&e, t: 100)
+        slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 20, dy: 0), t0: 100.2, lift: false)
+        #expect(e.mode == .dragging)
+        #expect(e.oneFingerCancelled() == [.loupe(visible: false), .sendPointer(x: 1940, y: 1080, buttons: []), .feedback(.dragEnded)])
+        #expect(e.buttons.isEmpty && e.mode == .idle)
+    }
+
+    @Test func pinchOrScrollDuringDragReleasesTheButton() {
+        var e = makeEngine()
+        _ = tap(&e, t: 100)
+        slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 20, dy: 0), t0: 100.2, lift: false)
+        let a = e.pinchBegan(centroid: CGPoint(x: 400, y: 200))
+        #expect(a == [.loupe(visible: false), .sendPointer(x: 1940, y: 1080, buttons: []), .feedback(.dragEnded)])
+        #expect(e.mode == .pinching && e.buttons.isEmpty)
+        _ = e.pinchEnded()
+        _ = tap(&e, t: 200)
+        slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 20, dy: 0), t0: 200.2, lift: false)
+        #expect(e.scrollBegan() == [.loupe(visible: false), .sendPointer(x: 1960, y: 1080, buttons: []), .feedback(.dragEnded)])
+    }
+
+    @Test func dragClampsAndKeepsTheButtonHeld() {
+        var e = makeEngine()
+        _ = tap(&e, t: 100)
+        let a = slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 10_000, dy: -10_000), speed: 50_000, t0: 100.2, lift: false)
+        #expect(lastPointer(a)! == (3839, 0, [.left]))
+    }
+
+    @Test func zoomedDragFollowsWithTheViewport() {
+        var e = zoomed(makeEngine(), to: 4)
+        _ = tap(&e, t: 100)
+        let a = slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 1880, dy: 0), t0: 100.2, lift: false)
+        #expect(hasViewportChange(a))
+        #expect(e.buttons == [.left])
+        #expect(approx(e.viewport.viewPoint(forRemote: e.cursor).x, 960 - 40, 1e-6))
+    }
 }
 
 @Suite struct ClickTests {
@@ -304,87 +526,40 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
                       .feedback(.click)])
     }
 
-    @Test func clickAfterAimIsAtCursor() {
+    @Test func clickAfterMoveIsAtCursor() {
         var e = makeEngine()
-        _ = e.tap(at: CGPoint(x: 100, y: 100))
-        #expect(e.click() == [.sendPointer(x: 400, y: 400, buttons: [.left]),
-                              .sendPointer(x: 400, y: 400, buttons: []),
+        slide(&e, by: CGVector(dx: -20, dy: -20))
+        #expect(e.click() == [.sendPointer(x: 1900, y: 1060, buttons: [.left]),
+                              .sendPointer(x: 1900, y: 1060, buttons: []),
                               .feedback(.click)])
     }
 
     @Test func doubleClick() {
         var e = makeEngine()
-        _ = e.tap(at: CGPoint(x: 100, y: 100))
+        slide(&e, by: CGVector(dx: -20, dy: -20))
         #expect(e.doubleClick() == [
-            .sendPointer(x: 400, y: 400, buttons: [.left]), .sendPointer(x: 400, y: 400, buttons: []),
-            .sendPointer(x: 400, y: 400, buttons: [.left]), .sendPointer(x: 400, y: 400, buttons: []),
+            .sendPointer(x: 1900, y: 1060, buttons: [.left]), .sendPointer(x: 1900, y: 1060, buttons: []),
+            .sendPointer(x: 1900, y: 1060, buttons: [.left]), .sendPointer(x: 1900, y: 1060, buttons: []),
             .feedback(.doubleClick)])
     }
 
     @Test func rightClickAndTwoFingerTap() {
         var e = makeEngine()
-        _ = e.tap(at: CGPoint(x: 100, y: 100))
-        let expected: [PointerAction] = [.sendPointer(x: 400, y: 400, buttons: [.right]),
-                                         .sendPointer(x: 400, y: 400, buttons: []), .feedback(.rightClick)]
+        slide(&e, by: CGVector(dx: -20, dy: -20))
+        let expected: [PointerAction] = [.sendPointer(x: 1900, y: 1060, buttons: [.right]),
+                                         .sendPointer(x: 1900, y: 1060, buttons: []), .feedback(.rightClick)]
         #expect(e.rightClick() == expected)
         #expect(e.twoFingerTap() == expected)   // at the cursor, not at a tap location
     }
 
     @Test func clickDuringDragReleasesFirst() {
         var e = makeEngine()
-        _ = e.dragBegan(at: CGPoint(x: 0, y: 0))
+        _ = tap(&e, t: 100)
+        slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 20, dy: 0), t0: 100.2, lift: false)
         let a = e.click()
-        #expect(Array(a.prefix(3)) == [.loupe(visible: false), .sendPointer(x: 1920, y: 1080, buttons: []), .feedback(.dragEnded)])
+        #expect(Array(a.prefix(3)) == [.loupe(visible: false), .sendPointer(x: 1940, y: 1080, buttons: []), .feedback(.dragEnded)])
         #expect(e.buttons.isEmpty)
         #expect(a.last == .feedback(.click))
-    }
-}
-
-@Suite struct DragTests {
-    @Test func longPressDrag() {
-        var e = makeEngine()
-        _ = e.tap(at: CGPoint(x: 100, y: 100))          // cursor at (400,400)
-        var a = e.dragBegan(at: CGPoint(x: 500, y: 300)) // finger elsewhere: button goes down at the CURSOR
-        #expect(a == [.loupe(visible: true), .sendPointer(x: 400, y: 400, buttons: [.left]), .feedback(.dragBegan)])
-        #expect(e.mode == .dragging && e.buttons == [.left])
-        a = e.dragChanged(to: CGPoint(x: 510, y: 305))   // +10,+5 pt → +20,+10 px
-        #expect(a == [.sendPointer(x: 420, y: 410, buttons: [.left])])
-        a = e.dragEnded()
-        #expect(a == [.loupe(visible: false), .sendPointer(x: 420, y: 410, buttons: []), .feedback(.dragEnded)])
-        #expect(e.mode == .idle && e.buttons.isEmpty)
-    }
-
-    @Test func dragInterruptedByPinchReleasesButton() {
-        var e = makeEngine()
-        _ = e.dragBegan(at: CGPoint(x: 10, y: 10))
-        let a = e.pinchBegan(centroid: CGPoint(x: 400, y: 200))
-        #expect(a == [.loupe(visible: false), .sendPointer(x: 1920, y: 1080, buttons: []), .feedback(.dragEnded)])
-        #expect(e.mode == .pinching && e.buttons.isEmpty)
-    }
-
-    @Test func aimBeginDuringDragReleasesButtonFirst() {
-        var e = makeEngine()
-        _ = e.dragBegan(at: CGPoint(x: 10, y: 10))
-        let a = e.aimBegan(at: CGPoint(x: 100, y: 50))
-        #expect(a == [.loupe(visible: false), .sendPointer(x: 1920, y: 1080, buttons: []), .feedback(.dragEnded),
-                      .loupe(visible: true), .sendPointer(x: 400, y: 200, buttons: [])])
-    }
-
-    @Test func cancelReleasesEverything() {
-        var e = makeEngine()
-        #expect(e.cancel().isEmpty)
-        _ = e.dragBegan(at: CGPoint(x: 10, y: 10))
-        #expect(e.cancel() == [.loupe(visible: false), .sendPointer(x: 1920, y: 1080, buttons: []), .feedback(.dragEnded)])
-        _ = e.aimBegan(at: CGPoint(x: 10, y: 10))
-        #expect(e.cancel() == [.loupe(visible: false)])
-        #expect(e.mode == .idle)
-    }
-
-    @Test func dragClampsAndSendsButtonsHeld() {
-        var e = makeEngine(PointerEngineConfiguration(gain: 1))
-        _ = e.dragBegan(at: CGPoint(x: 10, y: 10))
-        let a = e.dragChanged(to: CGPoint(x: 10_000, y: -10_000))
-        #expect(lastPointer(a)! == (3839, 0, [.left]))
     }
 }
 
@@ -434,11 +609,11 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
         #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -1)).isEmpty)
     }
 
-    @Test func scrollAtCursorAfterAim() {
+    @Test func scrollAtCursorAfterMove() {
         var e = makeEngine()
-        _ = e.tap(at: CGPoint(x: 100, y: 100))
+        slide(&e, by: CGVector(dx: -20, dy: -20))
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -12)) == [.sendScroll(x: 400, y: 400, deltaX: 0, deltaY: 1, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -12)) == [.sendScroll(x: 1900, y: 1060, deltaX: 0, deltaY: 1, buttons: [])])
     }
 
     @Test func badConfigOrInput() {
@@ -474,7 +649,6 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
         #expect(approx(e.viewport.remotePoint(forView: c), r0, 1e-6))
         _ = e.pinchEnded()
         #expect(e.mode == .idle)
-        #expect(e.tapClicksDirectly)
     }
 
     @Test func pinchCentroidPans() {
@@ -512,11 +686,11 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
 @Suite struct ViewportCommandTests {
     @Test func toggleZoom() {
         var e = makeEngine()
-        _ = e.tap(at: CGPoint(x: 100, y: 100))   // cursor (400,400)
+        slide(&e, by: CGVector(dx: -1520, dy: -680), speed: 40)   // cursor (400,400)
+        #expect(e.cursorPixel == (400, 400))
         let a = e.toggleZoom()
         #expect(a.count == 1 && hasViewportChange(a))
         #expect(approx(e.viewport.zoomRelativeToFit, 4))
-        #expect(e.tapClicksDirectly)
         // Cursor near top-left: centered as much as clamping allows → it is visible.
         #expect(e.viewport.visibleRemoteRect.contains(e.cursor))
         _ = e.toggleZoom()
@@ -525,10 +699,8 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
     }
 
     @Test func setRemoteSizeClampsCursor() {
-        var e = makeEngine(PointerEngineConfiguration(gain: 1))
-        _ = e.aimBegan(at: CGPoint(x: 10, y: 10))
-        _ = e.aimChanged(to: CGPoint(x: 5000, y: 5000))
-        _ = e.aimEnded()
+        var e = makeEngine()
+        slide(&e, by: CGVector(dx: 5000, dy: 5000), speed: 5000)
         #expect(e.cursorPixel == (3839, 2159))
         let a = e.setRemoteSize(CGSize(width: 1920, height: 1080))
         #expect(a == [.viewportChanged(e.viewport)])
@@ -553,16 +725,16 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
     @Test func invalidViewportIgnoresInput() {
         var e = PointerEngine(viewport: Viewport(remoteSize: .zero, viewSize: CGSize(width: 100, height: 100)))
         #expect(e.cursorPixel == (0, 0))
-        #expect(e.tap(at: CGPoint(x: 5, y: 5)).isEmpty)
-        #expect(e.aimBegan(at: CGPoint(x: 5, y: 5)).isEmpty)
+        #expect(tap(&e).isEmpty)
+        #expect(e.oneFingerBegan(sample(5, 5, 1)).isEmpty)
         #expect(e.click().isEmpty)
-        #expect(e.dragBegan(at: .zero).isEmpty)
         #expect(e.mode == .idle)
     }
 
     @Test func hugeRemoteSizeDoesNotTrap() {
         var e = PointerEngine(viewport: Viewport(remoteSize: CGSize(width: 1e30, height: 1e30), viewSize: CGSize(width: 100, height: 100)))
-        let a = e.tap(at: CGPoint(x: 99, y: 99))
+        let a = tap(&e, at: CGPoint(x: 99, y: 99))
         #expect(lastPointer(a)! == (65535, 65535, []))
+        #expect(presses(a) == 1)
     }
 }

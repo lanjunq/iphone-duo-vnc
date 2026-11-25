@@ -49,6 +49,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private var remoteSize: CGSize = CGSize(width: 1920, height: 1080)
     private weak var currentFramebuffer: Framebuffer?
     private var loupeShown: Bool = false
+    private weak var oneFinger: OneFingerTouchRecognizer?
     private var overflow: [ToolbarCommand] = []
     private var pressedHardwareKeys: [Int: [UInt32]] = [:]
     private var pendingHostKeyDecision: CheckedContinuation<Bool, Never>?
@@ -59,7 +60,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private var toastGeneration: Int = 0
 
     private let impact: UIImpactFeedbackGenerator = UIImpactFeedbackGenerator(style: .medium)
-    private let selectionFeedback: UISelectionFeedbackGenerator = UISelectionFeedbackGenerator()
     private let notificationFeedback: UINotificationFeedbackGenerator = UINotificationFeedbackGenerator()
 
     private static let loupeSize: CGFloat = 150
@@ -70,8 +70,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         self.settings = settings
         var configuration: PointerEngineConfiguration = PointerEngineConfiguration()
         configuration.naturalScrolling = settings.naturalScrolling
-        configuration.directTapMinZoom = settings.directTapZoom
-        configuration.toggleZoomLevel = settings.directTapZoom
+        configuration.toggleZoomLevel = settings.zoomButtonLevel
         let initial: Viewport = Viewport(remoteSize: CGSize(width: 1920, height: 1080), viewSize: CGSize(width: 1, height: 1))
         self.engine = PointerEngine(viewport: initial, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
@@ -252,23 +251,14 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     // MARK: - Pointer
 
     private func installGestures() {
-        let tap: UITapGestureRecognizer = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
-        tap.numberOfTapsRequired = 1
-        tap.numberOfTouchesRequired = 1
+        // One finger: the raw touch stream goes to the engine, which tells taps, drags and moves apart.
+        let oneFinger: OneFingerTouchRecognizer = OneFingerTouchRecognizer(target: self, action: #selector(handleOneFinger(_:)))
+        oneFinger.cancelsTouchesInView = false
+        self.oneFinger = oneFinger
 
         let twoFingerTap: UITapGestureRecognizer = UITapGestureRecognizer(target: self, action: #selector(handleTwoFingerTap(_:)))
         twoFingerTap.numberOfTapsRequired = 1
         twoFingerTap.numberOfTouchesRequired = 2
-
-        let longPress: UILongPressGestureRecognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-        longPress.minimumPressDuration = 0.45
-        longPress.allowableMovement = 12
-        longPress.numberOfTouchesRequired = 1
-
-        let aim: UIPanGestureRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleAim(_:)))
-        aim.minimumNumberOfTouches = 1
-        aim.maximumNumberOfTouches = 1
-        aim.require(toFail: longPress)
 
         let scroll: UIPanGestureRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleScroll(_:)))
         scroll.minimumNumberOfTouches = 2
@@ -276,7 +266,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
 
         let pinch: UIPinchGestureRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
 
-        let all: [UIGestureRecognizer] = [tap, twoFingerTap, longPress, aim, scroll, pinch]
+        let all: [UIGestureRecognizer] = [oneFinger, twoFingerTap, scroll, pinch]
         for recognizer in all {
             recognizer.delegate = self
             desktopView.addGestureRecognizer(recognizer)
@@ -291,45 +281,33 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         return true
     }
 
-    @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
-        guard recognizer.state == .ended else { return }
-        apply(engine.tap(at: recognizer.location(in: desktopView)))
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        // The one-finger stream begins on touch-down; it must not block the two-finger recognizers,
+        // which cancel it when the second finger lands.
+        gestureRecognizer === oneFinger || other === oneFinger
+    }
+
+    @objc private func handleOneFinger(_ recognizer: OneFingerTouchRecognizer) {
+        let sample: TouchSample = TouchSample(location: recognizer.trackedLocation(in: desktopView),
+                                              timestamp: recognizer.timestamp)
+        switch recognizer.state {
+        case .began:
+            apply(engine.oneFingerBegan(sample))
+        case .changed:
+            apply(engine.oneFingerMoved(sample))
+        case .ended:
+            apply(engine.oneFingerEnded(sample))
+        case .cancelled, .failed:
+            apply(engine.oneFingerCancelled())
+        default:
+            break
+        }
     }
 
     @objc private func handleTwoFingerTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
         apply(engine.twoFingerTap())
-    }
-
-    @objc private func handleAim(_ recognizer: UIPanGestureRecognizer) {
-        let location: CGPoint = recognizer.location(in: desktopView)
-        switch recognizer.state {
-        case .began:
-            // Where the finger first touched = current location minus the recognizer's threshold travel.
-            let t: CGPoint = recognizer.translation(in: desktopView)
-            apply(engine.aimBegan(at: CGPoint(x: location.x - t.x, y: location.y - t.y)))
-            apply(engine.aimChanged(to: location))
-        case .changed:
-            apply(engine.aimChanged(to: location))
-        case .ended, .cancelled, .failed:
-            apply(engine.aimEnded())
-        default:
-            break
-        }
-    }
-
-    @objc private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
-        let location: CGPoint = recognizer.location(in: desktopView)
-        switch recognizer.state {
-        case .began:
-            apply(engine.dragBegan(at: location))
-        case .changed:
-            apply(engine.dragChanged(to: location))
-        case .ended, .cancelled, .failed:
-            apply(engine.dragEnded())
-        default:
-            break
-        }
     }
 
     @objc private func handleScroll(_ recognizer: UIPanGestureRecognizer) {
@@ -407,8 +385,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             impact.impactOccurred()
         case .dragBegan, .dragEnded:
             impact.impactOccurred(intensity: 0.6)
-        case .aimed:
-            selectionFeedback.selectionChanged()
         }
     }
 
@@ -769,7 +745,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
         if case .connected = state, !hasConnectedOnce {
             hasConnectedOnce = true
-            showToast("已连接 \(sessionTitle)。轻点移动光标，再按「点击」；双指滑动滚动，捏合缩放")
+            showToast("已连接 \(sessionTitle)。单指滑动移动光标，轻点点击；双指滑动滚动，捏合缩放")
             #if DEBUG
             if session.endpoint.isDemo && ProcessInfo.processInfo.arguments.contains("-DuoVNCSelfTest") {
                 runDemoSelfTest()
@@ -852,8 +828,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
 
     #if DEBUG
     /// Development aid (demo mode + `-DuoVNCSelfTest`): drives the real input path without touches —
-    /// aims at the demo desktop's first "Click targets" button through the view, clicks via the toolbar
-    /// command, latches ⇧ for one key, and types text, so a screenshot shows hits and typed characters.
+    /// moves the cursor onto the demo desktop's dock with a slow trackpad stroke, taps to click there,
+    /// latches ⇧ for one key, and types text, so a screenshot shows hits and typed characters.
     private func runDemoSelfTest() {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -861,16 +837,42 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             let viewport: Viewport = self.engine.viewport
             // Center of the dock, which DemoDesktopScene draws at the bottom middle of the screen.
             let remote: CGPoint = CGPoint(x: viewport.remoteSize.width / 2, y: viewport.remoteSize.height - 60)
-            self.apply(self.engine.tap(at: viewport.viewPoint(forRemote: remote)))
-            self.perform(ToolbarCommand.click)
+            // A slow stroke (gain = `slowGain`) onto the dock, then a tap.
+            let perPixel: CGFloat = viewport.scale / self.engine.configuration.gain(forSpeed: 0)
+            let stroke: CGVector = CGVector(dx: (remote.x - self.engine.cursor.x) * perPixel,
+                                            dy: (remote.y - self.engine.cursor.y) * perPixel)
+            self.slowStroke(stroke, from: CGPoint(x: 20, y: 20), lift: true)
+            let t: TimeInterval = ProcessInfo.processInfo.systemUptime
+            let p: CGPoint = CGPoint(x: 20, y: 20)
+            self.apply(self.engine.oneFingerBegan(TouchSample(location: p, timestamp: t)))
+            self.apply(self.engine.oneFingerEnded(TouchSample(location: p, timestamp: t + 0.08)))
             try? await Task.sleep(nanoseconds: 300_000_000)
             self.perform(ToolbarCommand.shift)
             self.session.typeText("duo VNC 1+1=2")
             self.perform(ToolbarCommand.returnKey)
             _ = self.session.typeSecret("p@ss", thenReturn: false)
             try? await Task.sleep(nanoseconds: 300_000_000)
-            self.apply(self.engine.aimBegan(at: CGPoint(x: self.desktopView.bounds.midX, y: self.desktopView.bounds.midY)))
-            self.apply(self.engine.aimChanged(to: CGPoint(x: self.desktopView.bounds.midX + 40, y: self.desktopView.bounds.midY + 20)))
+            // Leave the loupe on screen for the screenshot.
+            self.slowStroke(CGVector(dx: 40, dy: 20), from: CGPoint(x: 20, y: 20), lift: false)
+        }
+    }
+
+    /// Feeds a slow one-finger stroke (1 pt per 20 ms, i.e. 50 pt/s) through the engine.
+    private func slowStroke(_ stroke: CGVector, from start: CGPoint, lift: Bool) {
+        // Timestamps in the past, so the stroke never counts as the second touch of a tap-and-a-half.
+        let t0: TimeInterval = ProcessInfo.processInfo.systemUptime - 100
+        let length: CGFloat = (stroke.dx * stroke.dx + stroke.dy * stroke.dy).squareRoot()
+        let steps: Int = max(1, Int(length.rounded(.up)))
+        apply(engine.oneFingerBegan(TouchSample(location: start, timestamp: t0)))
+        var last: TouchSample = TouchSample(location: start, timestamp: t0)
+        for i in 1...steps {
+            let f: CGFloat = CGFloat(i) / CGFloat(steps)
+            last = TouchSample(location: CGPoint(x: start.x + stroke.dx * f, y: start.y + stroke.dy * f),
+                               timestamp: t0 + 0.02 * TimeInterval(i))
+            apply(engine.oneFingerMoved(last))
+        }
+        if lift {
+            apply(engine.oneFingerEnded(last))
         }
     }
     #endif

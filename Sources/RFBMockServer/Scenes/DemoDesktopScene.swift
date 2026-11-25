@@ -189,7 +189,7 @@ public final class DemoDesktopScene: MockScene {
         c.fill(RFBRect(x: 0, y: 0, width: width, height: height), Self.desktop)
         drawMenuBar(c)
         // Hint text on the desktop.
-        c.text("DUO VNC DEMO: aim, then click. Every press is a hit or a miss.", x: 40 * P, y: 790 * P, scale: 2 * P, MockColor(255, 255, 255))
+        c.text("DUO VNC DEMO: slide, then tap. Every press is a hit or a miss.", x: 40 * P, y: 790 * P, scale: 2 * P, MockColor(255, 255, 255))
         c.text("Crosshairs: green = hit, red = miss, blue = right click. 1 pt = \(P) px.", x: 40 * P, y: 816 * P, scale: 2 * P, MockColor(220, 230, 255))
         drawWindow(c, clickWindow, title: "Click targets")
         for (label, y) in rowLabelsY {
