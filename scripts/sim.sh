@@ -11,7 +11,6 @@
 #   zsh scripts/sim.sh delete
 #   zsh scripts/sim.sh name       # print the name only
 #
-# A booted Duo simulator uses about 2 GB of memory; keep at most 3 booted at once on a 16 GB Mac.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-Duo
