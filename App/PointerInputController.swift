@@ -28,6 +28,8 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
     var onZoomLimits: ((Bool, Bool) -> Void)?
     /// A one-finger tap on the trackpad (not a slide).
     var onTrackpadTap: (() -> Void)?
+    /// What the zoom badge keeps clear of (the stats panel), in container coordinates.
+    var overlayKeepOut: (() -> CGRect?)?
 
     private let session: SessionController
     private let views: Views
@@ -401,10 +403,20 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
         engine.wantsLoupe && LoupeGeometry.isShown(screenSize: views.root.bounds.size, viewportScale: engine.viewport.scale)
     }
 
-    /// The zoom level, briefly, at the top of the fit area (below a camera).
+    /// The zoom level, briefly, at the top of the desktop as shown (below a camera).
     private func showZoomBadge() {
-        let top: CGFloat = (layout.map { $0.fitArea.minY - $0.displayRect.minY } ?? 0) + 12
-        views.zoomBadge.show(engine.viewport.zoomRelativeToFit, top: CGPoint(x: views.desktop.bounds.midX, y: top))
+        let bounds: CGRect = views.desktop.bounds
+        let layout: SessionLayout? = self.layout
+        let content: CGRect = engine.viewport.contentFrame
+        let keepOut: CGRect? = overlayKeepOut?()
+        views.zoomBadge.show(engine.viewport.zoomRelativeToFit, place: { (size: CGSize) -> CGRect in
+            guard let layout = layout else {
+                return CGRect(x: bounds.midX - size.width / 2, y: 12, width: size.width, height: size.height)
+            }
+            let origin: CGPoint = layout.displayRect.origin
+            return layout.topOverlayFrame(size: size, content: content.offsetBy(dx: origin.x, dy: origin.y), keepOut: keepOut)
+                .offsetBy(dx: -origin.x, dy: -origin.y)
+        })
     }
 
     private func updateLoupe() {

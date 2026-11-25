@@ -25,12 +25,11 @@ final class ZoomBadgeView: UIVisualEffectView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `zoom` (relative to fit), centered on `top`'s x, with its top edge at `top.y`.
-    func show(_ zoom: CGFloat, top: CGPoint) {
+    /// Shows `zoom` (relative to fit) at the frame `place` gives for the badge's size.
+    func show(_ zoom: CGFloat, place: (CGSize) -> CGRect) {
         label.text = ZoomSteps.label(zoom)
         let size: CGSize = label.sizeThatFits(CGSize(width: 200, height: 100))
-        let width: CGFloat = size.width + 28, height: CGFloat = size.height + 14
-        frame = CGRect(x: top.x - width / 2, y: top.y, width: width, height: height)
+        frame = place(CGSize(width: size.width + 28, height: size.height + 14))
         label.frame = contentView.bounds
         alpha = 1
         generation += 1

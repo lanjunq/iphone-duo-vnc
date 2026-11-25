@@ -66,11 +66,22 @@ public struct Viewport: Equatable, Sendable {
     }
 
     /// `fitArea`, or the whole view when it is nil or does not overlap the view.
-    public var fitBounds: CGRect {
+    public var fitBounds: CGRect { Viewport.fitBounds(fitArea, viewSize: viewSize) }
+
+    private static func fitBounds(_ fitArea: CGRect?, viewSize: CGSize) -> CGRect {
         let view = CGRect(origin: .zero, size: viewSize)
         guard let a = fitArea?.standardized else { return view }
         let i = a.intersection(view)
         return (i.isNull || i.width <= 0 || i.height <= 0) ? view : a
+    }
+
+    /// Where content of `size` (the fitted remote screen) sits in a fitted viewport of `viewSize`
+    /// with this `fitArea` and `edgeMargin`, in view coordinates: the same placement `fit()` gives,
+    /// for layouts that need the picture's position without a viewport (`SessionLayout.pictureRect`).
+    public static func fittedFrame(size: CGSize, viewSize: CGSize, fitArea: CGRect?, edgeMargin: CGFloat) -> CGRect {
+        let origin = clamped(.zero, content: size, viewSize: viewSize, fitBounds: fitBounds(fitArea, viewSize: viewSize),
+                             margin: edgeMargin)
+        return CGRect(origin: origin, size: size)
     }
 
     /// Largest allowed scale: `fitScale * maxZoomRelativeToFit`.
@@ -241,11 +252,17 @@ public struct Viewport: Equatable, Sendable {
 
     private mutating func clampOffset() {
         guard isValid, scale > 0 else { offset = .zero; return }
-        let f = fitBounds
-        offset.x = Viewport.clampAxis(offset.x, content: remoteSize.width * scale, view: viewSize.width,
-                                      fitStart: f.minX, fitLength: f.width, margin: edgeMargin)
-        offset.y = Viewport.clampAxis(offset.y, content: remoteSize.height * scale, view: viewSize.height,
-                                      fitStart: f.minY, fitLength: f.height, margin: edgeMargin)
+        offset = Viewport.clamped(offset, content: CGSize(width: remoteSize.width * scale, height: remoteSize.height * scale),
+                                  viewSize: viewSize, fitBounds: fitBounds, margin: edgeMargin)
+    }
+
+    /// `offset` clamped as the type's invariants say, for content of size `content`.
+    private static func clamped(_ offset: CGPoint, content: CGSize, viewSize: CGSize, fitBounds f: CGRect,
+                                margin: CGFloat) -> CGPoint {
+        CGPoint(x: clampAxis(offset.x, content: content.width, view: viewSize.width,
+                             fitStart: f.minX, fitLength: f.width, margin: margin),
+                y: clampAxis(offset.y, content: content.height, view: viewSize.height,
+                             fitStart: f.minY, fitLength: f.height, margin: margin))
     }
 
     private static func clampAxis(_ o: CGFloat, content: CGFloat, view: CGFloat,

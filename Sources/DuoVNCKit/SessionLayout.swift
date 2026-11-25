@@ -26,8 +26,10 @@ public enum TouchRegion: Equatable, Sendable {
 /// With the soft keyboard up the toolbar steps aside (no buttons, `toolbarHidden`; the key strip above
 /// the keyboard takes over) and the display area ends at the keyboard, but `fitArea` and `fitRect` are
 /// those of the screen the user had before the keyboard came up (toolbar shown, no keyboard): the
-/// fitted screen keeps its size and place, and where it no longer fits the visible display area the
-/// viewport shows the part around the cursor.
+/// fitted screen keeps its size. The viewport centers it in the visible part of the fit area, and
+/// where it no longer fits that part, shows the part around the cursor. `pictureRect` is where the
+/// fitted screen then is: the viewport's own placement (`Viewport.fittedFrame`) of the fitted screen
+/// in the display area. Without the keyboard it is `fitRect`.
 ///
 /// Touchpad panel (`touchpadRects`, laptop posture only): the part below the fold that is not the
 /// button lanes and not an obstruction, at least `minimumTouchpadSide` in both directions. In every
@@ -51,6 +53,9 @@ public struct SessionLayout: Equatable, Sendable {
     public var fitArea: CGRect = .zero
     /// The fitted remote screen, in container coordinates.
     public var fitRect: CGRect = .zero
+    /// Where the fitted remote screen is on screen, in container coordinates: `fitRect` placed in the
+    /// display area by the viewport's rule; it differs from `fitRect` only while the keyboard is up.
+    public var pictureRect: CGRect = .zero
     /// True in the laptop posture (inner screen upright, partly folded, fold across it).
     public var isLaptopPosture: Bool = false
     /// Obstructions and folds, in container coordinates: touches there do nothing.
@@ -132,7 +137,18 @@ public struct SessionLayout: Equatable, Sendable {
         }
         return SessionLayout(screen: screen, buttons: buttons, toolbarKeepOut: keepOut, touchpadRects: touchpad,
                              displayRect: display, fitArea: fit.area, fitRect: fit.screen,
+                             pictureRect: picture(fit, in: display),
                              isLaptopPosture: laptopFold != nil, blockedRects: obstructions + folds)
+    }
+
+    /// The fitted screen `fit.screen` as the viewport places it in `display` (`PointerInputController`
+    /// hands the viewport the same display size, fit area and edge margin).
+    private static func picture(_ fit: (area: CGRect, screen: CGRect), in display: CGRect) -> CGRect {
+        guard !fit.screen.isEmpty, display.width > 0, display.height > 0 else { return fit.screen }
+        let o = display.origin
+        return Viewport.fittedFrame(size: fit.screen.size, viewSize: display.size,
+                                    fitArea: fit.area.offsetBy(dx: -o.x, dy: -o.y), edgeMargin: desktopBorderInset)
+            .offsetBy(dx: o.x, dy: o.y)
     }
 
     /// The fit area and the fitted screen inside `display` (see the type's documentation).
@@ -163,14 +179,52 @@ public struct SessionLayout: Equatable, Sendable {
     /// Whether `point` (container coordinates) takes session gestures at all.
     public func isPointerArea(_ point: CGPoint) -> Bool { region(at: point) != .none }
 
-    /// Where the lock badge (a square of side `side`) goes, in container coordinates: below the fitted
-    /// screen's lower left corner when the display area has room there, otherwise just inside it.
+    /// The part of the fitted screen the overlays on it go in (loading screen, stats panel, toast, lock
+    /// badge), in container coordinates: `pictureRect` within the display area and the fit area (so
+    /// clear of a camera when the keyboard leaves only part of the screen visible). Empty when there is
+    /// no fitted screen.
+    public var visiblePicture: CGRect {
+        let r = pictureRect.intersection(fitArea).intersection(displayRect)
+        return r.isNull ? .zero : r
+    }
+
+    /// The top edge of `visiblePicture`: where the overlays along the picture's top start.
+    public var pictureTop: CGFloat { visiblePicture.isEmpty ? displayRect.minY : visiblePicture.minY }
+
+    /// Where an overlay of `size` along the top of the picture goes (the toast, the zoom level), in
+    /// container coordinates: centered on the visible picture, 12 pt below its top. `content` is the
+    /// remote screen's current frame when it may be zoomed (container coordinates; nil = fitted): the
+    /// overlay then goes at the top of the visible part of the fit area. When the overlay would cover
+    /// `keepOut` (the stats panel in the picture's top left corner) it goes right of it if the picture
+    /// has room there, otherwise below it.
+    public func topOverlayFrame(size: CGSize, content: CGRect? = nil, keepOut: CGRect? = nil) -> CGRect {
+        let margin: CGFloat = 12, gap: CGFloat = 8
+        var anchor = visiblePicture
+        if let content {
+            let shown = content.intersection(fitArea).intersection(displayRect)
+            if !shown.isNull, !shown.isEmpty { anchor = shown }
+        }
+        if anchor.isEmpty { anchor = displayRect }
+        var frame = CGRect(x: anchor.midX - size.width / 2, y: anchor.minY + margin, width: size.width, height: size.height)
+        guard let k = keepOut, !k.isNull, !k.isEmpty, frame.intersects(k.insetBy(dx: -gap, dy: -gap)) else { return frame }
+        let right = CGRect(x: k.maxX + gap, y: frame.minY, width: anchor.maxX - gap - (k.maxX + gap), height: size.height)
+        if right.width >= size.width {
+            frame.origin.x = right.midX - size.width / 2
+        } else {
+            frame.origin.y = k.maxY + gap
+        }
+        return frame
+    }
+
+    /// Where the lock badge (a square of side `side`) goes, in container coordinates: below the visible
+    /// picture's lower left corner when the display area has room there, otherwise just inside it.
     public func lockBadgeFrame(side: CGFloat) -> CGRect {
         let margin: CGFloat = 8
-        guard !fitRect.isEmpty else { return CGRect(x: displayRect.minX + margin, y: displayRect.minY + margin, width: side, height: side) }
-        let below = fitRect.maxY + margin
-        let y = below + side + margin <= displayRect.maxY ? below : fitRect.maxY - margin - side
-        return CGRect(x: fitRect.minX + margin, y: y, width: side, height: side)
+        let picture = visiblePicture
+        guard !picture.isEmpty else { return CGRect(x: displayRect.minX + margin, y: displayRect.minY + margin, width: side, height: side) }
+        let below = picture.maxY + margin
+        let y = below + side + margin <= displayRect.maxY ? below : picture.maxY - margin - side
+        return CGRect(x: picture.minX + margin, y: y, width: side, height: side)
     }
 
     /// `rects` minus `hole`, each rect split into at most four non-overlapping pieces (full-width strips
@@ -220,13 +274,13 @@ public struct SessionLayout: Equatable, Sendable {
 
     /// A point inside the trackpad outside the desktop, for scripted touches (`touchpad` anchor): the
     /// center of the largest piece at least 44 pt each way of the touchpad panel (laptop posture), or
-    /// else of the display area's blank part outside the fitted screen (kept 8 pt clear of it) and the
-    /// blocked regions. Nil when there is none.
+    /// else of the display area's blank part outside the fitted screen as shown (`pictureRect`, kept
+    /// 8 pt clear of it) and the blocked regions. Nil when there is none.
     public var trackpadAnchor: CGPoint? {
         var pieces: [CGRect] = touchpadRects
         if pieces.isEmpty {
             pieces = [displayRect]
-            for hole in [fitRect.insetBy(dx: -8, dy: -8)] + blockedRects {
+            for hole in [pictureRect.insetBy(dx: -8, dy: -8)] + blockedRects {
                 pieces = SessionLayout.subtract(hole, from: pieces)
             }
             pieces = SessionLayout.merge(pieces)

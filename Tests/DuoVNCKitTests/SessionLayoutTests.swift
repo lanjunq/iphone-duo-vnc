@@ -71,7 +71,7 @@ import Testing
         #expect([CGPoint(x: above.midX, y: above.midY), CGPoint(x: below.midX, y: below.midY)].contains(p))
         // No blank room at all: no anchor.
         var full = s
-        full.fitRect = s.displayRect
+        full.pictureRect = s.displayRect
         full.touchpadRects = []
         #expect(full.trackpadAnchor == nil)
         // The laptop posture's panel wins.

@@ -49,10 +49,11 @@ final class StatsOverlayView: UIView {
         timer = t
     }
 
-    /// Follows the layout: the top-left corner of the fitted screen, in the coordinates of the
-    /// desktop view (which covers `layout.displayRect`).
+    /// Follows the layout: the top-left corner of the picture as shown (`visiblePicture`), in the
+    /// coordinates of the desktop view (which covers `layout.displayRect`).
     func place(in layout: SessionLayout) {
-        let origin: CGPoint = layout.fitRect.isEmpty ? layout.displayRect.origin : layout.fitRect.origin
+        let picture: CGRect = layout.visiblePicture
+        let origin: CGPoint = picture.isEmpty ? layout.displayRect.origin : picture.origin
         corner = CGPoint(x: origin.x - layout.displayRect.minX + StatsOverlayView.margin,
                          y: origin.y - layout.displayRect.minY + StatsOverlayView.margin)
         applyFrame()

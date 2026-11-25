@@ -258,6 +258,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             guard let self = self, self.controls.trackpadTapped() else { return }
             self.refreshControls()
         }
+        pointer.overlayKeepOut = { [weak self] () -> CGRect? in
+            guard let self = self, let layout = self.currentLayout else { return nil }
+            return self.statsPanelFrame(in: layout)
+        }
         pointer.installGestures()
 
         let center: NotificationCenter = NotificationCenter.default
@@ -371,12 +375,12 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         layoutCategoryRow()
         layoutTouchpadViews(layout.touchpadRects)
         cover.frame = view.bounds
-        cover.contentFrame = layout.fitRect
+        cover.contentFrame = layout.visiblePicture
         layoutPreparingHint()
         lockBadge.frame = layout.lockBadgeFrame(side: SessionViewController.lockBadgeSide)
         pointer.setLayout(layout)
-        layoutToast()
         statsView?.place(in: layout)
+        layoutToast()
         #if DEBUG || TESTHOOKS
         logLayout(insets: insets, regions: regions, output: output)
         #endif
@@ -414,7 +418,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             + " divisions=\(regions.divisions.map { "[" + $0.map(r).joined(separator: "; ") + "]" } ?? "nofold")"
             + " occlusions=[\(regions.occlusions.map(r).joined(separator: "; "))]"
             + " axis=\(output.axis) display=\(r(currentLayout?.displayRect ?? .zero))"
-            + " fit=\(r(currentLayout?.fitRect ?? .zero)) toolbar=\(r(output.toolbarFrame))"
+            + " fit=\(r(currentLayout?.fitRect ?? .zero)) picture=\(r(currentLayout?.pictureRect ?? .zero))"
+            + " toolbar=\(r(output.toolbarFrame))"
             + " laptop=\(currentLayout?.isLaptopPosture ?? false)"
             + " touchpad=[\((currentLayout?.touchpadRects ?? []).map(r).joined(separator: "; "))]"
             + " keysFit=\(currentLayout?.buttons.fits ?? true)"
@@ -738,13 +743,24 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     }
 
     private func layoutToast() {
-        let maxWidth: CGFloat = max(80, desktopView.bounds.width - 40)
+        let pictureWidth: CGFloat = currentLayout.map { $0.visiblePicture.width } ?? 0
+        let maxWidth: CGFloat = max(80, (pictureWidth > 0 ? pictureWidth : desktopView.bounds.width) - 40)
         let fitted: CGSize = toastLabel.sizeThatFits(CGSize(width: maxWidth - 24, height: CGFloat.greatestFiniteMagnitude))
-        let width: CGFloat = min(maxWidth, fitted.width + 24)
-        let height: CGFloat = fitted.height + 14
-        // At the top of the fitted screen (below a camera), not at the top of the display area.
-        let top: CGFloat = (currentLayout.map { $0.fitRect.minY - $0.displayRect.minY } ?? 0) + 12
-        toastLabel.frame = CGRect(x: (desktopView.bounds.width - width) / 2, y: top, width: width, height: height)
+        let size: CGSize = CGSize(width: min(maxWidth, fitted.width + 24), height: fitted.height + 14)
+        guard let layout = currentLayout else {
+            toastLabel.frame = CGRect(x: (desktopView.bounds.width - size.width) / 2, y: 12, width: size.width, height: size.height)
+            return
+        }
+        // At the top of the picture as shown (below a camera), clear of the stats panel.
+        let origin: CGPoint = layout.displayRect.origin
+        let frame: CGRect = layout.topOverlayFrame(size: size, keepOut: statsPanelFrame(in: layout))
+        toastLabel.frame = frame.offsetBy(dx: -origin.x, dy: -origin.y)
+    }
+
+    /// The stats panel's frame in container coordinates while it shows, for the overlays that keep clear of it.
+    private func statsPanelFrame(in layout: SessionLayout) -> CGRect? {
+        guard let stats = statsView, !stats.isHidden else { return nil }
+        return stats.frame.offsetBy(dx: layout.displayRect.minX, dy: layout.displayRect.minY)
     }
 
     // MARK: - SessionControllerDelegate
@@ -880,7 +896,7 @@ extension SessionViewController: GestureScriptHost {
         guard let layout = currentLayout else { return nil }
         func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
         if name == "desktop" {
-            return layout.fitRect.isEmpty ? nil : center(layout.fitRect)
+            return layout.visiblePicture.isEmpty ? nil : center(layout.visiblePicture)
         }
         if name == "touchpad" {
             return layout.trackpadAnchor
