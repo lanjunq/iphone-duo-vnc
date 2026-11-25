@@ -1,4 +1,5 @@
 import UIKit
+import os
 import DuoVNCKit
 import DuoVNCSession
 import RFBCore
@@ -77,6 +78,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private var isShutDown: Bool = false
     private var hasConnectedOnce: Bool = false
     private var toastGeneration: Int = 0
+    #if DEBUG || TESTHOOKS
+    private var perfTapsStarted: Bool = false
+    #endif
 
     private let impact: UIImpactFeedbackGenerator = UIImpactFeedbackGenerator(style: .medium)
     private let notificationFeedback: UINotificationFeedbackGenerator = UINotificationFeedbackGenerator()
@@ -220,8 +224,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
         impact.prepare()
         session.start()
-        #if DEBUG
+        #if DEBUG || TESTHOOKS
         DebugOrientation.apply(to: view.window?.windowScene)
+        #endif
+        #if DEBUG
         GestureScriptPlayer.startIfRequested(host: self)
         #endif
     }
@@ -291,7 +297,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         layoutPreparingHint()
         apply(engine.setViewSize(desktopView.bounds.size))
         layoutToast()
-        #if DEBUG
+        #if DEBUG || TESTHOOKS
         logLayout(insets: insets, regions: regions, output: output)
         #endif
     }
@@ -315,7 +321,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
     }
 
-    #if DEBUG
+    #if DEBUG || TESTHOOKS
     private var lastLayoutLog: String = ""
 
     /// Development aid (`-DuoVNCLayoutLog`): prints one line per distinct layout to stdout, for
@@ -462,6 +468,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
 
     /// Sends the network part of the actions and applies the rest to the UI.
     private func apply(_ actions: [PointerAction]) {
+        signpostTouch(actions)
         session.apply(actions)
         for action in actions {
             switch action {
@@ -475,6 +482,32 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             }
         }
         syncViewport()
+    }
+
+    /// Input / `touch`: the engine turned a touch (or a toolbar button) into network actions.
+    private func signpostTouch(_ actions: [PointerAction]) {
+        var pointer: Bool = false
+        var press: Bool = false
+        var scroll: Bool = false
+        for action in actions {
+            switch action {
+            case .sendPointer(_, _, let buttons):
+                pointer = true
+                if !buttons.isEmpty { press = true }
+            case .sendScroll:
+                scroll = true
+            case .viewportChanged, .loupe, .feedback:
+                break
+            }
+        }
+        let signposter: OSSignposter = PerfSignposts.input
+        if press {
+            signposter.emitEvent(PerfSignposts.touch, "press")
+        } else if pointer {
+            signposter.emitEvent(PerfSignposts.touch, "move")
+        } else if scroll {
+            signposter.emitEvent(PerfSignposts.touch, "scroll")
+        }
     }
 
     private func syncViewport() {
@@ -846,7 +879,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
                                                        inputReady: session.isInputReady)
         guard next != overlay else { return }
         overlay = next
-        #if DEBUG
+        #if DEBUG || TESTHOOKS
         NSLog("DuoVNC overlay %@ %@", String(describing: next.placement), next.title)
         #endif
         if next.placement == .cover {
@@ -928,7 +961,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
         if case .connected = state, !hasConnectedOnce {
             hasConnectedOnce = true
-            #if DEBUG
+            #if DEBUG || TESTHOOKS
             if session.endpoint.isDemo && ProcessInfo.processInfo.arguments.contains("-DuoVNCSelfTest") {
                 runDemoSelfTest()
             }
@@ -953,6 +986,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
 
     func session(_ session: SessionController, didChangeInputReady ready: Bool) {
         refreshOverlay()
+        #if DEBUG || TESTHOOKS
+        if ready { startPerfTapsIfRequested() }
+        #endif
     }
 
     func session(_ session: SessionController, didChangeConnectStep step: ConnectStep) {
@@ -1023,7 +1059,31 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         showToast("已记住这台 Mac 的指纹")
     }
 
-    #if DEBUG
+    #if DEBUG || TESTHOOKS
+    /// Development aid for `scripts/perf.sh` (`-DuoVNCPerfTaps N`, optionally `-DuoVNCPerfTapDelay S`
+    /// and `-DuoVNCPerfTapInterval S`): once input is being delivered, waits S seconds (default 3), then
+    /// taps N times at the cursor, S seconds apart (default 1), through the same path as a real tap
+    /// (`PointerEngine` → `SessionController` → `InputPacer`). Works with any server; once per screen.
+    private func startPerfTapsIfRequested() {
+        let defaults: UserDefaults = UserDefaults.standard
+        let count: Int = defaults.integer(forKey: "DuoVNCPerfTaps")
+        guard count > 0, !perfTapsStarted else { return }
+        perfTapsStarted = true
+        let delay: Double = defaults.object(forKey: "DuoVNCPerfTapDelay") == nil ? 3 : defaults.double(forKey: "DuoVNCPerfTapDelay")
+        let interval: Double = defaults.object(forKey: "DuoVNCPerfTapInterval") == nil ? 1 : defaults.double(forKey: "DuoVNCPerfTapInterval")
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+            for _ in 0..<count {
+                guard let self = self, !self.isShutDown else { return }
+                let t: TimeInterval = ProcessInfo.processInfo.systemUptime
+                let p: CGPoint = CGPoint(x: 20, y: 20)
+                self.apply(self.engine.oneFingerBegan(TouchSample(location: p, timestamp: t)))
+                self.apply(self.engine.oneFingerEnded(TouchSample(location: p, timestamp: t + 0.05)))
+                try? await Task.sleep(nanoseconds: UInt64(max(0.4, interval) * 1_000_000_000))
+            }
+        }
+    }
+
     /// Development aid (demo mode + `-DuoVNCSelfTest`): drives the real input path without touches —
     /// moves the cursor onto the demo desktop's dock with a slow trackpad stroke, taps to click there,
     /// latches ⇧ for one key, and types text, so a screenshot shows hits and typed characters.

@@ -14,12 +14,12 @@ struct DuoVNCApp: App {
     }
 }
 
-#if DEBUG
+#if DEBUG || TESTHOOKS
 import UIKit
 
 /// Development aid for `scripts/screenshot-matrix.sh`: `-DuoVNCOrientation portrait|landscape` asks the
 /// scene for that interface orientation, because `simctl` / `devicectl` cannot rotate the simulator.
-/// Debug builds only.
+/// Debug and Profile (TESTHOOKS) builds only.
 @MainActor
 enum DebugOrientation {
     static func apply(to scene: UIWindowScene?) {

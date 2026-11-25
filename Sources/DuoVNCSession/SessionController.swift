@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import os
 import RFBCore
 import RFBMockServer
 import DuoVNCKit
@@ -200,12 +201,16 @@ public final class SessionController {
 
     private func deliver(_ input: PacedInput) {
         guard let client, state.isConnected else { return }
+        let signposter: OSSignposter = PerfSignposts.input
         switch input {
         case .key(let keysym, let down):
+            signposter.emitEvent(PerfSignposts.sent, "key")
             client.sendKey(keysym: keysym, down: down)
         case .pointer(let x, let y, let buttons):
+            signposter.emitEvent(PerfSignposts.sent, "pointer buttons=\(buttons)")
             client.sendPointer(x: x, y: y, buttons: RFBButtonMask(rawValue: buttons))
         case .scroll(let x, let y, let dx, let dy, let buttons):
+            signposter.emitEvent(PerfSignposts.sent, "scroll")
             client.sendScroll(x: x, y: y, deltaX: dx, deltaY: dy, buttons: RFBButtonMask(rawValue: buttons))
         }
     }

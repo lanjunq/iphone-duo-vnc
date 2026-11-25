@@ -1,4 +1,5 @@
 import Foundation
+import os
 import RFBBase
 
 /// An RFB (VNC) client session: handshake, receive loop, and input.
@@ -511,6 +512,10 @@ private final class ReceiveLoop: @unchecked Sendable {
     }
 
     private func framebufferUpdate() async throws {
+        let signposter: OSSignposter = PerfSignposts.frame
+        let signpost: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.receiveAndDecode,
+                                                                         id: signposter.makeSignpostID())
+        var pixels: Int = 0
         try await reader.skip(1)
         let count = Int(try await reader.u16())
         var rects: [RFBRect] = []
@@ -544,8 +549,10 @@ private final class ReceiveLoop: @unchecked Sendable {
                 }
                 try await decoder.decode(rect: rect, reader: reader, framebuffer: client.framebuffer)
                 rects.append(rect)
+                pixels += w * h
             }
         }
+        signposter.endInterval(PerfSignposts.receiveAndDecode, signpost, "rects=\(rects.count) pixels=\(pixels)")
         client.recordUpdate()
         client.emit(.framebufferUpdated(rects))
         client.requestUpdate(incremental: !needFullUpdate)

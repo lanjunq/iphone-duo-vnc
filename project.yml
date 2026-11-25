@@ -7,6 +7,12 @@ options:
     iOS: "27.0"
   createIntermediateGroups: true
   developmentLanguage: zh-Hans
+# Profile = Release optimization plus the TESTHOOKS launch hooks (auto-connect, demo self-test, perf
+# taps), for measuring performance without touching the phone (scripts/perf.sh). Release has no hooks.
+configs:
+  Debug: debug
+  Profile: release
+  Release: release
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -21,6 +27,7 @@ targets:
     platform: iOS
     configFiles:
       Debug: App/Base.xcconfig
+      Profile: App/Base.xcconfig
       Release: App/Base.xcconfig
     sources:
       - path: App
@@ -69,4 +76,7 @@ targets:
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_PREVIEWS: NO
+      configs:
+        Profile:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: TESTHOOKS
     scheme: {}

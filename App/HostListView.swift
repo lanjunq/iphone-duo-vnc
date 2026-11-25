@@ -112,11 +112,11 @@ struct HostListView: View {
                 if launch == nil && ProcessInfo.processInfo.arguments.contains("-DuoVNCDemo") {
                     launch = SessionLaunch(endpoint: SessionEndpoint.demo, title: "演示模式")
                 }
-                #if DEBUG
+                #if DEBUG || TESTHOOKS
                 DebugOrientation.apply(to: nil)
                 // Development aid for simulator runs without touch input: connect straight to a Mac
                 // from environment variables (pass them with the SIMCTL_CHILD_ prefix). The pinned key
-                // skips the trust prompt. Debug builds only; nothing is stored. DUOVNC_AUTO_VNC_PASS
+                // skips the trust prompt. Debug and Profile builds only; nothing is stored. DUOVNC_AUTO_VNC_PASS
                 // instead of USER/PASS logs in with a VNC password (e.g. the `rfbmock` test server);
                 // DUOVNC_AUTO_PORT overrides 5900.
                 let env: [String: String] = ProcessInfo.processInfo.environment

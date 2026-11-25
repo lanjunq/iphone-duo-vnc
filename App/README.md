@@ -76,15 +76,15 @@ and boots an iPhone Duo simulator named after the worktree and prints its UDID; 
 `booted`. `zsh scripts/screenshot-matrix.sh` shoots every fold posture × orientation × screen into one
 labelled overview image (usage at the top of the script).
 
-Two more Debug-only launch arguments serve those scripts: `-DuoVNCOrientation portrait|landscape` asks
+Two more launch arguments (Debug and Profile builds only) serve those scripts: `-DuoVNCOrientation portrait|landscape` asks
 for that interface orientation (simctl cannot rotate the simulator), and `-DuoVNCLayoutLog` prints each
 distinct session layout (bounds, scale, safe area, fold and camera regions, desktop and toolbar frames)
-to stdout, which `simctl launch --stdout=<file>` captures. Debug builds also write every distinct layout
+to stdout, which `simctl launch --stdout=<file>` captures. Debug and Profile builds also write every distinct layout
 line to the unified log, so a run started by the iOS Simulator control tool (which passes no launch
 arguments) can be read back with `xcrun simctl spawn <simulator> log show --last 5m --predicate
 'eventMessage CONTAINS "DuoVNC layout"'`.
 
-Debug builds can also connect straight to a server without touching the screen, which is useful in the
+Debug and Profile builds can also connect straight to a server without touching the screen, which is useful in the
 simulator: launch with the environment variables `DUOVNC_AUTO_HOST`, `DUOVNC_AUTO_USER`,
 `DUOVNC_AUTO_PASS` and optionally `DUOVNC_AUTO_KEY` (the pinned key fingerprint), each prefixed with
 `SIMCTL_CHILD_` when passed through `simctl launch`. `DUOVNC_AUTO_VNC_PASS` instead of USER/PASS logs
@@ -107,7 +107,7 @@ zsh scripts/oracle.sh down
 [--events PATH] [--bind ADDR]` (binds 127.0.0.1 unless told otherwise; set `RFBMOCK_VNC_PASSWORD` to
 require a VNC password). `--stall-greeting MS`, `--stall-login MS` and `--stall-picture MS` pause every
 connection before the version line, the login result and the first picture, to look at the app's
-loading stages (正在连接, 正在登录, 正在载入画面); Debug builds log each change of that status as
+loading stages (正在连接, 正在登录, 正在载入画面); Debug and Profile builds log each change of that status as
 `DuoVNC overlay` lines. `oracle.sh` alone still needs someone to inject the touches (for example the
 Claude iOS Simulator control tool, which needs the owner's one-time approval per simulator).
 
@@ -131,6 +131,25 @@ exits non-zero if any failed. Not covered: UIKit touch delivery and the arbitrat
 recognizers (for example the one-finger recognizer giving way when a second finger lands). To add a
 scenario, add an entry (name, touch steps, expected checks) to the JSON file; the step and check
 vocabulary is documented in `Sources/RFBMockOracle/GestureRegression.swift` and `GestureChecks.swift`.
+
+## Performance (tap-to-picture latency)
+
+The `Profile` build configuration is Release optimization plus the launch hooks above (compilation
+condition `TESTHOOKS`); `Release` has none of them. Signposts on the input-to-picture path (touch,
+input sent, receive and decode, texture upload, draw, GPU; all named in
+`Sources/RFBBase/PerfSignposts.swift`) are in every build and show up in Instruments' os_signpost
+instrument. `scripts/perf.sh` records them with `xctrace` and prints count / p50 / p95 / max per stage
+plus the end-to-end time from a click leaving the app to the next frame drawn:
+
+```sh
+zsh scripts/perf.sh sim                    # worktree simulator + rfbmock; the app taps 10 times itself
+zsh scripts/perf.sh device --host <mac-address> [--device <udid>] [--env-file .test-account.env]
+zsh scripts/perf.sh report build/perf/<run>.trace
+```
+
+The device run needs the phone unlocked and connected; tap the screen a few times while it records,
+or pass `--taps N` to let the app click at its cursor (`-DuoVNCPerfTaps N`). Simulator numbers only
+check the tooling. Measure on the phone.
 
 ## Using it with a Mac
 

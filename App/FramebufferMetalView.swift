@@ -1,4 +1,5 @@
 import UIKit
+import os
 import Metal
 import MetalKit
 import simd
@@ -201,10 +202,16 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
 
     /// Main thread only (called from the session delegate).
     func upload(from framebuffer: Framebuffer, rects: [RFBRect]) {
+        let signposter: OSSignposter = PerfSignposts.render
+        let signpost: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.upload, id: signposter.makeSignpostID())
+        var pixels: Int = 0
+        defer { signposter.endInterval(PerfSignposts.upload, signpost, "rects=\(rects.count) pixels=\(pixels)") }
         let switched: Bool = source !== framebuffer
         source = framebuffer
         if let inFlight = lastCommandBuffer {
+            let wait: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.waitForGPU, id: signposter.makeSignpostID())
             inFlight.waitUntilCompleted()
+            signposter.endInterval(PerfSignposts.waitForGPU, wait)
             lastCommandBuffer = nil
         }
         framebuffer.withPixels { (buffer: UnsafeRawBufferPointer, width: Int, height: Int) -> Void in
@@ -233,6 +240,7 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
                 let region: MTLRegion = MTLRegionMake2D(x0, y0, x1 - x0, y1 - y0)
                 let start: UnsafeRawPointer = base.advanced(by: (y0 * width + x0) * 4)
                 t.replace(region: region, mipmapLevel: 0, withBytes: start, bytesPerRow: bytesPerRow)
+                pixels += (x1 - x0) * (y1 - y0)
             }
             mipmapsDirty = true
         }
@@ -243,6 +251,10 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
+        let signposter: OSSignposter = PerfSignposts.render
+        let fresh: Int = mipmapsDirty ? 1 : 0
+        let signpost: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.draw, id: signposter.makeSignpostID())
+        defer { signposter.endInterval(PerfSignposts.draw, signpost, "fresh=\(fresh)") }
         guard let passDescriptor = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
               let commandBuffer = queue.makeCommandBuffer() else { return }
@@ -276,6 +288,10 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
             }
         }
         commandBuffer.present(drawable)
+        let gpu: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.gpu, id: signposter.makeSignpostID())
+        commandBuffer.addCompletedHandler { (_: MTLCommandBuffer) in
+            signposter.endInterval(PerfSignposts.gpu, gpu, "fresh=\(fresh)")
+        }
         commandBuffer.commit()
         lastCommandBuffer = commandBuffer
     }
