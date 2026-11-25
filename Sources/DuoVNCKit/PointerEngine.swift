@@ -174,6 +174,8 @@ public struct PointerEngine: Sendable {
     public private(set) var cursor: CGPoint
     /// Buttons currently held down on the remote side.
     public private(set) var buttons: PointerButtons = []
+    /// Whether the last one-finger touch that lifted was a tap (it clicked), not a slide or a drag.
+    public private(set) var lastTouchWasTap: Bool = false
 
     /// The last one-finger tap (when it lifted and where), for tap-and-a-half; nil once anything else happens.
     private var lastTap: TouchSample?
@@ -202,6 +204,10 @@ public struct PointerEngine: Sendable {
     public var followMargins: CGSize {
         viewport.followMargins(fraction: configuration.followFraction, minimum: configuration.followMinimum)
     }
+
+    /// Whether the loupe is wanted: while a slide or a drag moves the cursor (the `.loupe` actions
+    /// report the changes).
+    public var wantsLoupe: Bool { mode == .moving || mode == .dragging }
 
     /// Integer remote pixel of the cursor (what is sent on the wire).
     public var cursorPixel: (x: Int, y: Int) { pixel(cursor) }
@@ -338,11 +344,13 @@ public struct PointerEngine: Sendable {
 
     /// The finger lifted. A tap clicks at the cursor; a move ends without clicking; a drag releases.
     public mutating func oneFingerEnded(_ sample: TouchSample) -> [PointerAction] {
+        lastTouchWasTap = false
         guard mode == .tracking || mode == .moving || mode == .dragging, sample.isValid else { return [] }
         var out = oneFingerMoved(sample)
         guard mode == .tracking else { return out + finishCurrentMode() }
         let isTap: Bool = sample.timestamp - touchDown.timestamp <= configuration.tapMaxDuration
         out += finishCurrentMode()
+        lastTouchWasTap = isTap
         if isTap {
             out += clickSequence(.left, count: 1)
             out.append(.feedback(.click))
@@ -404,9 +412,11 @@ public struct PointerEngine: Sendable {
 
     // MARK: - Pinch
 
-    /// Pinch began at `centroid` (view points).
+    /// Pinch began at `centroid` (view points). A centroid outside the view (a pinch on the touchpad
+    /// beside the desktop) counts as the nearest point of the view, here and in `pinchChanged`.
     public mutating func pinchBegan(centroid: CGPoint) -> [PointerAction] {
         guard finite(centroid) else { return [] }
+        let centroid = clampedToView(centroid)
         let out = finishCurrentMode()
         mode = .pinching
         lastPinchScale = 1
@@ -417,6 +427,7 @@ public struct PointerEngine: Sendable {
     /// Pinch changed. `scale` is the recognizer's cumulative scale since the pinch began (1 = unchanged).
     public mutating func pinchChanged(scale: CGFloat, centroid: CGPoint) -> [PointerAction] {
         guard mode == .pinching, scale.isFinite, scale > 0, lastPinchScale > 0, finite(centroid) else { return [] }
+        let centroid = clampedToView(centroid)
         let before = viewport
         viewport.zoom(by: scale / lastPinchScale, around: centroid)
         viewport.pan(by: CGVector(dx: centroid.x - lastPinchCentroid.x, dy: centroid.y - lastPinchCentroid.y))
@@ -581,6 +592,11 @@ public struct PointerEngine: Sendable {
     }
 
     private func finite(_ p: CGPoint) -> Bool { p.x.isFinite && p.y.isFinite }
+
+    private func clampedToView(_ p: CGPoint) -> CGPoint {
+        let size = viewport.viewSize
+        return CGPoint(x: min(max(p.x, 0), size.width), y: min(max(p.y, 0), size.height))
+    }
 
     private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
         let dx = a.x - b.x, dy = a.y - b.y

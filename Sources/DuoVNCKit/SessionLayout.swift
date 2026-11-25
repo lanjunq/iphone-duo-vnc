@@ -197,4 +197,22 @@ public struct SessionLayout: Equatable, Sendable {
         }
         return out
     }
+
+    /// A point inside the trackpad outside the desktop, for scripted touches (`touchpad` anchor): the
+    /// center of the largest piece at least 44 pt each way of the touchpad panel (laptop posture), or
+    /// else of the display area's blank part outside the fitted screen (kept 8 pt clear of it) and the
+    /// blocked regions. Nil when there is none.
+    public var trackpadAnchor: CGPoint? {
+        var pieces: [CGRect] = touchpadRects
+        if pieces.isEmpty {
+            pieces = [displayRect]
+            for hole in [fitRect.insetBy(dx: -8, dy: -8)] + blockedRects {
+                pieces = SessionLayout.subtract(hole, from: pieces)
+            }
+            pieces = SessionLayout.merge(pieces)
+        }
+        return pieces.filter { $0.width >= 44 && $0.height >= 44 }
+            .max { $0.width * $0.height < $1.width * $1.height }
+            .map { CGPoint(x: $0.midX, y: $0.midY) }
+    }
 }

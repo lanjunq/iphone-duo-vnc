@@ -176,3 +176,57 @@ final class StepRecorder: SessionControllerDelegate {
         client.disconnect()
     }
 }
+
+@Suite struct PictureDrawingTests {
+    let info = ServerInfo(width: 320, height: 200, nativePixelFormat: .bgrx8888, name: "Example",
+                          serverVersion: "003.889", securityType: 1, offeredSecurityTypes: [1])
+
+    @Test func firstFrameIsAskedAboutOnceAndCountsAsFirst() {
+        var d = PictureDrawing()
+        d.stateChanged(.connecting(attempt: 0))
+        d.stateChanged(.connected(info))
+        let connection = d.frameArrived()
+        #expect(connection != nil)
+        #expect(d.frameArrived() == nil)                 // already asked
+        #expect(!d.current && !d.onScreen)
+        #expect(d.drawn(connection: connection!, isConnected: true) == .first)
+        #expect(d.current && d.onScreen)
+        #expect(d.frameArrived() == nil)                 // drawn: nothing more to learn
+        #expect(d.drawn(connection: connection!, isConnected: true) == .ignored)
+    }
+
+    @Test func reconnectKeepsThePictureOnScreenButNotCurrent() {
+        var d = PictureDrawing()
+        d.stateChanged(.connecting(attempt: 0))
+        d.stateChanged(.connected(info))
+        _ = d.drawn(connection: d.frameArrived()!, isConnected: true)
+        d.stateChanged(.suspended)
+        #expect(d.onScreen && !d.current)
+        d.stateChanged(.connecting(attempt: 0))
+        d.stateChanged(.connected(info))
+        #expect(d.drawn(connection: d.frameArrived()!, isConnected: true) == .again)
+        #expect(d.onScreen && d.current)
+    }
+
+    @Test func lateReportOfAnEarlierConnectionIsIgnored() {
+        var d = PictureDrawing()
+        d.stateChanged(.connecting(attempt: 0))
+        d.stateChanged(.connected(info))
+        let old = d.frameArrived()!
+        d.stateChanged(.connecting(attempt: 1))
+        d.stateChanged(.connected(info))
+        #expect(d.drawn(connection: old, isConnected: true) == .ignored)
+        #expect(!d.current)
+        // The new connection asks again.
+        #expect(d.frameArrived() != nil)
+    }
+
+    @Test func drawnAfterTheConnectionDroppedIsIgnored() {
+        var d = PictureDrawing()
+        d.stateChanged(.connecting(attempt: 0))
+        d.stateChanged(.connected(info))
+        let connection = d.frameArrived()!
+        #expect(d.drawn(connection: connection, isConnected: false) == .ignored)
+        #expect(!d.onScreen)
+    }
+}

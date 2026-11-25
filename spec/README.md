@@ -24,13 +24,13 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 - `product.md`：产品定位、范围、全局原则。
 - `connection-and-login.md`：认证方式、服务端密钥首次固定、主机网络检查。`RFBSecurity`、`HostKeyTrust`、`HostPolicy`。
 - `protocol-and-decoding.md`：RFB 握手、消息、编码解码。`RFBBase`、`RFBClient`、`RFBDecoders`、`RFBCore`。
-- `session-and-input-pacing.md`：连接生命周期、重连、输入的排队和发送节奏。`DuoVNCSession`、`ReconnectPolicy`、`App/NetworkMonitor`、`App/ConnectionHUDView`。
-- `pointer-and-gestures.md`：触控板手势、光标、放大镜、本地缩放。`PointerEngine`、`LoupeGeometry`、`App/LoupeView`、`App/SessionViewController` 的手势部分。
-- `keyboard-and-toolbar.md`：打字、密码、修饰键、工具栏按钮、剪贴板。`KeyMapper`、`HardwareKeyMap`、`ModifierLatch`、`ToolbarCommand`、`App/KeyInputView`、`App/SecureEntryViewController`、`App/SessionToolbarView`。
-- `layout-and-viewport.md`：屏幕分区、折叠姿态、视口几何。`LayoutEngine`、`FoldLayout`、`ToolbarLayout`、`Viewport`、`App/DuoHardware`。
+- `session-and-input-pacing.md`：连接生命周期、重连、输入的排队和发送节奏。`DuoVNCSession`（`SessionController`、`InputPacer`、`SessionOverlay`）、`ReconnectPolicy`、`App/NetworkMonitor`、`App/ConnectionHUDView`。
+- `pointer-and-gestures.md`：触控板手势、光标、放大镜、本地缩放。`PointerEngine`、`GestureRouting`、`LoupeGeometry`、`App/PointerInputController`、`App/OneFingerTouchRecognizer`、`App/LoupeView`、`App/ZoomBadgeView`。
+- `keyboard-and-toolbar.md`：打字、密码、修饰键、工具栏按钮、剪贴板。`KeyMapper`、`HardwareKeyMap`、`ModifierLatch`、`ControlTree`、`ToolbarStyle`、`App/KeyInputView`、`App/KeyStripView`、`App/GlassKey`、`App/SecureEntryViewController`。
+- `layout-and-viewport.md`：屏幕分区、折叠姿态、视口几何。`LayoutEngine`、`FoldLayout`、`SessionLayout`、`ToolbarLayout`、`CategoryRowLayout`、`Viewport`、`App/DuoHardware`。
 - `rendering.md`：画面和光标的绘制。`App/FramebufferMetalView`、`App/CursorOverlayView`、`CursorImage`。
 - `hosts-and-settings.md`：首页、主机列表、添加和编辑、自动连接、密码保存、设置页。`HostStore`、`SecretStore`、`HomeLogic`、`App/AppModel`、`App/HostListView`、`App/HostEditView`、`App/SettingsView`。
-- `demo-and-tools.md`：演示模式、测试和调试工具、构建配置。`RFBMockServer`、`rfbprobe`、`tools/`、`scripts/`。
+- `demo-and-tools.md`：演示模式、测试和调试工具、构建配置。`RFBMockServer`、`RFBMockOracle`、`rfbmock`、`rfbprobe`、`App/DebugLaunch`、`App/GestureScriptPlayer`、`tools/`、`scripts/`。
 
 ## 每份模块文档的结构
 

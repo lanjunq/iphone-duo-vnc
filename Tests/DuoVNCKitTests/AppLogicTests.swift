@@ -126,6 +126,18 @@ import Testing
         #expect(!s.isEnabled(.toggleCategory(.gestures)))
     }
 
+    @Test func aTrackpadTapClosesTheOpenCategoryRow() {
+        var s = ToolbarState()
+        var closed = s.trackpadTapped()
+        #expect(!closed)
+        s.toggle(.gestures)
+        closed = s.trackpadTapped()
+        #expect(closed)
+        #expect(s.openCategory == nil)
+        closed = s.trackpadTapped()
+        #expect(!closed)
+    }
+
     @Test func modifierStatesUseDistinctSystemStyles() {
         var s = ToolbarState()
         #expect(ToolbarStyle.buttonStyle(s.appearance(for: .modifier(.command))) == .glass)

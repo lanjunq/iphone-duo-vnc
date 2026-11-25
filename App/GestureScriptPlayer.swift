@@ -22,6 +22,8 @@ import UIKit.UIGestureRecognizerSubclass
 /// What the session screen offers the player. Points are in the root view's coordinates.
 protocol GestureScriptHost: AnyObject {
     var scriptRootView: UIView { get }
+    /// The pointer input (gesture entry points and probes).
+    var scriptPointer: GestureScriptPointer { get }
     /// True once input reaches the server and nothing is waiting in the pacer.
     var scriptInputIdle: Bool { get }
     var scriptInputReady: Bool { get }
@@ -31,6 +33,13 @@ protocol GestureScriptHost: AnyObject {
     /// A key of the strip above the soft keyboard (`strip:<ControlAction.id>`), which lives in the
     /// keyboard's window rather than under the root view, so it is tapped directly.
     func scriptStripKey(_ name: String) -> UIControl?
+    func scriptMarker(_ text: String)
+}
+
+/// The pointer input's part of the session screen (`PointerInputController`). Points are in the root
+/// view's coordinates.
+@MainActor
+protocol GestureScriptPointer: AnyObject {
     /// The answer to a probe (`GestureScenario.probes`).
     func scriptProbe(_ name: String) -> String
     /// Whether a touch landing at `point` would reach the pointer recognizers.
@@ -39,7 +48,6 @@ protocol GestureScriptHost: AnyObject {
     func scriptTwoFingerTap(_ recognizer: UITapGestureRecognizer)
     func scriptScroll(_ recognizer: UIPanGestureRecognizer)
     func scriptPinch(_ recognizer: UIPinchGestureRecognizer)
-    func scriptMarker(_ text: String)
 }
 
 /// The timeline, decoded with the same field names as `GesturePlayback` in RFBMockOracle.
@@ -75,7 +83,7 @@ final class GestureScriptPlayer {
 
     /// Starts playback if `DUOVNC_GESTURE_SCRIPT` is set (once per process).
     static func startIfRequested(host: GestureScriptHost) {
-        guard current == nil, let path = ProcessInfo.processInfo.environment["DUOVNC_GESTURE_SCRIPT"] else { return }
+        guard current == nil, let path = DebugLaunch.gestureScriptPath else { return }
         guard let data = FileManager.default.contents(atPath: path) else {
             log("cannot read \(path)")
             return
@@ -134,7 +142,7 @@ final class GestureScriptPlayer {
             await waitIdle()
             host.scriptMarker("gesture-script end \(scenario.name)")
             for probe in scenario.probes ?? [] {
-                host.scriptMarker("gesture-script probe \(scenario.name) \(probe)=\(host.scriptProbe(probe))")
+                host.scriptMarker("gesture-script probe \(scenario.name) \(probe)=\(host.scriptPointer.scriptProbe(probe))")
             }
             GestureScriptPlayer.log("\(scenario.name): played")
         }
@@ -209,7 +217,7 @@ final class GestureScriptPlayer {
                 // The strip is not under the root view: a tap on its key is delivered to the key.
                 oneFinger = host.scriptStripKey(e.at).map { OneFingerTarget.stripKey($0) } ?? .none
             } else if phase == .began {
-                if host.scriptAcceptsPointerTouch(at: p) {
+                if host.scriptPointer.scriptAcceptsPointerTouch(at: p) {
                     oneFinger = .pointer
                 } else if let control = host.scriptRootView.hitTest(p, with: nil) as? UIControl, control.isEnabled {
                     oneFinger = .control(control)
@@ -219,7 +227,7 @@ final class GestureScriptPlayer {
             }
             switch oneFinger {
             case .pointer:
-                host.scriptOneFinger(phase, at: p, timestamp: timestamp)
+                host.scriptPointer.scriptOneFinger(phase, at: p, timestamp: timestamp)
             case .control(let control):
                 if phase == .ended && control.bounds.contains(control.convert(p, from: host.scriptRootView)) {
                     control.sendActions(for: .touchUpInside)
@@ -233,17 +241,17 @@ final class GestureScriptPlayer {
         case "two-tap":
             guard bothFingersAccepted(e) else { return }
             tap.configure(root: host.scriptRootView, location: p, state: .ended)
-            host.scriptTwoFingerTap(tap)
+            host.scriptPointer.scriptTwoFingerTap(tap)
         case "scroll":
             if phase == .began { twoFingerAccepted = bothFingersAccepted(e) }
             guard twoFingerAccepted else { return }
             pan.configure(root: host.scriptRootView, centroid: p, state: phase)
-            host.scriptScroll(pan)
+            host.scriptPointer.scriptScroll(pan)
         case "pinch":
             if phase == .began { twoFingerAccepted = bothFingersAccepted(e) }
             guard twoFingerAccepted else { return }
             pinch.configure(root: host.scriptRootView, centroid: p, scale: CGFloat(e.scale ?? 1), state: phase)
-            host.scriptPinch(pinch)
+            host.scriptPointer.scriptPinch(pinch)
         default:
             GestureScriptPlayer.log("unknown event kind \(e.kind)")
         }
@@ -252,7 +260,8 @@ final class GestureScriptPlayer {
     private func bothFingersAccepted(_ e: ScriptEvent) -> Bool {
         guard let host else { return false }
         let half: Double = (e.spread ?? 40) / 2
-        return host.scriptAcceptsPointerTouch(at: point(e, dx: -half)) && host.scriptAcceptsPointerTouch(at: point(e, dx: half))
+        return host.scriptPointer.scriptAcceptsPointerTouch(at: point(e, dx: -half))
+            && host.scriptPointer.scriptAcceptsPointerTouch(at: point(e, dx: half))
     }
 }
 

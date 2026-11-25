@@ -1,6 +1,8 @@
 #if DEBUG || TESTHOOKS
 import Foundation
 import DuoVNCKit
+import DuoVNCSession
+import RFBCore
 
 /// Launch hooks of Debug and Profile (TESTHOOKS) builds for screenshots and simulator checks (see App/README.md):
 ///
@@ -10,6 +12,18 @@ import DuoVNCKit
 /// - Environment `DUOVNC_SEED_HOST`, `DUOVNC_SEED_VNC_PASS`, optional `DUOVNC_SEED_PORT`: replace the
 ///   real saved hosts with one VNC-password host (for example the local `rfbmock`) and store its password
 ///   in the keychain, so the normal launch-time automatic connection can be exercised.
+/// - Environment `DUOVNC_AUTO_HOST` with `DUOVNC_AUTO_VNC_PASS` (or `DUOVNC_AUTO_USER` +
+///   `DUOVNC_AUTO_PASS`, optional `DUOVNC_AUTO_KEY`), optional `DUOVNC_AUTO_PORT`: connect straight
+///   to that server on launch, nothing stored (`autoConnectEndpoint`).
+/// - `-DuoVNCOrientation portrait|landscape`: request that interface orientation (`DebugOrientation`).
+/// - `-DuoVNCLayoutLog`: print one line per distinct session layout to stdout.
+/// - `-DuoVNCSelfTest` (demo mode): drive the input path once connected (`runDemoSelfTest`).
+/// - `-DuoVNCPerfTaps N`, optional `-DuoVNCPerfTapDelay S` and `-DuoVNCPerfTapInterval S`: tap N
+///   times once input flows (`scripts/perf.sh`).
+/// - Environment `DUOVNC_GESTURE_SCRIPT` (Debug only reads it): play a gesture script
+///   (`GestureScriptPlayer`).
+///
+/// Every hook is read here; the rest of the app asks this type.
 enum DebugLaunch {
     static var sampleHostCount: Int? {
         guard let text = UserDefaults.standard.string(forKey: "DuoVNCSampleHosts"), let n = Int(text) else { return nil }
@@ -24,12 +38,65 @@ enum DebugLaunch {
         UserDefaults.standard.string(forKey: "DuoVNCPageAddress")
     }
 
+    static var orientation: String? {
+        UserDefaults.standard.string(forKey: "DuoVNCOrientation")
+    }
+
+    static var layoutLog: Bool {
+        ProcessInfo.processInfo.arguments.contains("-DuoVNCLayoutLog")
+    }
+
+    static var selfTest: Bool {
+        ProcessInfo.processInfo.arguments.contains("-DuoVNCSelfTest")
+    }
+
+    /// `-DuoVNCPerfTaps` given at all (even 0).
+    private static var perfTapsGiven: Bool {
+        UserDefaults.standard.object(forKey: "DuoVNCPerfTaps") != nil
+    }
+
+    /// `-DuoVNCPerfTaps N` with N > 0: N taps, `delay` seconds after input flows (default 3),
+    /// `interval` seconds apart (default 1).
+    static var perfTaps: (count: Int, delay: Double, interval: Double)? {
+        let defaults: UserDefaults = UserDefaults.standard
+        let count: Int = defaults.integer(forKey: "DuoVNCPerfTaps")
+        guard count > 0 else { return nil }
+        let delay: Double = defaults.object(forKey: "DuoVNCPerfTapDelay") == nil ? 3 : defaults.double(forKey: "DuoVNCPerfTapDelay")
+        let interval: Double = defaults.object(forKey: "DuoVNCPerfTapInterval") == nil ? 1 : defaults.double(forKey: "DuoVNCPerfTapInterval")
+        return (count, delay, interval)
+    }
+
+    /// The gesture script to play (`DUOVNC_GESTURE_SCRIPT`).
+    static var gestureScriptPath: String? {
+        ProcessInfo.processInfo.environment["DUOVNC_GESTURE_SCRIPT"]
+    }
+
+    private static var autoHost: String? {
+        ProcessInfo.processInfo.environment["DUOVNC_AUTO_HOST"]
+    }
+
+    /// The server to connect straight to on launch (`DUOVNC_AUTO_*`), with its title; the pinned key
+    /// (`DUOVNC_AUTO_KEY`) skips the trust prompt. Nil without a complete set of variables.
+    static var autoConnectEndpoint: (endpoint: SessionEndpoint, title: String)? {
+        let env: [String: String] = ProcessInfo.processInfo.environment
+        guard let autoHost else { return nil }
+        let autoPort: UInt16 = env["DUOVNC_AUTO_PORT"].flatMap { UInt16($0) } ?? 5900
+        if let autoVNCPass = env["DUOVNC_AUTO_VNC_PASS"] {
+            let saved = SavedHost(displayName: autoHost, host: autoHost, port: autoPort, authKind: .vncPassword)
+            return (SessionEndpoint.remote(host: saved, credential: RFBCredential.vncPassword(autoVNCPass)), autoHost)
+        }
+        if let autoUser = env["DUOVNC_AUTO_USER"], let autoPass = env["DUOVNC_AUTO_PASS"] {
+            let saved = SavedHost(displayName: autoHost, host: autoHost, port: autoPort, username: autoUser,
+                                  authKind: .macAccount, knownHostKeySHA256: env["DUOVNC_AUTO_KEY"])
+            return (SessionEndpoint.remote(host: saved, credential: RFBCredential.macAccount(username: autoUser, password: autoPass)),
+                    autoHost)
+        }
+        return nil
+    }
+
     /// Launch hooks that decide on their own what the launch shows; the automatic connection stays out.
     static var suppressesAutoConnect: Bool {
-        let env: [String: String] = ProcessInfo.processInfo.environment
-        return sampleHostCount != nil || page != nil || env["DUOVNC_AUTO_HOST"] != nil
-            || env["DUOVNC_GESTURE_SCRIPT"] != nil || UserDefaults.standard.object(forKey: "DuoVNCPerfTaps") != nil
-            || ProcessInfo.processInfo.arguments.contains("-DuoVNCSelfTest")
+        sampleHostCount != nil || page != nil || autoHost != nil || gestureScriptPath != nil || perfTapsGiven || selfTest
     }
 
     static func sampleHosts(count: Int) -> [SavedHost] {

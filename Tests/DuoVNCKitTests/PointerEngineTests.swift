@@ -338,6 +338,30 @@ func presses(_ actions: [PointerAction]) -> Int {
 }
 
 @Suite struct TapTests {
+    @Test func theEngineReportsWhetherATouchWasATap() {
+        var e = makeEngine()
+        let a = tap(&e)
+        #expect(e.lastTouchWasTap)
+        #expect(a.contains(.feedback(.click)))
+        // A slide is not a tap; the loupe is wanted exactly while it moves the cursor.
+        #expect(!e.wantsLoupe)
+        _ = e.oneFingerBegan(sample(500, 300, 200))
+        #expect(!e.wantsLoupe)
+        _ = e.oneFingerMoved(sample(540, 300, 200.5))
+        #expect(e.wantsLoupe)
+        let b = e.oneFingerEnded(sample(540, 300, 201))
+        #expect(!e.wantsLoupe && b.contains(.loupe(visible: false)))
+        #expect(!e.lastTouchWasTap)
+        // A long press without moving does not click either.
+        _ = e.oneFingerBegan(sample(500, 300, 300))
+        #expect(!e.oneFingerEnded(sample(500, 300, 302)).contains(.feedback(.click)))
+        #expect(!e.lastTouchWasTap)
+        // A lift the engine ignores (nothing under way) is not a tap.
+        tap(&e, t: 400)
+        #expect(e.oneFingerEnded(sample(300, 200, 401)).isEmpty)
+        #expect(!e.lastTouchWasTap)
+    }
+
     @Test func tapClicksAtTheCursorNotAtTheFinger() {
         var e = makeEngine()
         let a = tap(&e, at: CGPoint(x: 10, y: 500))
@@ -758,6 +782,21 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
 }
 
 @Suite struct PinchTests {
+    @Test func aCentroidOutsideTheViewCountsAsTheNearestPointOfIt() {
+        // 960 x 540 view: (-200, 600) clamps to (0, 540), (1200, -50) to (960, 0).
+        for (outside, edge) in [(CGPoint(x: -200, y: 600), CGPoint(x: 0, y: 540)),
+                                (CGPoint(x: 1200, y: -50), CGPoint(x: 960, y: 0))] {
+            var a = makeEngine(), b = makeEngine()
+            _ = a.pinchBegan(centroid: outside)
+            _ = b.pinchBegan(centroid: edge)
+            #expect(a.pinchChanged(scale: 2, centroid: outside) == b.pinchChanged(scale: 2, centroid: edge))
+            #expect(a.viewport == b.viewport)
+            #expect(a.pinchChanged(scale: 3, centroid: CGPoint(x: outside.x + 30, y: outside.y))
+                    == b.pinchChanged(scale: 3, centroid: CGPoint(x: min(max(edge.x + 30, 0), 960), y: edge.y)))
+            #expect(a.viewport == b.viewport)
+        }
+    }
+
     @Test func pinchZoomsAroundCentroid() {
         var e = makeEngine()
         let c = CGPoint(x: 300, y: 200)

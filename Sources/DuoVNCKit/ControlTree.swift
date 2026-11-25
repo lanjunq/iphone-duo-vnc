@@ -211,6 +211,14 @@ public struct ToolbarState: Equatable, Sendable {
     /// Closes the open category row (a tap elsewhere).
     public mutating func closeCategory() { openCategory = nil }
 
+    /// A tap on the trackpad (`PointerEngine.lastTouchWasTap`) closes an open category row; slides do
+    /// not, so the cursor can be moved between repeated 单击. Returns whether a row closed.
+    public mutating func trackpadTapped() -> Bool {
+        guard openCategory != nil else { return false }
+        openCategory = nil
+        return true
+    }
+
     /// Locking closes the open category; locked, categories cannot open.
     public mutating func setInputLocked(_ locked: Bool) {
         inputLocked = locked

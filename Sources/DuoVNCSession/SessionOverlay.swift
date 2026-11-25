@@ -102,3 +102,57 @@ public struct SessionOverlay: Equatable, Sendable {
         }
     }
 }
+
+/// What the screen has drawn of the remote picture, for `SessionOverlay.make`: whether some frame is
+/// on screen (it stays there across reconnects) and whether the current connection's first frame is.
+/// Pure; the UI reports state changes, arriving frames and finished draws.
+public struct PictureDrawing: Equatable, Sendable {
+    /// What a finished draw meant.
+    public enum Drawn: Equatable, Sendable {
+        /// A late report from an earlier connection, or the picture was already drawn: nothing changes.
+        case ignored
+        /// The current connection's first frame is on screen, and it is the first frame ever.
+        case first
+        /// The current connection's first frame is on screen (after a reconnect).
+        case again
+    }
+
+    /// Some frame is drawn on screen.
+    public private(set) var onScreen: Bool = false
+    /// The current connection's first frame is drawn.
+    public private(set) var current: Bool = false
+    private var requested: Bool = false
+    /// Counts connection attempts, so a late report of an old one is ignored.
+    private var connection: Int = 0
+
+    public init() {}
+
+    /// The session state changed: a new attempt starts over, a lost connection has no current frame.
+    public mutating func stateChanged(_ state: SessionState) {
+        if case .connecting = state {
+            connection += 1
+            current = false
+            requested = false
+        } else if !state.isConnected {
+            current = false
+            requested = false
+        }
+    }
+
+    /// A frame arrived. Returns the connection to pass to `drawn(connection:isConnected:)` once the
+    /// screen has drawn it, when that is still to be learned (once per connection); nil otherwise.
+    public mutating func frameArrived() -> Int? {
+        guard !current, !requested else { return nil }
+        requested = true
+        return connection
+    }
+
+    /// The screen finished drawing a frame `frameArrived` asked about.
+    public mutating func drawn(connection drawnConnection: Int, isConnected: Bool) -> Drawn {
+        guard drawnConnection == connection, isConnected, !current else { return .ignored }
+        let first: Bool = !onScreen
+        current = true
+        onScreen = true
+        return first ? .first : .again
+    }
+}

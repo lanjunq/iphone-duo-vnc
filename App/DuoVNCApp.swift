@@ -24,7 +24,7 @@ import UIKit
 enum DebugOrientation {
     static func apply(to scene: UIWindowScene?) {
         let mask: UIInterfaceOrientationMask
-        switch UserDefaults.standard.string(forKey: "DuoVNCOrientation") {
+        switch DebugLaunch.orientation {
         case "portrait": mask = .portrait
         case "landscape": mask = .landscapeRight
         default: return

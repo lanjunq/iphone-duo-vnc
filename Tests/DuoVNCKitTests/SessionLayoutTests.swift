@@ -57,6 +57,29 @@ import Testing
         #expect(s.region(at: CGPoint(x: band.midX, y: band.midY)) == .none)
     }
 
+    @Test func trackpadAnchorIsInTheLargestBlankPieceOfTheDisplayArea() {
+        let s = SessionLayout.make(.init(bounds: CGRect(x: 0, y: 0, width: 669, height: 951),
+                                         safeAreaInsets: LayoutInsets(bottom: 34), remoteAspectRatio: aspect),
+                                   items: items)
+        let p = try! #require(s.trackpadAnchor)
+        #expect(s.region(at: p) == .pointer)
+        #expect(!s.fitRect.insetBy(dx: -8, dy: -8).contains(p))
+        #expect(s.displayRect.contains(p))
+        // The blank area above and below the centered screen is the same size; either center will do.
+        let above = CGRect(x: 0, y: 0, width: 669, height: s.fitRect.minY - 8)
+        let below = CGRect(x: 0, y: s.fitRect.maxY + 8, width: 669, height: s.displayRect.maxY - s.fitRect.maxY - 8)
+        #expect([CGPoint(x: above.midX, y: above.midY), CGPoint(x: below.midX, y: below.midY)].contains(p))
+        // No blank room at all: no anchor.
+        var full = s
+        full.fitRect = s.displayRect
+        full.touchpadRects = []
+        #expect(full.trackpadAnchor == nil)
+        // The laptop posture's panel wins.
+        var laptop = s
+        laptop.touchpadRects = [CGRect(x: 10, y: 600, width: 300, height: 200), CGRect(x: 320, y: 600, width: 40, height: 40)]
+        #expect(laptop.trackpadAnchor == CGPoint(x: 160, y: 700))
+    }
+
     @Test func innerLandscapeHasNoSpareRoom() {
         let s = SessionLayout.make(.init(bounds: CGRect(x: 0, y: 0, width: 951, height: 669),
                                          safeAreaInsets: LayoutInsets(bottom: 34), remoteAspectRatio: aspect),

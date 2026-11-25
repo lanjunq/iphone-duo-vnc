@@ -268,24 +268,10 @@ struct HostListView: View {
     #if DEBUG || TESTHOOKS
     private func debugLaunchHooks() {
         // Development aid for simulator runs without touch input: connect straight to a Mac
-        // from environment variables (pass them with the SIMCTL_CHILD_ prefix). The pinned key
-        // skips the trust prompt. Debug and Profile builds only; nothing is stored. DUOVNC_AUTO_VNC_PASS
-        // instead of USER/PASS logs in with a VNC password (e.g. the `rfbmock` test server);
-        // DUOVNC_AUTO_PORT overrides 5900.
-        let env: [String: String] = ProcessInfo.processInfo.environment
-        let autoPort: UInt16 = env["DUOVNC_AUTO_PORT"].flatMap { UInt16($0) } ?? 5900
-        if launch == nil, let autoHost = env["DUOVNC_AUTO_HOST"], let autoVNCPass = env["DUOVNC_AUTO_VNC_PASS"] {
-            let saved = SavedHost(displayName: autoHost, host: autoHost, port: autoPort, authKind: .vncPassword)
-            launch = SessionLaunch(endpoint: SessionEndpoint.remote(
-                host: saved, credential: RFBCredential.vncPassword(autoVNCPass)), title: autoHost, hostID: nil)
-        }
-        if launch == nil, let autoHost = env["DUOVNC_AUTO_HOST"], let autoUser = env["DUOVNC_AUTO_USER"],
-           let autoPass = env["DUOVNC_AUTO_PASS"] {
-            let saved = SavedHost(displayName: autoHost, host: autoHost, port: autoPort, username: autoUser,
-                                  authKind: .macAccount, knownHostKeySHA256: env["DUOVNC_AUTO_KEY"])
-            launch = SessionLaunch(endpoint: SessionEndpoint.remote(
-                host: saved, credential: RFBCredential.macAccount(username: autoUser, password: autoPass)),
-                title: autoHost, hostID: nil)
+        // from environment variables (pass them with the SIMCTL_CHILD_ prefix; see DebugLaunch).
+        // Debug and Profile builds only; nothing is stored.
+        if launch == nil, let auto = DebugLaunch.autoConnectEndpoint {
+            launch = SessionLaunch(endpoint: auto.endpoint, title: auto.title, hostID: nil)
         }
         // Screenshots: open one page directly (`-DuoVNCPage`, see DebugLaunch).
         switch DebugLaunch.page {

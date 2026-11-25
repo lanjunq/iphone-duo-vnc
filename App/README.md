@@ -15,9 +15,10 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `HostListView.swift` | home screen (title Unfold): saved Macs, the navigation stack every pre-session page is pushed onto, connect + `HostPolicy` warn/block alerts, launch-time auto-connect (`AutoConnect`) |
 | `HostEditView.swift` | add / edit a Mac (pushed form) |
 | `SettingsView.swift` | settings, 使用方法, 关于, 开源许可 (bundled `LICENSE` and `THIRD_PARTY_NOTICES.md`) |
-| `DebugLaunch.swift` | Debug only: sample hosts, open-a-page and seed-a-test-host launch hooks for screenshots |
+| `DebugLaunch.swift` | Debug and Profile only: every launch hook (arguments and environment variables) is read here: sample hosts, open-a-page, seed-a-test-host, auto-connect, orientation, layout log, self test, perf taps, gesture script |
 | `SessionScreen.swift` | `UIViewControllerRepresentable` wrapper |
-| `SessionViewController.swift` | session screen: layout, gestures → `PointerEngine` → `SessionController`, toolbar, hardware keyboard, TOFU alert |
+| `SessionViewController.swift` | session screen: view tree, layout, toolbar, hardware keyboard, loading overlay, TOFU alert |
+| `PointerInputController.swift` | pointer input: recognizers, gesture routing, `PointerEngine` → `SessionController`, viewport, cursor, loupe, zoom badge, haptics; the test drivers' way into it |
 | `OneFingerTouchRecognizer.swift` | forwards the raw one-finger touch stream (location + timestamp) to `PointerEngine`, which classifies it |
 | `GestureScriptPlayer.swift` | Debug only: plays a scripted touch timeline into the gesture handlers, for `scripts/gesture-regression.sh` |
 | `FramebufferMetalView.swift` | MTKView renderer, shader compiled at runtime from a string |

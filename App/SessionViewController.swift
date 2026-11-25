@@ -33,10 +33,10 @@ final class SessionRootView: UIView {
     }
 }
 
-/// The full-screen remote desktop: Metal framebuffer + local cursor + loupe, gestures → `PointerEngine`
-/// → `SessionController`, and the toolbar. All layout decisions come from DuoVNCKit
-/// (`LayoutEngine`, `ToolbarLayout`, `LoupeGeometry`); this class only wires UIKit to them.
-final class SessionViewController: UIViewController, SessionControllerDelegate, UIGestureRecognizerDelegate {
+/// The full-screen remote desktop: Metal framebuffer + local cursor + loupe, pointer input
+/// (`PointerInputController`) → `SessionController`, and the toolbar. All layout decisions come from
+/// DuoVNCKit (`SessionLayout`, `ToolbarLayout`, `LoupeGeometry`); this class only wires UIKit to them.
+final class SessionViewController: UIViewController, SessionControllerDelegate {
     var onClose: (() -> Void)?
     var onConnected: (() -> Void)?
     var onPinHost: ((SavedHost) -> Void)?
@@ -44,7 +44,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private let session: SessionController
     private let sessionTitle: String
     private let settings: SessionSettings
-    private var engine: PointerEngine
+    /// Gestures → `PointerEngine` → session, and the pointer's views (set up in `viewDidLoad`).
+    private var pointer: PointerInputController!
 
     private let rootView: SessionRootView = SessionRootView(frame: .zero)
     private let desktopView: UIView = UIView(frame: .zero)
@@ -58,8 +59,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private let keyStrip: KeyStripView = KeyStripView(frame: .zero)
     private var controls: ToolbarState = ToolbarState()
     private let zoomBadge: ZoomBadgeView = ZoomBadgeView()
-    /// The region the current pinch began in (whether its end may bring the cursor back).
-    private var pinchRegion: TouchRegion = .none
     private let hud: ConnectionHUDView = ConnectionHUDView(card: true)
     /// The loading screen until the first picture is drawn (see `SessionOverlay`).
     private let cover: ConnectionCoverView
@@ -68,23 +67,14 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private lazy var hudFader: OverlayFader = OverlayFader(view: hud)
     private lazy var hintFader: OverlayFader = OverlayFader(view: preparingHint)
     private var overlay: SessionOverlay?
-    /// A frame is drawn on screen (it stays there across reconnects).
-    private var pictureOnScreen: Bool = false
-    /// The current connection's first frame is drawn.
-    private var pictureCurrent: Bool = false
-    private var pictureRequested: Bool = false
-    /// Counts connection attempts, so a late "picture drawn" callback of an old one is ignored.
-    private var connectionSerial: Int = 0
+    /// What the screen has drawn of the picture (`SessionOverlay` input).
+    private var drawing: PictureDrawing = PictureDrawing()
     private let keyInput: KeyInputView = KeyInputView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
     private let toastLabel: UILabel = UILabel(frame: .zero)
     /// Thin line around the remote screen's edge, following zoom and pan.
     private let screenBorderView: UIView = UIView(frame: .zero)
     /// Small lock mark shown while input is locked (view-only mode).
     private let lockBadge: UIImageView = UIImageView(image: UIImage(systemName: "lock.fill"))
-    /// The route of the gestures in progress, fixed when each began.
-    private var oneFingerRoute: GestureRoute = .ignore
-    private var scrollRoute: GestureRoute = .ignore
-    private var lastViewPanLocation: CGPoint = .zero
     private let networkMonitor: NetworkMonitor = NetworkMonitor()
     private var hingeInteraction: AnyObject?
     /// Current layout (desktop, buttons, touchpad pieces), from `SessionLayout`.
@@ -94,25 +84,15 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private var touchpadViews: [UIView] = []
 
     private var keyboardHeight: CGFloat = 0
-    private var remoteSize: CGSize = CGSize(width: 1920, height: 1080)
-    private weak var currentFramebuffer: Framebuffer?
-    private var loupeShown: Bool = false
-    private weak var oneFinger: OneFingerTouchRecognizer?
     private var pendingHostKeyDecision: CheckedContinuation<Bool, Never>?
     /// The trust alert that `pendingHostKeyDecision` belongs to (nil once answered or superseded).
     private var hostKeyAlert: UIAlertController?
     private var isShutDown: Bool = false
     private var hasConnectedOnce: Bool = false
     private var toastGeneration: Int = 0
-    #if DEBUG || TESTHOOKS
-    private var perfTapsStarted: Bool = false
-    #endif
 
-    private let impact: UIImpactFeedbackGenerator = UIImpactFeedbackGenerator(style: .medium)
     private let notificationFeedback: UINotificationFeedbackGenerator = UINotificationFeedbackGenerator()
 
-    private static let loupeSize: CGFloat = 150
-    private static let screenBorderWidth: CGFloat = 1
     private static let lockBadgeSide: CGFloat = 28
 
     init(endpoint: SessionEndpoint, title: String, settings: SessionSettings) {
@@ -120,10 +100,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         self.sessionTitle = title
         self.settings = settings
         self.cover = ConnectionCoverView(hostName: title)
-        var configuration: PointerEngineConfiguration = PointerEngineConfiguration()
-        configuration.naturalScrolling = settings.naturalScrolling
-        let initial: Viewport = Viewport(remoteSize: CGSize(width: 1920, height: 1080), viewSize: CGSize(width: 1, height: 1))
-        self.engine = PointerEngine(viewport: initial, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
         session.delegate = self
     }
@@ -154,7 +130,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         desktopView.addSubview(framebufferView)
         screenBorderView.isUserInteractionEnabled = false
         screenBorderView.backgroundColor = .clear
-        screenBorderView.layer.borderWidth = SessionViewController.screenBorderWidth
+        screenBorderView.layer.borderWidth = PointerInputController.screenBorderWidth
         screenBorderView.layer.borderColor = UIColor(white: 1, alpha: 0.35).cgColor
         screenBorderView.layer.cornerRadius = 2
         desktopView.addSubview(screenBorderView)
@@ -243,7 +219,30 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             self?.session.hardwareKeyUp(usage: usage) ?? false
         }
 
-        installGestures()
+        pointer = PointerInputController(
+            session: session,
+            views: PointerInputController.Views(root: rootView, desktop: desktopView, framebuffer: framebufferView,
+                                                cursor: cursorView, screenBorder: screenBorderView, loupe: loupeView,
+                                                zoomBadge: zoomBadge),
+            naturalScrolling: settings.naturalScrolling)
+        pointer.isTouchBlocked = { [weak self] (touched: UIView?) -> Bool in
+            guard let self = self else { return true }
+            // Nothing to point at behind the loading screen; leave the HUD's buttons alone.
+            if self.overlay?.placement == .cover { return true }
+            if !self.hud.isHidden, let touched, touched.isDescendant(of: self.hud) { return true }
+            return false
+        }
+        pointer.onZoomLimits = { [weak self] (canZoomIn: Bool, canZoomOut: Bool) in
+            guard let self = self, self.controls.canZoomIn != canZoomIn || self.controls.canZoomOut != canZoomOut else { return }
+            self.controls.canZoomIn = canZoomIn
+            self.controls.canZoomOut = canZoomOut
+            self.refreshControls()
+        }
+        pointer.onTrackpadTap = { [weak self] in
+            guard let self = self, self.controls.trackpadTapped() else { return }
+            self.refreshControls()
+        }
+        pointer.installGestures()
 
         let center: NotificationCenter = NotificationCenter.default
         center.addObserver(self, selector: #selector(appDidEnterBackground(_:)),
@@ -271,7 +270,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         if !keyInput.isFirstResponder {
             _ = becomeFirstResponder()
         }
-        impact.prepare()
+        pointer.prepareFeedback()
         session.start()
         #if DEBUG || TESTHOOKS
         DebugOrientation.apply(to: view.window?.windowScene)
@@ -305,7 +304,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         // The session releases whatever is held on the Mac before it disconnects; the engine only
         // forgets its gesture.
         session.close()
-        apply(engine.cancel())
+        pointer.stop()
         networkMonitor.stop()
         resolveHostKeyDecision(false)
         if keyInput.isFirstResponder {
@@ -324,6 +323,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private func layoutSession() {
         let insets: UIEdgeInsets = view.safeAreaInsets
         let regions: ReservedLayoutRegions = rootView.regions
+        let remoteSize: CGSize = pointer.remoteSize
         let aspect: CGFloat = remoteSize.height > 0 ? remoteSize.width / remoteSize.height : 16.0 / 9.0
         let input: LayoutEngine.Input = LayoutEngine.Input(
             bounds: view.bounds,
@@ -354,8 +354,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         cover.contentFrame = layout.fitRect
         layoutPreparingHint()
         lockBadge.frame = layout.lockBadgeFrame(side: SessionViewController.lockBadgeSide)
-        apply(engine.setViewSize(display.size, fitArea: layout.fitArea.offsetBy(dx: -display.minX, dy: -display.minY),
-                                 edgeMargin: SessionLayout.desktopBorderInset))
+        pointer.setLayout(layout)
         layoutToast()
         #if DEBUG || TESTHOOKS
         logLayout(insets: insets, regions: regions, output: output)
@@ -403,285 +402,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         // Also to the unified log, so a run started without the launch argument (e.g. from the simulator
         // control tool) can be read back with `log show`.
         NSLog("DuoVNC %@", line)
-        guard ProcessInfo.processInfo.arguments.contains("-DuoVNCLayoutLog") else { return }
+        guard DebugLaunch.layoutLog else { return }
         print(line)
         fflush(stdout)
     }
     #endif
-
-    // MARK: - Pointer
-
-    private func installGestures() {
-        // One finger: the raw touch stream goes to the engine, which tells taps, drags and moves apart.
-        let oneFinger: OneFingerTouchRecognizer = OneFingerTouchRecognizer(target: self, action: #selector(handleOneFinger(_:)))
-        oneFinger.cancelsTouchesInView = false
-        self.oneFinger = oneFinger
-
-        let twoFingerTap: UITapGestureRecognizer = UITapGestureRecognizer(target: self, action: #selector(handleTwoFingerTap(_:)))
-        twoFingerTap.numberOfTapsRequired = 1
-        twoFingerTap.numberOfTouchesRequired = 2
-
-        let scroll: UIPanGestureRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handleScroll(_:)))
-        scroll.minimumNumberOfTouches = 2
-        scroll.maximumNumberOfTouches = 2
-
-        let pinch: UIPinchGestureRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
-
-        // On the root view, so that touches on the touchpad outside the desktop reach them too; locations
-        // are still taken in the desktop view (the pointer only uses their movement).
-        let all: [UIGestureRecognizer] = [oneFinger, twoFingerTap, scroll, pinch]
-        for recognizer in all {
-            recognizer.delegate = self
-            rootView.addGestureRecognizer(recognizer)
-        }
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        acceptsPointerTouch(on: touch.view, at: touch.location(in: rootView))
-    }
-
-    /// Whether a touch that landed on `touched` at `point` (root view coordinates) drives the pointer.
-    private func acceptsPointerTouch(on touched: UIView?, at point: CGPoint) -> Bool {
-        // Nothing to point at behind the loading screen.
-        if overlay?.placement == .cover {
-            return false
-        }
-        // Leave the HUD's buttons alone.
-        if !hud.isHidden, let touched, touched.isDescendant(of: hud) {
-            return false
-        }
-        // Toolbar buttons (and anything else that is a control) keep their touches.
-        if touched is UIControl {
-            return false
-        }
-        // Only the desktop and the touchpad pieces drive the pointer; button lanes, folds and cameras do not.
-        guard let layout = currentLayout else { return false }
-        return layout.isPointerArea(point)
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        // The one-finger stream begins on touch-down; it must not block the two-finger recognizers,
-        // which cancel it when the second finger lands.
-        gestureRecognizer === oneFinger || other === oneFinger
-    }
-
-    @objc private func handleOneFinger(_ recognizer: OneFingerTouchRecognizer) {
-        let sample: TouchSample = TouchSample(location: recognizer.trackedLocation(in: desktopView),
-                                              timestamp: recognizer.timestamp)
-        deliverOneFinger(recognizer.state, sample, rootPoint: recognizer.trackedLocation(in: rootView))
-    }
-
-    /// What `gesture` starting at `rootPoint` (root view coordinates) does.
-    private func route(_ gesture: SessionGesture, at rootPoint: CGPoint) -> GestureRoute {
-        guard let layout = currentLayout else { return .ignore }
-        return router.route(gesture, in: layout.region(at: rootPoint))
-    }
-
-    /// Decides what each gesture does from where it began and the session's lock.
-    private var router: GestureRouter {
-        GestureRouter(inputLocked: session.isInputLocked)
-    }
-
-    /// The one-finger touch stream: into the engine on the trackpad, as a view pan in the laptop
-    /// posture's upper half, nowhere while locked.
-    private func deliverOneFinger(_ state: UIGestureRecognizer.State, _ sample: TouchSample, rootPoint: CGPoint) {
-        if state == .began {
-            oneFingerRoute = route(.oneFinger, at: rootPoint)
-        }
-        switch oneFingerRoute {
-        case .trackpad:
-            deliverTrackpadOneFinger(state, sample)
-        case .panView:
-            switch state {
-            case .began:
-                apply(engine.cancel())
-                lastViewPanLocation = sample.location
-            case .changed, .ended:
-                let delta: CGVector = CGVector(dx: sample.location.x - lastViewPanLocation.x,
-                                               dy: sample.location.y - lastViewPanLocation.y)
-                lastViewPanLocation = sample.location
-                apply(engine.panViewport(by: delta))
-            default:
-                break
-            }
-        case .ignore, .zoomView:
-            break
-        }
-        if state == .ended || state == .cancelled || state == .failed {
-            oneFingerRoute = .ignore
-        }
-    }
-
-    /// The one-finger touch stream into the engine (trackpad).
-    private func deliverTrackpadOneFinger(_ state: UIGestureRecognizer.State, _ sample: TouchSample) {
-        switch state {
-        case .began:
-            apply(engine.oneFingerBegan(sample))
-        case .changed:
-            apply(engine.oneFingerMoved(sample))
-        case .ended:
-            let actions: [PointerAction] = engine.oneFingerEnded(sample)
-            apply(actions)
-            // A tap elsewhere closes an open category row (slides do not, so the cursor can be moved
-            // between repeated 单击).
-            if actions.contains(.feedback(.click)) && controls.openCategory != nil {
-                controls.closeCategory()
-                refreshControls()
-            }
-        case .cancelled, .failed:
-            apply(engine.oneFingerCancelled())
-        default:
-            break
-        }
-    }
-
-    @objc private func handleTwoFingerTap(_ recognizer: UITapGestureRecognizer) {
-        guard recognizer.state == .ended else { return }
-        guard route(.twoFingerTap, at: recognizer.location(in: rootView)) == .trackpad else { return }
-        apply(engine.twoFingerTap())
-    }
-
-    @objc private func handleScroll(_ recognizer: UIPanGestureRecognizer) {
-        if recognizer.state == .began {
-            scrollRoute = route(.twoFingerPan, at: recognizer.location(in: rootView))
-        }
-        switch recognizer.state {
-        case .began:
-            switch scrollRoute {
-            case .trackpad: apply(engine.scrollBegan())
-            case .panView: apply(engine.cancel())
-            case .ignore, .zoomView: break
-            }
-            recognizer.setTranslation(CGPoint.zero, in: desktopView)
-        case .changed:
-            let t: CGPoint = recognizer.translation(in: desktopView)
-            recognizer.setTranslation(CGPoint.zero, in: desktopView)
-            switch scrollRoute {
-            case .trackpad: apply(engine.scrollChanged(by: CGVector(dx: t.x, dy: t.y)))
-            case .panView: apply(engine.panViewport(by: CGVector(dx: t.x, dy: t.y)))
-            case .ignore, .zoomView: break
-            }
-        case .ended, .cancelled, .failed:
-            if scrollRoute == .trackpad { apply(engine.scrollEnded()) }
-            scrollRoute = .ignore
-        default:
-            break
-        }
-    }
-
-    @objc private func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
-        // A pinch on the touchpad outside the desktop zooms around the nearest point of the desktop.
-        let raw: CGPoint = recognizer.location(in: desktopView)
-        let bounds: CGRect = desktopView.bounds
-        let location: CGPoint = CGPoint(x: min(max(raw.x, bounds.minX), bounds.maxX),
-                                        y: min(max(raw.y, bounds.minY), bounds.maxY))
-        switch recognizer.state {
-        case .began:
-            pinchRegion = currentLayout?.region(at: recognizer.location(in: rootView)) ?? .none
-            apply(engine.pinchBegan(centroid: location))
-        case .changed:
-            guard recognizer.numberOfTouches >= 2 else { return }
-            let before: CGFloat = engine.viewport.zoomRelativeToFit
-            apply(engine.pinchChanged(scale: recognizer.scale, centroid: location))
-            if engine.viewport.zoomRelativeToFit != before { showZoomBadge() }
-        case .ended, .cancelled, .failed:
-            apply(engine.pinchEnded(recallCursor: router.recallsCursorAfterPinch(startedIn: pinchRegion)))
-            pinchRegion = .none
-        default:
-            break
-        }
-    }
-
-    /// Sends the network part of the actions and applies the rest to the UI.
-    private func apply(_ actions: [PointerAction]) {
-        signpostTouch(actions)
-        session.apply(actions)
-        for action in actions {
-            switch action {
-            case .loupe(let visible):
-                loupeShown = visible
-            case .feedback(let kind):
-                giveFeedback(kind)
-            case .sendPointer, .sendScroll, .viewportChanged:
-                break
-            }
-        }
-        syncViewport()
-    }
-
-    /// Input / `touch`: the engine turned a touch (or a toolbar button) into network actions.
-    private func signpostTouch(_ actions: [PointerAction]) {
-        var pointer: Bool = false
-        var press: Bool = false
-        var scroll: Bool = false
-        for action in actions {
-            switch action {
-            case .sendPointer(_, _, let buttons):
-                pointer = true
-                if !buttons.isEmpty { press = true }
-            case .sendScroll:
-                scroll = true
-            case .viewportChanged, .loupe, .feedback:
-                break
-            }
-        }
-        let signposter: OSSignposter = PerfSignposts.input
-        if press {
-            signposter.emitEvent(PerfSignposts.touch, "press")
-        } else if pointer {
-            signposter.emitEvent(PerfSignposts.touch, "move")
-        } else if scroll {
-            signposter.emitEvent(PerfSignposts.touch, "scroll")
-        }
-    }
-
-    private func syncViewport() {
-        let viewport: Viewport = engine.viewport
-        framebufferView.setViewport(viewport)
-        screenBorderView.frame = viewport.borderFrame(lineWidth: SessionViewController.screenBorderWidth)
-        cursorView.place(at: engine.cursorViewPoint, viewportScale: viewport.scale)
-        if controls.canZoomIn != engine.canZoomIn || controls.canZoomOut != engine.canZoomOut {
-            controls.canZoomIn = engine.canZoomIn
-            controls.canZoomOut = engine.canZoomOut
-            refreshControls()
-        }
-        loupeView.isHidden = !loupeVisible
-        if loupeVisible {
-            updateLoupe()
-        }
-    }
-
-    /// The engine wants the loupe and this screen and zoom show it (`LoupeGeometry.isShown`).
-    private var loupeVisible: Bool {
-        loupeShown && LoupeGeometry.isShown(screenSize: view.bounds.size, viewportScale: engine.viewport.scale)
-    }
-
-    /// The zoom level, briefly, at the top of the fit area (below a camera).
-    private func showZoomBadge() {
-        let top: CGFloat = (currentLayout.map { $0.fitArea.minY - $0.displayRect.minY } ?? 0) + 12
-        zoomBadge.show(engine.viewport.zoomRelativeToFit, top: CGPoint(x: desktopView.bounds.midX, y: top))
-    }
-
-    private func updateLoupe() {
-        let viewport: Viewport = engine.viewport
-        let frame: CGRect = LoupeGeometry.frame(cursorView: engine.cursorViewPoint, bounds: desktopView.bounds,
-                                                size: SessionViewController.loupeSize)
-        loupeView.frame = frame
-        let side: CGFloat = LoupeGeometry.sourceSide(loupeSize: frame.width, viewportScale: viewport.scale)
-        let pixel: (x: Int, y: Int) = engine.cursorPixel
-        let source: CGRect = LoupeGeometry.sourceRect(cursorPixel: pixel, remoteSize: viewport.remoteSize, side: side)
-        loupeView.update(framebuffer: currentFramebuffer, source: source, cursorPixel: pixel)
-    }
-
-    private func giveFeedback(_ kind: PointerFeedback) {
-        switch kind {
-        case .click, .doubleClick, .rightClick:
-            impact.impactOccurred()
-        case .dragBegan, .dragEnded:
-            impact.impactOccurred(intensity: 0.6)
-        }
-    }
 
     // MARK: - Controls
 
@@ -691,11 +416,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         case .toggleCategory(let category):
             controls.toggle(category)
         case .click:
-            apply(engine.click())
+            pointer.click()
         case .doubleClick:
-            apply(engine.doubleClick())
+            pointer.doubleClick()
         case .rightClick:
-            apply(engine.rightClick())
+            pointer.rightClick()
         case .swipeUp, .swipeDown:
             if let combo = action.keyCombo { session.sendKeyEvents(combo.keyEvents) }
         case .showKeyboard:
@@ -706,8 +431,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         case .password:
             presentSecureEntry()
         case .zoomOut, .zoomIn:
-            apply(engine.zoomStep(in: action == .zoomIn))
-            showZoomBadge()
+            pointer.zoomStep(in: action == .zoomIn)
         case .toggleLock:
             setInputLocked(!session.isInputLocked)
         case .disconnect:
@@ -748,11 +472,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     /// the category row; `SessionController` owns the lock (the gate) and releases what is held.
     private func setInputLocked(_ locked: Bool) {
         if locked {
-            apply(engine.cancel())
+            pointer.inputWillLock()
             hideKeyboard()
-            // Gestures already under way stop here.
-            if oneFingerRoute == .trackpad { oneFingerRoute = .ignore }
-            if scrollRoute == .trackpad { scrollRoute = .ignore }
         }
         session.setInputLocked(locked)
         refreshLock()
@@ -888,7 +609,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     @objc private func appDidEnterBackground(_ notification: Notification) {
         // The session releases whatever is held on the Mac before it disconnects.
         session.suspend()
-        apply(engine.cancel())
+        pointer.cancel()
     }
 
     @objc private func appWillEnterForeground(_ notification: Notification) {
@@ -920,14 +641,12 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
 
     // MARK: - Loading and status overlay
 
-    private func pictureDrawn(serial: Int) {
-        guard serial == connectionSerial, session.state.isConnected, !pictureCurrent else { return }
-        let first: Bool = !pictureOnScreen
-        pictureCurrent = true
-        pictureOnScreen = true
+    private func pictureDrawn(connection: Int) {
+        let drawn: PictureDrawing.Drawn = drawing.drawn(connection: connection, isConnected: session.state.isConnected)
+        guard drawn != .ignored else { return }
         SessionLog.picture.notice("first picture of this connection drawn")
         refreshOverlay()
-        if first {
+        if drawn == .first {
             showToast("已连接 \(sessionTitle)。单指滑动移动光标，轻点点击；双指滑动滚动，捏合缩放")
         }
     }
@@ -936,7 +655,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private func refreshOverlay() {
         let next: SessionOverlay = SessionOverlay.make(state: session.state, step: session.connectStep,
                                                        picture: session.picture,
-                                                       pictureOnScreen: pictureOnScreen, pictureCurrent: pictureCurrent,
+                                                       pictureOnScreen: drawing.onScreen, pictureCurrent: drawing.current,
                                                        inputReady: session.isInputReady)
         guard next != overlay else { return }
         overlay = next
@@ -1008,18 +727,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     // MARK: - SessionControllerDelegate
 
     func session(_ session: SessionController, didChangeState state: SessionState) {
-        if case .connecting = state {
-            connectionSerial += 1
-            pictureCurrent = false
-            pictureRequested = false
-        } else if !state.isConnected {
-            pictureCurrent = false
-            pictureRequested = false
-        }
+        drawing.stateChanged(state)
         refreshOverlay()
         if !state.isConnected {
             // A drop in the middle of a drag must not leave the engine thinking a button is held.
-            apply(engine.cancel())
+            pointer.cancel()
         }
         if case .connected = state, !hasConnectedOnce {
             hasConnectedOnce = true
@@ -1027,32 +739,27 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             // still be on its way. That is when the host counts as connected for "上次连接".
             onConnected?()
             #if DEBUG || TESTHOOKS
-            if session.endpoint.isDemo && ProcessInfo.processInfo.arguments.contains("-DuoVNCSelfTest") {
-                runDemoSelfTest()
+            if session.endpoint.isDemo && DebugLaunch.selfTest {
+                pointer.runDemoSelfTest(perform: { [weak self] (action: ControlAction) in self?.perform(action) })
             }
             #endif
         }
     }
 
     func session(_ session: SessionController, didUpdate framebuffer: Framebuffer, rects: [RFBRect]) {
-        currentFramebuffer = framebuffer
         framebufferView.update(from: framebuffer, rects: rects)
-        if !pictureCurrent && !pictureRequested {
-            pictureRequested = true
-            let serial: Int = connectionSerial
+        if let connection = drawing.frameArrived() {
             framebufferView.whenPictureDrawn { [weak self] in
-                self?.pictureDrawn(serial: serial)
+                self?.pictureDrawn(connection: connection)
             }
         }
-        if loupeVisible {
-            updateLoupe()
-        }
+        pointer.framebufferUpdated(framebuffer)
     }
 
     func session(_ session: SessionController, didChangeInputReady ready: Bool) {
         refreshOverlay()
         #if DEBUG || TESTHOOKS
-        if ready { startPerfTapsIfRequested() }
+        if ready { pointer.startPerfTapsIfRequested() }
         #endif
     }
 
@@ -1065,18 +772,13 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     }
 
     func session(_ session: SessionController, didResizeToWidth width: Int, height: Int) {
-        let size: CGSize = CGSize(width: CGFloat(width), height: CGFloat(height))
-        guard size.width > 0, size.height > 0 else { return }
-        if size != remoteSize || engine.viewport.remoteSize != size {
-            remoteSize = size
-            apply(engine.setRemoteSize(size))
+        if pointer.setRemoteSize(CGSize(width: CGFloat(width), height: CGFloat(height))) {
             view.setNeedsLayout()
         }
     }
 
     func session(_ session: SessionController, didChangeCursor cursor: RFBCursor) {
-        cursorView.setRemoteCursor(cursor)
-        syncViewport()
+        pointer.cursorChanged(cursor)
     }
 
     func sessionDidRingBell(_ session: SessionController) {
@@ -1129,81 +831,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         showToast("已记住这台 Mac 的指纹")
     }
 
-    #if DEBUG || TESTHOOKS
-    /// Development aid for `scripts/perf.sh` (`-DuoVNCPerfTaps N`, optionally `-DuoVNCPerfTapDelay S`
-    /// and `-DuoVNCPerfTapInterval S`): once input is being delivered, waits S seconds (default 3), then
-    /// taps N times at the cursor, S seconds apart (default 1), through the same path as a real tap
-    /// (`PointerEngine` → `SessionController` → `InputPacer`). Works with any server; once per screen.
-    private func startPerfTapsIfRequested() {
-        let defaults: UserDefaults = UserDefaults.standard
-        let count: Int = defaults.integer(forKey: "DuoVNCPerfTaps")
-        guard count > 0, !perfTapsStarted else { return }
-        perfTapsStarted = true
-        let delay: Double = defaults.object(forKey: "DuoVNCPerfTapDelay") == nil ? 3 : defaults.double(forKey: "DuoVNCPerfTapDelay")
-        let interval: Double = defaults.object(forKey: "DuoVNCPerfTapInterval") == nil ? 1 : defaults.double(forKey: "DuoVNCPerfTapInterval")
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
-            for _ in 0..<count {
-                guard let self = self, !self.isShutDown else { return }
-                let t: TimeInterval = ProcessInfo.processInfo.systemUptime
-                let p: CGPoint = CGPoint(x: 20, y: 20)
-                self.apply(self.engine.oneFingerBegan(TouchSample(location: p, timestamp: t)))
-                self.apply(self.engine.oneFingerEnded(TouchSample(location: p, timestamp: t + 0.05)))
-                try? await Task.sleep(nanoseconds: UInt64(max(0.4, interval) * 1_000_000_000))
-            }
-        }
-    }
-
-    /// Development aid (demo mode + `-DuoVNCSelfTest`): drives the real input path without touches —
-    /// moves the cursor onto the demo desktop's dock with a slow trackpad stroke, taps to click there,
-    /// latches ⇧ for one key, and types text, so a screenshot shows hits and typed characters.
-    private func runDemoSelfTest() {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            guard let self = self else { return }
-            let viewport: Viewport = self.engine.viewport
-            // Center of the dock, which DemoDesktopScene draws at the bottom middle of the screen.
-            let remote: CGPoint = CGPoint(x: viewport.remoteSize.width / 2, y: viewport.remoteSize.height - 60)
-            // A slow stroke (gain = `slowGain`) onto the dock, then a tap.
-            let perPixel: CGFloat = viewport.scale / self.engine.configuration.gain(forSpeed: 0)
-            let stroke: CGVector = CGVector(dx: (remote.x - self.engine.cursor.x) * perPixel,
-                                            dy: (remote.y - self.engine.cursor.y) * perPixel)
-            self.slowStroke(stroke, from: CGPoint(x: 20, y: 20), lift: true)
-            let t: TimeInterval = ProcessInfo.processInfo.systemUptime
-            let p: CGPoint = CGPoint(x: 20, y: 20)
-            self.apply(self.engine.oneFingerBegan(TouchSample(location: p, timestamp: t)))
-            self.apply(self.engine.oneFingerEnded(TouchSample(location: p, timestamp: t + 0.08)))
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            self.perform(ControlAction.modifier(.shift))
-            self.session.typeText("duo VNC 1+1=2")
-            self.session.press(SpecialKey.returnKey)
-            _ = self.session.typeSecret("p@ss", thenReturn: false)
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            // Leave the loupe on screen for the screenshot.
-            self.slowStroke(CGVector(dx: 40, dy: 20), from: CGPoint(x: 20, y: 20), lift: false)
-        }
-    }
-
-    /// Feeds a slow one-finger stroke (1 pt per 20 ms, i.e. 50 pt/s) through the engine.
-    private func slowStroke(_ stroke: CGVector, from start: CGPoint, lift: Bool) {
-        // Timestamps in the past, so the stroke never counts as the second touch of a tap-and-a-half.
-        let t0: TimeInterval = ProcessInfo.processInfo.systemUptime - 100
-        let length: CGFloat = (stroke.dx * stroke.dx + stroke.dy * stroke.dy).squareRoot()
-        let steps: Int = max(1, Int(length.rounded(.up)))
-        apply(engine.oneFingerBegan(TouchSample(location: start, timestamp: t0)))
-        var last: TouchSample = TouchSample(location: start, timestamp: t0)
-        for i in 1...steps {
-            let f: CGFloat = CGFloat(i) / CGFloat(steps)
-            last = TouchSample(location: CGPoint(x: start.x + stroke.dx * f, y: start.y + stroke.dy * f),
-                               timestamp: t0 + 0.02 * TimeInterval(i))
-            apply(engine.oneFingerMoved(last))
-        }
-        if lift {
-            apply(engine.oneFingerEnded(last))
-        }
-    }
-    #endif
-
     /// Answers the pending trust question. An alert still on screen (superseded, or the session
     /// closing) is only forgotten here; the caller dismisses it if needed.
     private func resolveHostKeyDecision(_ accepted: Bool) {
@@ -1218,6 +845,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
 /// Gesture-script playback (see GestureScriptPlayer.swift): the same entry points the recognizers use.
 extension SessionViewController: GestureScriptHost {
     var scriptRootView: UIView { rootView }
+    var scriptPointer: GestureScriptPointer { pointer }
     var scriptInputReady: Bool { session.isInputReady }
     var scriptInputIdle: Bool { session.isInputReady && session.pacer.pendingCount == 0 }
 
@@ -1228,18 +856,7 @@ extension SessionViewController: GestureScriptHost {
             return layout.fitRect.isEmpty ? nil : center(layout.fitRect)
         }
         if name == "touchpad" {
-            // The touchpad panel (laptop posture), or else the largest blank part of the display area
-            // outside the fitted screen (it takes the same trackpad gestures).
-            var pieces: [CGRect] = layout.touchpadRects
-            if pieces.isEmpty {
-                pieces = [layout.displayRect]
-                for hole in [layout.fitRect.insetBy(dx: -8, dy: -8)] + layout.blockedRects {
-                    pieces = SessionLayout.subtract(hole, from: pieces)
-                }
-                pieces = SessionLayout.merge(pieces)
-            }
-            return pieces.filter { $0.width >= 44 && $0.height >= 44 }
-                .max { $0.width * $0.height < $1.width * $1.height }.map(center)
+            return layout.trackpadAnchor
         }
         if name.hasPrefix("button:") {
             // A key of the toolbar or of the open category row, by `ControlAction.id`.
@@ -1259,29 +876,6 @@ extension SessionViewController: GestureScriptHost {
         return (KeyStripContent.scrolling + KeyStripContent.pinned).first { $0.id == id }.flatMap { keyStrip.key(for: $0) }
     }
 
-    func scriptProbe(_ name: String) -> String {
-        switch name {
-        case "cursor-visible":
-            return String(desktopView.bounds.contains(engine.cursorViewPoint))
-        case "zoom":
-            return ZoomSteps.label(engine.viewport.zoomRelativeToFit)
-        default:
-            return "unknown"
-        }
-    }
-
-    func scriptAcceptsPointerTouch(at point: CGPoint) -> Bool {
-        acceptsPointerTouch(on: rootView.hitTest(point, with: nil), at: point)
-    }
-
-    func scriptOneFinger(_ state: UIGestureRecognizer.State, at point: CGPoint, timestamp: TimeInterval) {
-        deliverOneFinger(state, TouchSample(location: rootView.convert(point, to: desktopView), timestamp: timestamp),
-                         rootPoint: point)
-    }
-
-    func scriptTwoFingerTap(_ recognizer: UITapGestureRecognizer) { handleTwoFingerTap(recognizer) }
-    func scriptScroll(_ recognizer: UIPanGestureRecognizer) { handleScroll(recognizer) }
-    func scriptPinch(_ recognizer: UIPinchGestureRecognizer) { handlePinch(recognizer) }
     func scriptMarker(_ text: String) {
         session.sendTestMarker(text)
     }
