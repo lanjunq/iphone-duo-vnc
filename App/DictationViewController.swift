@@ -17,9 +17,7 @@ final class DictationViewController: UIViewController {
     private let textView: UITextView = UITextView()
     private let placeholder: UILabel = UILabel()
     private let hintLabel: UILabel = UILabel()
-    private let sendButton: UIButton = UIButton(configuration: UIButton.Configuration.prominentGlass())
-    private let sendReturnButton: UIButton = UIButton(configuration: UIButton.Configuration.glass())
-    private let cancelButton: UIButton = UIButton(configuration: UIButton.Configuration.glass())
+    private let buttons: EntrySheetButtons = EntrySheetButtons(dismissTitle: "收起")
     private static let hint: String = "先在 Mac 上点中输入框。可以用键盘上的麦克风口述，也可以打字或粘贴；换行会发成回车。"
 
     init(draft: String) {
@@ -62,24 +60,9 @@ final class DictationViewController: UIViewController {
         hintLabel.numberOfLines = 0
         hintLabel.text = DictationViewController.hint
 
-        sendButton.configuration?.title = "发送"
-        sendButton.addTarget(self, action: #selector(sendTapped(_:)), for: .touchUpInside)
-        sendReturnButton.configuration?.title = "发送并回车"
-        sendReturnButton.addTarget(self, action: #selector(sendReturnTapped(_:)), for: .touchUpInside)
-        cancelButton.configuration?.title = "收起"
-        cancelButton.addTarget(self, action: #selector(closeTapped(_:)), for: .touchUpInside)
-
-        // The buttons keep their one-line width; the spacer between 收起 and the send pair gives way.
-        for button in [cancelButton, sendReturnButton, sendButton] {
-            button.configuration?.titleLineBreakMode = .byClipping
-            button.setContentCompressionResistancePriority(.required, for: .horizontal)
-            button.setContentHuggingPriority(.required, for: .horizontal)
-        }
-        let spacer: UIView = UIView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let buttons: UIStackView = UIStackView(arrangedSubviews: [cancelButton, spacer, sendReturnButton, sendButton])
-        buttons.axis = .horizontal
-        buttons.spacing = 10
+        buttons.sendButton.addTarget(self, action: #selector(sendTapped(_:)), for: .touchUpInside)
+        buttons.sendReturnButton.addTarget(self, action: #selector(sendReturnTapped(_:)), for: .touchUpInside)
+        buttons.dismissButton.addTarget(self, action: #selector(closeTapped(_:)), for: .touchUpInside)
 
         let stack: UIStackView = UIStackView(arrangedSubviews: [title, textView, hintLabel, buttons])
         stack.axis = .vertical
@@ -137,7 +120,7 @@ final class DictationViewController: UIViewController {
             textView.text = ""
             dismiss(animated: true, completion: nil)
         } else {
-            hintLabel.text = "没有发送：还没连上 Mac，或输入已锁定。文字还在，连上后再点发送。"
+            hintLabel.text = EntrySheetButtons.notSentHint
             hintLabel.textColor = UIColor.systemOrange
         }
     }
@@ -146,7 +129,7 @@ final class DictationViewController: UIViewController {
     private func updateControls() {
         let empty: Bool = textView.text.isEmpty
         placeholder.isHidden = !empty
-        sendButton.isEnabled = !empty
+        buttons.sendButton.isEnabled = !empty
     }
 }
 

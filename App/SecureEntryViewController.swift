@@ -8,16 +8,14 @@ import UIKit
 /// sheet goes away.
 final class SecureEntryViewController: UIViewController, UITextFieldDelegate {
     /// Sends the text; `pressReturn` appends a Return key. Returns false if nothing was sent
-    /// (not connected), in which case the sheet stays open and the text is kept.
+    /// (not connected, or locked), in which case the sheet stays open and the text is kept.
     var onSend: ((String, Bool) -> Bool)?
     var onDismiss: (() -> Void)?
 
     private let modeControl: UISegmentedControl = UISegmentedControl(items: ["密码", "验证码"])
     private let field: UITextField = UITextField()
     private let hintLabel: UILabel = UILabel()
-    private let sendButton: UIButton = UIButton(type: .system)
-    private let sendReturnButton: UIButton = UIButton(type: .system)
-    private let cancelButton: UIButton = UIButton(type: .system)
+    private let buttons: EntrySheetButtons = EntrySheetButtons(dismissTitle: "取消")
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -48,18 +46,9 @@ final class SecureEntryViewController: UIViewController, UITextFieldDelegate {
         hintLabel.numberOfLines = 0
         hintLabel.text = "先在 Mac 上点中输入框。内容只会作为按键发送，不会经过剪贴板，也不会被保存。"
 
-        sendButton.setTitle("发送", for: .normal)
-        sendButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .headline)
-        sendButton.addTarget(self, action: #selector(sendTapped(_:)), for: .touchUpInside)
-        sendReturnButton.setTitle("发送并回车", for: .normal)
-        sendReturnButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .headline)
-        sendReturnButton.addTarget(self, action: #selector(sendReturnTapped(_:)), for: .touchUpInside)
-        cancelButton.setTitle("取消", for: .normal)
-        cancelButton.addTarget(self, action: #selector(cancelTapped(_:)), for: .touchUpInside)
-
-        let buttons: UIStackView = UIStackView(arrangedSubviews: [cancelButton, sendButton, sendReturnButton])
-        buttons.axis = .horizontal
-        buttons.distribution = .equalSpacing
+        buttons.sendButton.addTarget(self, action: #selector(sendTapped(_:)), for: .touchUpInside)
+        buttons.sendReturnButton.addTarget(self, action: #selector(sendReturnTapped(_:)), for: .touchUpInside)
+        buttons.dismissButton.addTarget(self, action: #selector(cancelTapped(_:)), for: .touchUpInside)
 
         let stack: UIStackView = UIStackView(arrangedSubviews: [title, modeControl, field, hintLabel, buttons])
         stack.axis = .vertical
@@ -133,7 +122,7 @@ final class SecureEntryViewController: UIViewController, UITextFieldDelegate {
             field.text = ""
             dismiss(animated: true, completion: nil)
         } else {
-            hintLabel.text = "还没连上 Mac，没有发送。连上后再点发送。"
+            hintLabel.text = EntrySheetButtons.notSentHint
             hintLabel.textColor = UIColor.systemOrange
         }
     }

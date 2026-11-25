@@ -26,7 +26,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `CursorOverlayView.swift`, `LoupeView.swift`, `ConnectionHUDView.swift` | overlays |
 | `StatsOverlayView.swift` | the stats overlay (设置 > 显示性能数据): shows `SessionStats` lines, refreshed twice a second, never takes touches |
 | `GlassKey.swift`, `KeyStripView.swift` | session controls as system Liquid Glass keys: the toolbar and category row (`GlassKeyContainer`), the key strip above the soft keyboard |
-| `KeyInputView.swift`, `SecureEntryViewController.swift`, `DictationViewController.swift` | soft keyboard responder; password / 验证码 sheet; 口述 sheet (a draft dictated, typed or pasted, sent as key presses) |
+| `KeyInputView.swift`, `SecureEntryViewController.swift`, `DictationViewController.swift`, `EntrySheetButtons.swift` | soft keyboard responder; password / 验证码 sheet; 口述 sheet (a draft dictated, typed or pasted, sent as key presses); the button row both sheets share |
 | `DuoHardware.swift` | the only file using the iOS 27.1 reserved-region and hinge API (`reservedRegions(kind:options:)`, `UIHingeInteraction`): occlusions on every iPhone, the fold only on a screen that reports one |
 | `NetworkMonitor.swift` | NWPathMonitor → reconnect when the network comes back |
 | `Base.xcconfig`, `Signing.xcconfig.example` | bundle id + optional signing settings |
