@@ -240,6 +240,9 @@ public final class SessionController {
         blankTask?.cancel()
         blankTask = nil
         if let client {
+            // Updates still in flight belong to a connection that is over: keep them out of the stats
+            // and the diagnostics.
+            client.setUpdateObserver(nil)
             capturePreview(of: client)
             closeReleasingHeld(client)
         }
