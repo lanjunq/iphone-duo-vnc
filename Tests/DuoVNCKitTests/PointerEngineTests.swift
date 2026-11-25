@@ -246,7 +246,7 @@ func presses(_ actions: [PointerAction]) -> Int {
 
     @Test func zoomKeepsViewSpaceGainSoRemoteStepsGetFiner() {
         var e = makeEngine()
-        _ = e.toggleZoom()   // zoom 4 → scale 1.0 pt/px
+        _ = e.zoom(to: 4)   // zoom 4 → scale 1.0 pt/px
         #expect(approx(e.viewport.scale, 1.0))
         let start = e.cursor
         let startView = e.viewport.viewPoint(forRemote: start)
@@ -257,7 +257,7 @@ func presses(_ actions: [PointerAction]) -> Int {
 
     @Test func viewportFollowsCursorWhenZoomed() {
         var e = makeEngine(PointerEngineConfiguration(followMargin: 40))
-        _ = e.toggleZoom()   // zoom 4 around cursor (1920,1080) → scale 1
+        _ = e.zoom(to: 4)   // zoom 4 around cursor (1920,1080) → scale 1
         let vp0 = e.viewport
         // Slow 1880 pt stroke = 470 view pt right, beyond the 40 pt margin of a 960 pt view.
         let a = slide(&e, by: CGVector(dx: 1880, dy: 0))
@@ -270,7 +270,7 @@ func presses(_ actions: [PointerAction]) -> Int {
 
     @Test func pointerEventPrecedesViewportChange() {
         var e = makeEngine()
-        _ = e.toggleZoom()
+        _ = e.zoom(to: 4)
         _ = e.oneFingerBegan(sample(500, 300, 100))
         let a = e.oneFingerMoved(sample(900, 300, 100.01))   // big fast jump past the margin
         #expect(hasViewportChange(a))
@@ -393,12 +393,8 @@ func presses(_ actions: [PointerAction]) -> Int {
 /// Zooms the engine (around the cursor) to an exact relative zoom.
 func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
     var e = e
-    var c = e.configuration
-    c.toggleZoomLevel = z
-    e.configuration = c
-    _ = e.toggleZoom()
+    _ = e.zoom(to: z)
     #expect(approx(e.viewport.zoomRelativeToFit, z, 1e-9))
-    e.configuration.toggleZoomLevel = 4
     return e
 }
 
@@ -610,8 +606,8 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
     }
 
     @Test func zoomedInSendsProportionallyFewerClicks() {
-        var e = makeEngine()   // toggleZoomLevel 4 → 1 pt per remote pixel
-        _ = e.toggleZoom()
+        var e = makeEngine()   // zoom 4 → 1 pt per remote pixel
+        _ = e.zoom(to: 4)
         #expect(abs(e.viewport.scale - 1) < 1e-9)
         _ = e.scrollBegan()
         // 30 pt = 30 px, ×2 = 60 px → 30 clicks (a quarter of the 120 at fit).
@@ -759,18 +755,55 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
 }
 
 @Suite struct ViewportCommandTests {
-    @Test func toggleZoom() {
+    @Test func zoomStepsGoThroughTheLevelsAroundTheCursorAndSendNothing() {
         var e = makeEngine()
         slide(&e, by: CGVector(dx: -1520, dy: -680), speed: 40)   // cursor (400,400)
         #expect(e.cursorPixel == (400, 400))
-        let a = e.toggleZoom()
-        #expect(a.count == 1 && hasViewportChange(a))
-        #expect(approx(e.viewport.zoomRelativeToFit, 4))
-        // Cursor near top-left: centered as much as clamping allows → it is visible.
-        #expect(e.viewport.visibleRemoteRect.contains(e.cursor))
-        _ = e.toggleZoom()
+        #expect(!e.canZoomOut && e.canZoomIn)
+        #expect(e.zoomStep(in: false).isEmpty)
+        var seen: [CGFloat] = []
+        for _ in 0..<4 {
+            let a = e.zoomStep(in: true)
+            #expect(a.count == 1 && hasViewportChange(a))
+            seen.append(e.viewport.zoomRelativeToFit)
+            #expect(e.viewport.visibleRemoteRect.contains(e.cursor))
+        }
+        #expect(seen.map { ($0 * 10).rounded() / 10 } == [1.5, 2, 2.5, 3])
+        #expect(!e.canZoomIn && e.canZoomOut)
+        #expect(e.zoomStep(in: true).isEmpty)
+        for _ in 0..<4 { _ = e.zoomStep(in: false) }
         #expect(e.viewport.isFitted)
         #expect(e.fit().isEmpty)   // already fitted
+    }
+
+    @Test func zoomStepKeepsTheCursorWhereItIsOnScreen() {
+        var e = makeEngine()
+        slide(&e, by: CGVector(dx: 400, dy: 200), speed: 40)   // cursor (2320,1280), view (580,320)
+        let before = e.cursorViewPoint
+        _ = e.zoomStep(in: true)
+        #expect(approx(e.cursorViewPoint.x, before.x, 0.5) && approx(e.cursorViewPoint.y, before.y, 0.5))
+    }
+
+    @Test func zoomStepAfterAPinchGoesToTheNeighbouringLevel() {
+        var e = zoomed(makeEngine(), to: 2.2)
+        _ = e.zoomStep(in: true)
+        #expect(approx(e.viewport.zoomRelativeToFit, 2.5))
+        e = zoomed(makeEngine(), to: 2.2)
+        _ = e.zoomStep(in: false)
+        #expect(approx(e.viewport.zoomRelativeToFit, 2))
+        e = zoomed(makeEngine(), to: 5)
+        #expect(!e.canZoomIn)
+        _ = e.zoomStep(in: false)
+        #expect(approx(e.viewport.zoomRelativeToFit, 3))
+    }
+
+    @Test func zoomLevelLabels() {
+        #expect(ZoomSteps.label(1) == "1×")
+        #expect(ZoomSteps.label(1.5) == "1.5×")
+        #expect(ZoomSteps.label(3.04) == "3×")
+        #expect(ZoomSteps.label(3.66) == "3.7×")
+        #expect(ZoomSteps.above(2.995) == nil)
+        #expect(ZoomSteps.below(1.005) == nil)
     }
 
     @Test func setRemoteSizeClampsCursor() {
@@ -791,7 +824,7 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
         #expect(a == [.viewportChanged(e.viewport)])
         #expect(e.viewport.isFitted)
         // Zoomed: cursor stays visible after a resize.
-        _ = e.toggleZoom()
+        _ = e.zoom(to: 4)
         _ = e.setViewSize(CGSize(width: 300, height: 200))
         let cv = e.viewport.viewPoint(forRemote: e.cursor)
         #expect(cv.x >= 0 && cv.x <= 300 && cv.y >= 0 && cv.y <= 200)

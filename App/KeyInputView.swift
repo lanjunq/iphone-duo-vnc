@@ -73,6 +73,10 @@ final class KeyInputView: UIView, UITextInput {
         return super.resignFirstResponder()
     }
 
+    /// Shown above the soft keyboard (the session's key strip).
+    var accessoryView: UIView?
+    override var inputAccessoryView: UIView? { accessoryView }
+
     // MARK: - UIKeyInput
 
     var hasText: Bool { true }

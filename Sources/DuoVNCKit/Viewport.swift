@@ -241,3 +241,30 @@ public struct Viewport: Equatable, Sendable {
         return min(m, max(view - content - m, o))
     }
 }
+
+/// The zoom steps of the ⊖ ⊕ keys, relative to fit (1 = the whole screen). A pinch can stop anywhere
+/// (up to the viewport's maximum); a step from there goes to the neighbouring step.
+public enum ZoomSteps {
+    public static let levels: [CGFloat] = [1, 1.5, 2, 2.5, 3]
+    /// Zooms within this of a step count as that step.
+    static let tolerance: CGFloat = 0.01
+
+    /// The step ⊕ goes to from `zoom`: the smallest step above it; nil at or above the top step.
+    public static func above(_ zoom: CGFloat) -> CGFloat? {
+        guard zoom.isFinite else { return nil }
+        return levels.first { $0 > zoom + tolerance }
+    }
+
+    /// The step ⊖ goes to from `zoom`: the largest step below it; nil at fit.
+    public static func below(_ zoom: CGFloat) -> CGFloat? {
+        guard zoom.isFinite else { return nil }
+        return levels.last { $0 < zoom - tolerance }
+    }
+
+    /// The zoom shown in the zoom badge: "2×", "1.5×", "3.7×" (one decimal at most).
+    public static func label(_ zoom: CGFloat) -> String {
+        guard zoom.isFinite, zoom > 0 else { return "1×" }
+        let tenths: Int = Int((zoom * 10).rounded())
+        return tenths % 10 == 0 ? "\(tenths / 10)×" : "\(tenths / 10).\(tenths % 10)×"
+    }
+}

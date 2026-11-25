@@ -4,13 +4,15 @@ import Testing
 @testable import DuoVNCKit
 
 @Suite struct ToolbarLayoutTests {
-    let items = ToolbarCommand.layoutItems
+    let items = ToolbarItem.layoutItems
 
     func assertSane(_ p: ToolbarLayout.Placement, frame: CGRect, keepOut: [CGRect] = []) {
         let rects = Array(p.frames.values)
+        #expect(p.fits)
+        #expect(p.frames.count == items.count)
         for r in rects {
             #expect(frame.insetBy(dx: -0.001, dy: -0.001).contains(r))
-            #expect(r.width >= 44 - 0.001 || r.height >= 44 - 0.001)
+            #expect(r.width >= 44 - 0.001 && r.height >= 44 - 0.001)
             for k in keepOut { #expect(!r.intersects(k)) }
         }
         for i in rects.indices {
@@ -18,43 +20,38 @@ import Testing
                 #expect(rects[i].intersection(rects[j]).width <= 0.001 || rects[i].intersection(rects[j]).height <= 0.001)
             }
         }
-        #expect(p.frames.count + p.hidden.count == items.count)
     }
 
-    @Test func innerLandscapeBottomBarFitsEverythingInTwoRows() {
-        let frame = CGRect(x: 0, y: 500, width: 890, height: 126)
-        let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom)
-        #expect(p.hidden.isEmpty)
-        #expect(p.lanes == 2)
-        assertSane(p, frame: frame)
-        // The click button is the first item and twice as wide as a normal one.
-        let click = p.frames["click"]!, right = p.frames["rightClick"]!
-        #expect(abs(click.width - 2 * right.width) < 1)
-        #expect(click.minX < right.minX)
-    }
-
-    @Test func outerLandscapeHidesLowPriorityItems() {
-        let frame = CGRect(x: 0, y: 381, width: 678, height: 85)
+    @Test func innerLandscapeBottomBarIsOneCenteredRowOfComfortableKeys() {
+        let frame = CGRect(x: 0, y: 534, width: 951, height: 101)
         let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom)
         #expect(p.lanes == 1)
-        #expect(!p.hidden.isEmpty)
-        for essential in ["click", "rightClick", "keyboard", "password", "disconnect", "more"] {
-            #expect(p.frames[essential] != nil)
-        }
-        // Hidden ones are the least important.
-        let hiddenPriorities = p.hidden.compactMap { ToolbarCommand(rawValue: $0)?.priority }
-        let visiblePriorities = p.frames.keys.compactMap { ToolbarCommand(rawValue: $0)?.priority }
-        #expect(hiddenPriorities.min()! > visiblePriorities.max()!)
         assertSane(p, frame: frame)
+        for r in p.frames.values { #expect(r.height <= ToolbarStyle.maxLaneThickness + 0.001) }
+        let unit = p.frames["gestures"]!.width
+        #expect(abs(unit - ToolbarStyle.maxKeyLength) < 0.001)
+        #expect(abs(p.frames["zoom"]!.width - (2 * unit + ToolbarStyle.keySpacing)) < 0.01)
+        let left = p.frames["gestures"]!.minX, right = p.frames["disconnect"]!.maxX
+        #expect(abs((left + right) / 2 - frame.midX) < 0.01)
+        // Order and grouping: 手势 键盘 | ⊖⊕ | 锁定 | 断开.
+        #expect(abs(p.frames["keyboard"]!.minX - p.frames["gestures"]!.maxX - ToolbarStyle.keySpacing) < 0.01)
+        #expect(abs(p.frames["zoom"]!.minX - p.frames["keyboard"]!.maxX - ToolbarStyle.groupSpacing) < 0.01)
+        #expect(p.frames["disconnect"]!.minX > p.frames["lock"]!.maxX)
     }
 
-    @Test func sideBarStacksColumns() {
-        let frame = CGRect(x: 580, y: 0, width: 310, height: 326)
+    @Test func tooSmallBarsShrinkEveryKeyInsteadOfHidingAny() {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 52)
+        let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom, maxLanes: 1)
+        #expect(!p.fits)
+        #expect(p.frames.count == items.count)
+    }
+
+    @Test func sideBarStacksTheKeysTopToBottom() {
+        let frame = CGRect(x: 580, y: 0, width: 73, height: 381)
         let p = ToolbarLayout.layout(items: items, in: frame, axis: .side)
-        #expect(p.hidden.isEmpty)
         assertSane(p, frame: frame)
-        let click = p.frames["click"]!
-        #expect(click.height > click.width * 0.5)
+        #expect(p.frames["disconnect"]!.minY > p.frames["lock"]!.maxY)
+        #expect(p.frames["keyboard"]!.minY > p.frames["gestures"]!.maxY)
     }
 
     @Test func foldKeepOutSplitsRows() {
@@ -66,10 +63,9 @@ import Testing
         #expect(p.frames.values.contains { $0.minX >= 455 })
     }
 
-    @Test func degenerateFramesHideEverything() {
+    @Test func degenerateFramesPlaceNothing() {
         let p = ToolbarLayout.layout(items: items, in: .zero, axis: .bottom)
-        #expect(p.frames.isEmpty)
-        #expect(p.hidden.count == items.count)
+        #expect(p.frames.isEmpty && !p.fits)
         let q = ToolbarLayout.layout(items: [], in: CGRect(x: 0, y: 0, width: 100, height: 100), axis: .bottom)
         #expect(q.frames.isEmpty)
         let n = ToolbarLayout.layout(items: items, in: CGRect(x: CGFloat.nan, y: 0, width: 10, height: 10), axis: .side)
@@ -77,52 +73,67 @@ import Testing
     }
 
     @Test func lanesPackTowardOuterEdgeAndCapThickness() {
-        // Outer screen portrait: lots of vertical room. Lanes are at most 72 pt and sit at the bottom.
+        // Outer screen portrait: lots of vertical room. One lane, at most 52 pt thick, at the bottom.
         let frame = CGRect(x: 0, y: 262, width: 466, height: 416)
         let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom)
-        #expect(p.hidden.isEmpty)
-        for r in p.frames.values { #expect(r.height <= 72.001) }
+        assertSane(p, frame: frame)
+        #expect(p.lanes == 1)
+        for r in p.frames.values { #expect(r.height <= ToolbarStyle.maxLaneThickness + 0.001) }
         let maxY = p.frames.values.map { $0.maxY }.max()!
         #expect(abs(maxY - (frame.maxY - 4)) < 0.01)
-    }
-
-    @Test func lanesKeepClearOfTheBarEnds() {
-        // Inner screen landscape: no button within inset + end margin of the left or right screen edge.
-        let frame = CGRect(x: 0, y: 534, width: 951, height: 101)
-        let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom)
-        #expect(p.hidden.isEmpty)
-        #expect(p.frames.values.map { $0.minX }.min()! >= 16 - 0.01)
-        #expect(p.frames.values.map { $0.maxX }.max()! <= 951 - 16 + 0.01)
-        assertSane(p, frame: frame)
-    }
-
-    @Test func roomyBarsUseMoreLanesForComfortableButtons() {
-        // Outer screen portrait below the desktop: three lanes give every unit of weight >= 56 pt.
-        let frame = CGRect(x: 0, y: 0, width: 466, height: 300)
-        let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom)
-        #expect(p.lanes == 3)
-        #expect(p.hidden.isEmpty)
-        for (id, r) in p.frames where id != "click" { #expect(r.width >= 56 - 0.01) }
-        // The band is the lanes, packed against the bottom edge; the space above it stays free.
-        #expect(p.band.maxY == 296)
-        #expect(p.band.minY > 80)
+        #expect(p.band.maxY == frame.maxY - 4)
         for r in p.frames.values { #expect(p.band.insetBy(dx: -0.01, dy: -0.01).contains(r)) }
     }
 
-    @Test func crampedBarsFallBackToTheMinimumLength() {
-        let frame = CGRect(x: 0, y: 0, width: 466, height: 60)
-        let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom)
-        #expect(p.lanes == 1)
-        for r in p.frames.values { #expect(r.width >= 44 - 0.01) }
-        #expect(p.frames.count >= 8)
+    @Test func theTreeIsTwoLevelsAndSmall() {
+        #expect(ToolbarItem.allCases == [.gestures, .keyboard, .zoom, .lock, .disconnect])
+        #expect(ControlCategory.gestures.actions == [.click, .doubleClick, .rightClick, .swipeUp, .swipeDown])
+        #expect(ControlCategory.keyboard.actions == [.showKeyboard, .password])
+        for c in ControlCategory.allCases {
+            for a in c.actions {
+                if case .toggleCategory = a { Issue.record("categories do not nest") }
+            }
+        }
+        #expect(ToolbarItem.zoom.actions == [.zoomOut, .zoomIn] && ToolbarItem.zoom.weight == 2)
+        #expect(ToolbarItem.allCases.compactMap(\.category) == [.gestures, .keyboard])
     }
 
-    @Test func everyCommandHasDistinctPriorityAndTitle() {
-        #expect(Set(ToolbarCommand.allCases.map { $0.priority }).count == ToolbarCommand.allCases.count)
-        #expect(ToolbarCommand.allCases.allSatisfy { !$0.title.isEmpty })
-        #expect(ToolbarCommand.command.modifier == .command)
-        #expect(ToolbarCommand.escape.specialKey == .escape)
-        #expect(ToolbarCommand.click.weight == 2)
+    @Test func swipesSendControlArrows() {
+        #expect(ControlAction.swipeUp.keyCombo!.keyEvents == [
+            KeyEvent(keysym: 0xffe3, down: true), KeyEvent(keysym: 0xff52, down: true),
+            KeyEvent(keysym: 0xff52, down: false), KeyEvent(keysym: 0xffe3, down: false)])
+        #expect(ControlAction.swipeDown.keyCombo!.keyEvents.map(\.keysym) == [0xffe3, 0xff54, 0xff54, 0xffe3])
+        #expect(ControlAction.click.keyCombo == nil)
+    }
+
+    @Test func categoryRowsOpenCloseAndFollowTheirActions() {
+        var s = ToolbarState()
+        s.toggle(.gestures)
+        #expect(s.openCategory == .gestures && s.appearance(for: .toggleCategory(.gestures)) == .on)
+        s.performed(.rightClick)
+        #expect(s.openCategory == .gestures)   // pointer actions may repeat
+        s.toggle(.keyboard)
+        #expect(s.openCategory == .keyboard)   // another category replaces it
+        s.performed(.password)
+        #expect(s.openCategory == nil)
+        s.toggle(.gestures); s.toggle(.gestures)
+        #expect(s.openCategory == nil)
+        s.toggle(.gestures)
+        s.setInputLocked(true)
+        #expect(s.openCategory == nil)
+        s.toggle(.keyboard)
+        #expect(s.openCategory == nil)
+        #expect(!s.isEnabled(.toggleCategory(.gestures)))
+    }
+
+    @Test func modifierStatesUseDistinctSystemStyles() {
+        var s = ToolbarState()
+        #expect(ToolbarStyle.buttonStyle(s.appearance(for: .modifier(.command))) == .glass)
+        s.latch.tap(.command)
+        #expect(ToolbarStyle.buttonStyle(s.appearance(for: .modifier(.command))) == .glassAccentLabel)
+        s.latch.tap(.command)
+        #expect(ToolbarStyle.buttonStyle(s.appearance(for: .modifier(.command))) == .prominent)
+        #expect(ToolbarStyle.buttonStyle(s.appearance(for: .disconnect)) == .prominentDestructive)
     }
 }
 

@@ -54,14 +54,15 @@ struct HelpView: View {
             }
 
             Section {
-                LabeledContent("键盘", value: "打字")
-                LabeledContent("密码", value: "安全输入密码")
-                LabeledContent("⌘ ⌥ ⌃ ⇧", value: "作用于下一个键")
+                LabeledContent("手势", value: "单击、双击、右键、上滑、下滑")
+                LabeledContent("键盘", value: "打字、安全输入密码")
+                LabeledContent("缩小 / 放大", value: "以光标为中心缩放画面")
+                LabeledContent("锁定", value: "只看不操作")
                 LabeledContent("断开", value: "回到首页")
             } header: {
                 Text("工具栏")
             } footer: {
-                Text("修饰键点一次只作用于下一个键，点两次锁定，再点一次松开。")
+                Text("上滑、下滑是 Mac 触控板的调度中心和 App 窗口一览。打字时键盘上方有 esc、tab、方向键和修饰键；修饰键点一次只作用于下一个键，点两次锁定，再点一次松开。")
             }
         }
         .navigationTitle("使用方法")

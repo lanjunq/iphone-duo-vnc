@@ -21,7 +21,8 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `OneFingerTouchRecognizer.swift` | forwards the raw one-finger touch stream (location + timestamp) to `PointerEngine`, which classifies it |
 | `GestureScriptPlayer.swift` | Debug only: plays a scripted touch timeline into the gesture handlers, for `scripts/gesture-regression.sh` |
 | `FramebufferMetalView.swift` | MTKView renderer, shader compiled at runtime from a string |
-| `CursorOverlayView.swift`, `LoupeView.swift`, `ConnectionHUDView.swift`, `SessionToolbarView.swift` | overlays |
+| `CursorOverlayView.swift`, `LoupeView.swift`, `ConnectionHUDView.swift` | overlays |
+| `GlassKey.swift`, `KeyStripView.swift` | session controls as system Liquid Glass keys: the toolbar and category row (`GlassKeyContainer`), the key strip above the soft keyboard |
 | `KeyInputView.swift`, `SecureEntryViewController.swift` | soft keyboard responder; password / 验证码 sheet |
 | `DuoHardware.swift` | the only file using iOS 27.1 Duo API (`reservedRegions(kind:options:)`, `UIHingeInteraction`) |
 | `NetworkMonitor.swift` | NWPathMonitor → reconnect when the network comes back |
@@ -136,8 +137,8 @@ the app with `DUOVNC_GESTURE_SCRIPT` pointing at a touch timeline expanded from
 `scripts/gesture-scenarios.json`. The app's gesture-script player (`App/GestureScriptPlayer.swift`,
 Debug only) plays each scenario at real speed into the same entry points the recognizers use (the
 one-finger stream into `PointerEngine`; the two-finger tap, scroll and pinch handlers via stand-in
-recognizers), after the same pointer-area filter, and taps toolbar buttons through `UIControl`
-actions. Clipboard markers on the wire delimit each scenario, so `rfbmock gestures check` checks
+recognizers), after the same pointer-area filter, and taps toolbar, category-row and key-strip keys
+through `UIControl` actions. Clipboard markers on the wire delimit each scenario, so `rfbmock gestures check` checks
 every scenario's own slice of the log, prints PASS / FAIL with the reduced events of failures, and
 exits non-zero if any failed. Not covered: UIKit touch delivery and the arbitration between
 recognizers (for example the one-finger recognizer giving way when a second finger lands). To add a

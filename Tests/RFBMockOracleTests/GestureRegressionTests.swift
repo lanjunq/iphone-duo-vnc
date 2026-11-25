@@ -164,7 +164,7 @@ private func passes(_ t: OracleTimeline, _ check: String...) -> Bool {
         #expect(file.scenarios.count >= 13)
         let playback: GesturePlayback = try GestureExpansion.playback(file)
         #expect(playback.scenarios.map(\.name) == file.scenarios.map(\.name))
-        let known: Set<String> = Set(OracleTimeline.checkNames + ["faster-than"])
+        let known: Set<String> = Set(OracleTimeline.checkNames + ["faster-than", "probe"])
         for s in file.scenarios {
             #expect(!s.expect.isEmpty, "\(s.name) has no checks")
             for check in s.expect { #expect(known.contains(check.first ?? ""), "\(s.name): unknown check \(check)") }

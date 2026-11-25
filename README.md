@@ -8,6 +8,7 @@ Screen Sharing server built into macOS. Tap the right button, type a password, l
 - **macOS account login** (Apple's type 33 scheme), with the server key pinned on first use.
 - **Trackpad pointer**: slide to move the cursor (with a loupe), tap to click where it is, tap then slide to drag.
 - **Passwords** go through a secure field and are sent as key presses, never via the clipboard.
+- **A small two-level toolbar**: 手势 (click, double-click, right-click, Mission Control, App Exposé), 键盘 (keyboard, password), zoom, lock, disconnect.
 - **Foldable layout**: the strip a 16:9 desktop leaves empty becomes the toolbar; folding keeps the session.
 - **Demo mode** works offline against a built-in fake server.
 

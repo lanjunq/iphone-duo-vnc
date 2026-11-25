@@ -6,6 +6,7 @@ extension OracleTimeline {
     /// Names handled by `gestureCheck(_:arguments:)`.
     public static let gestureCheckNames: [String] = [
         "continuous", "press-interval", "scroll-only", "nothing", "released", "no-drag", "presses", "moved", "key-tap",
+        "key-sequence",
     ]
 
     /// - `continuous [PX]` (default 24): the first pointer event of the window lies within PX pixels
@@ -19,6 +20,8 @@ extension OracleTimeline {
     /// - `presses N [left|middle|right]` (default left): exactly N presses and N releases of that button.
     /// - `moved`: the cursor position changes.
     /// - `key-tap KEYSYM` (decimal or 0x hex): exactly that key pressed and released, nothing else.
+    /// - `key-sequence KEYSYM+|KEYSYM- ...`: exactly these key downs (+) and ups (-) in this order,
+    ///   nothing else (e.g. `0xffe3+ 0xff52+ 0xff52- 0xffe3-` for ⌃↑).
     func gestureCheck(_ name: String, arguments: [String]) throws -> String {
         switch name {
         case "continuous":
@@ -116,6 +119,21 @@ extension OracleTimeline {
                 throw OracleError("expected only key 0x\(String(keysym, radix: 16)) down and up, got \(steps.count) step(s)")
             }
             return "key 0x\(String(keysym, radix: 16)) down and up, no pointer events"
+
+        case "key-sequence":
+            var expected: [OracleStep] = []
+            for token in arguments {
+                guard let sign = token.last, sign == "+" || sign == "-",
+                      let keysym = OracleTimeline.parseInt(String(token.dropLast())) else {
+                    throw OracleError("key-sequence: \(token) is not KEYSYM+ or KEYSYM-")
+                }
+                expected.append(.key(keysym: keysym, down: sign == "+"))
+            }
+            if expected.isEmpty { throw OracleError("key-sequence needs at least one key") }
+            if steps != expected {
+                throw OracleError("expected \(arguments.joined(separator: " ")), got \(steps.map(\.description).joined(separator: ", "))")
+            }
+            return arguments.joined(separator: " ") + ", nothing else"
 
         default:
             throw OracleError("unknown check \(name)")

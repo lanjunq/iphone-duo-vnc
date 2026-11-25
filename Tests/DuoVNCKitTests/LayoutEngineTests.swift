@@ -120,20 +120,16 @@ import Testing
         for r in outerLandscape.obstructedRects { #expect(!o.desktopFrame.intersects(r)) }
     }
 
-    @Test func nearlyEqualDesktopPrefersTheBarThatShowsMoreButtons() {
-        // The side bar's desktop is under 10% larger but its column hides 12 buttons; the bottom bar
-        // (full width under the desktop) shows 12 of 19.
-        let items = ToolbarCommand.layoutItems
-        let o = LayoutEngine.layout(outerLandscape, items: items)
-        #expect(o.axis == .bottom)
-        #expect(o.desktopFrame == CGRect(x: 84, y: 0, width: 594, height: 334))
-        #expect(o.toolbarFrame == CGRect(x: 0, y: 334, width: 678, height: 98))
-        let side = LayoutEngine.layout(outerLandscape)
-        let bottomArea = o.fittedContentSize.width * o.fittedContentSize.height
-        let sideArea = side.fittedContentSize.width * side.fittedContentSize.height
-        #expect(bottomArea >= sideArea * (1 - LayoutEngine.nearlyEqualDesktopFraction))
-        let shown = ToolbarLayout.layout(items: items, in: CGRect(origin: .zero, size: o.toolbarFrame.size), axis: .bottom)
-        #expect(shown.frames.count >= 12)
+    @Test func nearlyEqualDesktopPrefersTheBarWhereEveryKeyFits() {
+        // Outer landscape: the side column's desktop is under 10% larger and its keys all fit, so it wins.
+        let o = LayoutEngine.layout(outerLandscape, items: ToolbarItem.layoutItems)
+        #expect(o.axis == .side)
+        #expect(o.desktopFrame == CGRect(x: 0, y: 82, width: 622, height: 350))
+        // A column too short for the keys loses to a nearly as large desktop whose bar fits them.
+        let items = (0..<12).map { ToolbarLayout.Item(id: "k\($0)") }
+        let p = LayoutEngine.layout(outerLandscape, items: items)
+        #expect(p.axis == .bottom)
+        #expect(p.desktopFrame == CGRect(x: 84, y: 0, width: 594, height: 334))
         for r in outerLandscape.obstructedRects { #expect(!o.desktopFrame.intersects(r)) }
     }
 
@@ -141,7 +137,7 @@ import Testing
         // 1000×400: the side bar's desktop is about 35% larger, so it wins even though a bottom bar
         // would show more buttons.
         let o = LayoutEngine.layout(.init(bounds: CGRect(x: 0, y: 0, width: 1000, height: 400), remoteAspectRatio: aspect),
-                                    items: ToolbarCommand.layoutItems)
+                                    items: ToolbarItem.layoutItems)
         #expect(o.axis == .side)
         #expect(o.desktopFrame == CGRect(x: 0, y: 0, width: 711, height: 400))
     }

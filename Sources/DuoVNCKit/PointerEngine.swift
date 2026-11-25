@@ -94,14 +94,12 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
     public var naturalScrolling: Bool
     /// `ensureVisible` margin: the viewport follows the cursor so it stays this far inside the edges. Default 40.
     public var followMargin: CGFloat
-    /// Zoom (relative to fit) used by `toggleZoom()` when zooming in. Default 4.0.
-    public var toggleZoomLevel: CGFloat
 
     public init(slowGain: CGFloat = 0.25, fastGain: CGFloat = 2.5, slowSpeed: CGFloat = 50, fastSpeed: CGFloat = 1000,
                 tapSlop: CGFloat = 8, tapMaxDuration: TimeInterval = 0.35,
                 tapDragInterval: TimeInterval = 0.3, tapDragRadius: CGFloat = 50,
                 scrollRemotePixelsPerStep: CGFloat = 2, scrollGain: CGFloat = 2, maxScrollStepsPerUpdate: Int = 100,
-                naturalScrolling: Bool = true, followMargin: CGFloat = 40, toggleZoomLevel: CGFloat = 4.0) {
+                naturalScrolling: Bool = true, followMargin: CGFloat = 40) {
         self.slowGain = slowGain
         self.fastGain = fastGain
         self.slowSpeed = slowSpeed
@@ -115,7 +113,6 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
         self.maxScrollStepsPerUpdate = maxScrollStepsPerUpdate
         self.naturalScrolling = naturalScrolling
         self.followMargin = followMargin
-        self.toggleZoomLevel = toggleZoomLevel
     }
 
     /// View points of cursor travel per point of finger travel at `speed` points per second.
@@ -247,15 +244,34 @@ public struct PointerEngine: Sendable {
         return viewport != before ? [.viewportChanged(viewport)] : []
     }
 
-    /// Toolbar fit/zoom toggle: if zoomed in → fit; if fitted → zoom to `toggleZoomLevel` centered on the cursor.
-    public mutating func toggleZoom() -> [PointerAction] {
+    /// ⊕ (`in: true`) or ⊖: to the neighbouring `ZoomSteps` level, anchored at the cursor (see
+    /// `zoom(to:)`). Nothing happens beyond the first or last step. Sends nothing.
+    public mutating func zoomStep(in zoomIn: Bool) -> [PointerAction] {
+        let current: CGFloat = viewport.zoomRelativeToFit
+        guard viewport.isValid, let level = zoomIn ? ZoomSteps.above(current) : ZoomSteps.below(current) else { return [] }
+        return zoom(to: level)
+    }
+
+    /// Whether ⊖ / ⊕ would change the zoom.
+    public var canZoomOut: Bool { viewport.isValid && ZoomSteps.below(viewport.zoomRelativeToFit) != nil }
+    public var canZoomIn: Bool { viewport.isValid && ZoomSteps.above(viewport.zoomRelativeToFit) != nil }
+
+    /// Zooms to `zoom` (relative to fit, clamped to the viewport's range) around the cursor: the
+    /// cursor keeps its place on screen where the pan limits allow, and the viewport then follows it
+    /// so it stays inside the follow margins. 1 = fit. Ends any gesture in progress; sends nothing but
+    /// a button release that ending a drag needs.
+    public mutating func zoom(to zoom: CGFloat) -> [PointerAction] {
+        guard viewport.isValid, zoom.isFinite, zoom > 0 else { return [] }
+        var out = finishCurrentMode()
         let before = viewport
-        if viewport.zoomRelativeToFit > 1 + 1e-6 {
+        if zoom <= 1 + ZoomSteps.tolerance {
             viewport.fit()
         } else {
-            viewport.center(onRemote: cursor, zoomRelativeToFit: configuration.toggleZoomLevel)
+            viewport.setZoomRelativeToFit(zoom, around: cursorViewPoint)
+            viewport.ensureVisible(remotePoint: cursor, margin: configuration.followMargin)
         }
-        return viewport != before ? [.viewportChanged(viewport)] : []
+        if viewport != before { out.append(.viewportChanged(viewport)) }
+        return out
     }
 
     // MARK: - One-finger touch stream

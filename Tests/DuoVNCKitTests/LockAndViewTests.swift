@@ -36,14 +36,25 @@ import Testing
 }
 
 @Suite struct LockToolbarTests {
-    @Test func onlyLockAndDisconnectWorkWhileLocked() {
-        let available = ToolbarCommand.allCases.filter { $0.isAvailableWhileLocked }
-        #expect(available == [.lock, .disconnect])
+    @Test func onlyLockDisconnectAndZoomWorkWhileLocked() {
+        let top = ToolbarItem.allCases.flatMap(\.actions).filter { $0.isAvailableWhileLocked }
+        #expect(top == [.zoomOut, .zoomIn, .toggleLock, .disconnect])
+        for c in ControlCategory.allCases {
+            for a in c.actions { #expect(!a.isAvailableWhileLocked) }
+        }
+        var state = ToolbarState()
+        state.setInputLocked(true)
+        #expect(!state.isEnabled(.toggleCategory(.gestures)) && !state.isEnabled(.key(.escape)))
+        #expect(state.isEnabled(.toggleLock) && state.isEnabled(.disconnect) && state.isEnabled(.zoomIn))
     }
 
-    @Test func lockIsTheLastButtonToBeHidden() {
-        #expect(ToolbarCommand.allCases.allSatisfy { $0 == .lock || $0.priority > ToolbarCommand.lock.priority })
-        #expect(ToolbarCommand.lock.title == "锁定")
+    @Test func lockModeLooksDifferentFromALatchedModifier() {
+        var state = ToolbarState()
+        state.setInputLocked(true)
+        state.latch.set(.command, .locked)
+        #expect(state.label(for: .toggleLock).symbol == "lock.fill")
+        #expect(state.label(for: .modifier(.command)).symbol == "command")
+        #expect(ToolbarState().label(for: .toggleLock).symbol == "lock.open")
     }
 }
 
@@ -107,7 +118,7 @@ import Testing
     func zoomedEngine() -> PointerEngine {
         var e = PointerEngine(viewport: Viewport(remoteSize: CGSize(width: 1920, height: 1080),
                                                  viewSize: CGSize(width: 960, height: 540)))
-        _ = e.toggleZoom()
+        _ = e.zoom(to: 4)
         return e
     }
 

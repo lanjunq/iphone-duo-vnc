@@ -30,16 +30,22 @@ public struct GestureScenario: Codable, Equatable, Sendable {
     public var setup: [GestureOp]?
     /// The gesture under test.
     public var gesture: [GestureOp]
-    /// Checks, each `[name, args...]`: any `OracleTimeline.check` name, or `faster-than SCENARIO RATIO`
-    /// (this window's cursor travel is at least RATIO times that of SCENARIO's window).
+    /// Checks, each `[name, args...]`: any `OracleTimeline.check` name, `faster-than SCENARIO RATIO`
+    /// (this window's cursor travel is at least RATIO times that of SCENARIO's window), or
+    /// `probe NAME VALUE` (the app's answer to probe NAME after the gesture is VALUE).
     public var expect: [[String]]
+    /// App state the player reports after the gesture, outside the window (`GestureMarker.probe`):
+    /// `cursor-visible` (`true` when the local cursor lies inside the visible part of the desktop).
+    public var probes: [String]?
 
-    public init(name: String, about: String? = nil, setup: [GestureOp]? = nil, gesture: [GestureOp], expect: [[String]]) {
+    public init(name: String, about: String? = nil, setup: [GestureOp]? = nil, gesture: [GestureOp], expect: [[String]],
+                probes: [String]? = nil) {
         self.name = name
         self.about = about
         self.setup = setup
         self.gesture = gesture
         self.expect = expect
+        self.probes = probes
     }
 }
 
@@ -89,6 +95,7 @@ public struct GesturePlayback: Codable, Equatable, Sendable {
         public var name: String
         public var setup: [GestureEvent]
         public var gesture: [GestureEvent]
+        public var probes: [String]?
     }
     public var scenarios: [Scenario]
 }
@@ -121,7 +128,7 @@ public enum GestureExpansion {
             }
             guard names.insert(s.name).inserted else { throw OracleError("duplicate scenario \(s.name)") }
             out.append(GesturePlayback.Scenario(name: s.name, setup: try events(s.setup ?? [], scenario: s.name),
-                                                gesture: try events(s.gesture, scenario: s.name)))
+                                                gesture: try events(s.gesture, scenario: s.name), probes: s.probes))
         }
         return GesturePlayback(scenarios: out)
     }
@@ -239,6 +246,10 @@ public enum GestureMarker {
     /// Sent instead of playing a scenario the app cannot play (e.g. an anchor that is not on screen).
     public static func error(_ name: String) -> String { prefix + "error " + name + ": " }
     public static let done: String = prefix + "done"
+    /// The app's answer to a probe, sent after the scenario's end marker.
+    public static func probe(_ name: String, _ probe: String, _ value: String) -> String {
+        prefix + "probe " + name + " " + probe + "=" + value
+    }
 }
 
 public struct GestureResult: Equatable, Sendable {
@@ -256,11 +267,18 @@ public enum GestureRegression {
     /// scenario's checks on it.
     public static func evaluate(_ file: GestureScenarioFile, events: [OracleEvent]) -> [GestureResult] {
         var begin: [String: Int] = [:], end: [String: Int] = [:], errors: [String: String] = [:]
+        var probes: [String: [String: String]] = [:]
         for e in events where e.type == "cuttext" {
             guard let text = e.text, text.hasPrefix(GestureMarker.prefix) else { continue }
             let rest: Substring = text.dropFirst(GestureMarker.prefix.count)
             if rest.hasPrefix("begin ") { begin[String(rest.dropFirst(6))] = e.seq }
             else if rest.hasPrefix("end ") { end[String(rest.dropFirst(4))] = e.seq }
+            else if rest.hasPrefix("probe ") {
+                let parts: [Substring] = rest.dropFirst(6).split(separator: " ", maxSplits: 1)
+                if parts.count == 2, let eq = parts[1].firstIndex(of: "=") {
+                    probes[String(parts[0]), default: [:]][String(parts[1][..<eq])] = String(parts[1][parts[1].index(after: eq)...])
+                }
+            }
             else if rest.hasPrefix("error ") {
                 let body: Substring = rest.dropFirst(6)
                 if let colon = body.range(of: ": ") {
@@ -291,6 +309,11 @@ public enum GestureRegression {
                     let message: String
                     if name == "faster-than" {
                         message = try fasterThan(timeline, args, timelines)
+                    } else if name == "probe" {
+                        guard args.count == 2 else { throw OracleError("probe needs NAME VALUE") }
+                        guard let got = probes[s.name]?[args[0]] else { throw OracleError("the app did not answer probe \(args[0])") }
+                        if got != args[1] { throw OracleError("probe \(args[0]) is \(got), expected \(args[1])") }
+                        message = "\(args[0]) = \(got)"
                     } else {
                         message = try timeline.check(name, arguments: args)
                     }

@@ -21,7 +21,7 @@ public enum LayoutEngine {
     /// Minimum toolbar thickness in points.
     public static let minimumToolbarThickness: CGFloat = 56
     /// Placements whose desktop area is within this fraction of the largest one count as about equal;
-    /// among those, the one that shows the most toolbar buttons wins (see `place`).
+    /// among those, one whose toolbar keys all get the minimum size wins (see `place`).
     public static let nearlyEqualDesktopFraction: CGFloat = 0.10
 
     public enum ToolbarAxis: Equatable, Sendable {
@@ -102,7 +102,7 @@ public enum LayoutEngine {
     /// widest horizontal span free of obstacles at that height. Side bar: the same along the other axis.
     /// The candidate with the largest fitted desktop wins; the toolbar is everything on its far side.
     /// With `items`: among the candidates whose desktop is within `nearlyEqualDesktopFraction` of the
-    /// largest, the one whose toolbar shows the most items (`ToolbarLayout`) wins, then the larger desktop.
+    /// largest, one whose toolbar keys all get the minimum size (`ToolbarLayout.Placement.fits`) wins, then the larger desktop.
     static func place(in area: CGRect, obstacles: [CGRect], aspect: CGFloat, minToolbar: CGFloat,
                       items: [ToolbarLayout.Item]? = nil) -> Placement {
         var candidates: [Placement] = []
@@ -149,11 +149,12 @@ public enum LayoutEngine {
         var largest: Placement? = nil
         for p in candidates where largest == nil || area(p) > area(largest!) + 0.5 { largest = p }
         guard let top = largest, let items = items, !items.isEmpty else { return largest }
+        /// 1 when every key gets at least the minimum size in this placement's toolbar.
         func shown(_ p: Placement) -> Int {
             let origin = p.toolbar.origin
             let local = CGRect(origin: .zero, size: p.toolbar.size)
             let keepOut = clip(obstacles, to: p.toolbar).map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
-            return ToolbarLayout.layout(items: items, in: local, axis: p.axis, keepOut: keepOut).frames.count
+            return ToolbarLayout.layout(items: items, in: local, axis: p.axis, keepOut: keepOut).fits ? 1 : 0
         }
         var best = top
         var bestShown = shown(top)

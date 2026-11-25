@@ -40,7 +40,12 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private let framebufferView: FramebufferMetalView = FramebufferMetalView(frame: .zero)
     private let cursorView: CursorOverlayView = CursorOverlayView(frame: .zero)
     private let loupeView: LoupeView = LoupeView(frame: .zero)
-    private let toolbar: SessionToolbarView = SessionToolbarView(frame: .zero)
+    /// The toolbar's keys (`ToolbarItem`), the open category's row, and the key strip above the soft
+    /// keyboard; what they show is `controls`.
+    private let toolbar: GlassKeyContainer = GlassKeyContainer()
+    private let categoryRow: GlassKeyContainer = GlassKeyContainer()
+    private let keyStrip: KeyStripView = KeyStripView(frame: .zero)
+    private var controls: ToolbarState = ToolbarState()
     private let hud: ConnectionHUDView = ConnectionHUDView(card: true)
     /// The loading screen until the first picture is drawn (see `SessionOverlay`).
     private let cover: ConnectionCoverView
@@ -81,7 +86,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private weak var currentFramebuffer: Framebuffer?
     private var loupeShown: Bool = false
     private weak var oneFinger: OneFingerTouchRecognizer?
-    private var overflow: [ToolbarCommand] = []
     private var pressedHardwareKeys: [Int: [UInt32]] = [:]
     private var pendingHostKeyDecision: CheckedContinuation<Bool, Never>?
     /// The trust alert that `pendingHostKeyDecision` belongs to (nil once answered or superseded).
@@ -148,6 +152,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         desktopView.addSubview(loupeView)
         rootView.addSubview(desktopView)
         rootView.addSubview(toolbar)
+        categoryRow.isHidden = true
+        rootView.addSubview(categoryRow)
         rootView.addSubview(keyInput)
         lockBadge.contentMode = .center
         lockBadge.tintColor = UIColor(white: 0.9, alpha: 1)
@@ -191,14 +197,15 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         toastLabel.isUserInteractionEnabled = false
         desktopView.addSubview(toastLabel)
 
-        toolbar.onCommand = { [weak self] (command: ToolbarCommand) in
-            self?.perform(command)
+        let perform: (ControlAction) -> Void = { [weak self] (action: ControlAction) in
+            self?.perform(action)
         }
-        toolbar.onOverflowChanged = { [weak self] (hidden: [ToolbarCommand]) in
-            self?.overflow = hidden
-            self?.rebuildMoreMenu()
-        }
-        rebuildMoreMenu()
+        toolbar.onAction = perform
+        toolbar.setActions(ToolbarItem.allCases.flatMap(\.actions))
+        categoryRow.onAction = perform
+        keyStrip.onAction = perform
+        keyInput.accessoryView = keyStrip
+        refreshControls()
 
         // Last subview: covers the desktop, the toolbar and the touchpad until a picture is drawn.
         rootView.addSubview(cover)
@@ -308,8 +315,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             obstructedRects: regions.occlusions,
             remoteAspectRatio: aspect,
             keyboardHeight: keyboardHeight)
+        // With the soft keyboard up the toolbar steps aside; the key strip above the keyboard takes over.
+        let keyboardUp: Bool = keyInput.isFirstResponder
         let layout: SessionLayout = SessionLayout.make(input, divisions: regions.divisions,
-                                                       items: ToolbarCommand.layoutItems)
+                                                       items: keyboardUp ? [] : ToolbarItem.layoutItems)
         currentLayout = layout
         let output: LayoutEngine.Output = layout.screen
 
@@ -319,7 +328,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         framebufferView.frame = desktopView.bounds
         cursorView.frame = desktopView.bounds
         toolbar.frame = output.toolbarFrame
-        toolbar.apply(layout.buttons)
+        toolbar.isHidden = keyboardUp
+        for key in ToolbarItem.keyFrames(layout.buttons, axis: output.axis) {
+            toolbar.key(for: key.action)?.frame = key.frame
+        }
+        layoutCategoryRow()
         layoutTouchpadViews(layout.touchpadRects)
         cover.frame = view.bounds
         cover.contentFrame = layout.fitRect
@@ -368,7 +381,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             + " fit=\(r(currentLayout?.fitRect ?? .zero)) toolbar=\(r(output.toolbarFrame))"
             + " laptop=\(currentLayout?.isLaptopPosture ?? false)"
             + " touchpad=[\((currentLayout?.touchpadRects ?? []).map(r).joined(separator: "; "))]"
-            + " hidden=\(currentLayout?.buttons.hidden.count ?? 0)"
+            + " keysFit=\(currentLayout?.buttons.fits ?? true)"
         guard line != lastLayoutLog else { return }
         lastLayoutLog = line
         // Also to the unified log, so a run started without the launch argument (e.g. from the simulator
@@ -487,7 +500,14 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         case .changed:
             apply(engine.oneFingerMoved(sample))
         case .ended:
-            apply(engine.oneFingerEnded(sample))
+            let actions: [PointerAction] = engine.oneFingerEnded(sample)
+            apply(actions)
+            // A tap elsewhere closes an open category row (slides do not, so the cursor can be moved
+            // between repeated 单击).
+            if actions.contains(.feedback(.click)) && controls.openCategory != nil {
+                controls.closeCategory()
+                refreshControls()
+            }
         case .cancelled, .failed:
             apply(engine.oneFingerCancelled())
         default:
@@ -597,7 +617,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         framebufferView.setViewport(viewport)
         screenBorderView.frame = viewport.borderFrame(lineWidth: SessionViewController.screenBorderWidth)
         cursorView.place(at: engine.cursorViewPoint, viewportScale: viewport.scale)
-        toolbar.setZoomedIn(viewport.isValid && !viewport.isFitted)
+        if controls.canZoomIn != engine.canZoomIn || controls.canZoomOut != engine.canZoomOut {
+            controls.canZoomIn = engine.canZoomIn
+            controls.canZoomOut = engine.canZoomOut
+            refreshControls()
+        }
         if loupeShown {
             updateLoupe()
         }
@@ -623,193 +647,89 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
     }
 
-    // MARK: - Toolbar
+    // MARK: - Controls
 
-    private func perform(_ command: ToolbarCommand) {
-        if session.isInputLocked && !command.isAvailableWhileLocked { return }
-        switch command {
+    private func perform(_ action: ControlAction) {
+        guard controls.isEnabled(action) else { return }
+        switch action {
+        case .toggleCategory(let category):
+            controls.toggle(category)
         case .click:
             apply(engine.click())
-        case .rightClick:
-            apply(engine.rightClick())
         case .doubleClick:
             apply(engine.doubleClick())
-        case .keyboard:
-            toggleKeyboard()
+        case .rightClick:
+            apply(engine.rightClick())
+        case .swipeUp, .swipeDown:
+            if let combo = action.keyCombo { session.sendKeyEvents(combo.keyEvents) }
+        case .showKeyboard:
+            _ = keyInput.becomeFirstResponder()
+            view.setNeedsLayout()
+        case .hideKeyboard:
+            hideKeyboard()
         case .password:
             presentSecureEntry()
-        case .zoom:
-            apply(engine.toggleZoom())
-        case .more:
-            break
-        case .lock:
+        case .zoomOut, .zoomIn:
+            apply(engine.zoomStep(in: action == .zoomIn))
+        case .toggleLock:
             setInputLocked(!session.isInputLocked)
         case .disconnect:
             closeTapped()
-        case .escape, .tab, .returnKey, .left, .up, .down, .right:
-            if let key = command.specialKey {
-                session.press(key)
-            }
-        case .command, .option, .control, .shift:
-            if let modifier = command.modifier {
-                session.tapModifier(modifier)
-            }
+        case .key(let key):
+            session.press(key)
+        case .modifier(let modifier):
+            session.tapModifier(modifier)
         }
+        controls.performed(action)
+        refreshControls()
+    }
+
+    /// Shows `controls` on the toolbar, the category row and the key strip.
+    private func refreshControls() {
+        toolbar.apply(controls)
+        keyStrip.apply(controls)
+        layoutCategoryRow()
+    }
+
+    /// The open category's keys, next to the toolbar (`CategoryRowLayout`); hidden when none is open.
+    private func layoutCategoryRow() {
+        guard let category = controls.openCategory, let layout = currentLayout, !toolbar.isHidden else {
+            categoryRow.isHidden = true
+            return
+        }
+        let placement: CategoryRowLayout.Placement = CategoryRowLayout.layout(category, in: layout)
+        categoryRow.setActions(category.actions)
+        categoryRow.apply(controls)
+        categoryRow.frame = placement.row
+        for key in placement.keys {
+            categoryRow.key(for: key.action)?.frame = key.frame
+        }
+        categoryRow.isHidden = false
     }
 
     /// View-only mode on or off. Locking first lets go of everything held (a drag, hardware keys,
     /// latched modifiers; `SessionController.setInputLocked` releases the rest) and closes the soft
-    /// keyboard; the gate itself is in `SessionController`.
+    /// keyboard and the category row; the gate itself is in `SessionController`.
     private func setInputLocked(_ locked: Bool) {
         if locked {
             releaseHardwareKeys()
             apply(engine.cancel())
-            if keyInput.isFirstResponder {
-                keyInput.resignFirstResponder()
-                _ = becomeFirstResponder()
-            }
-            toolbar.setKeyboardShown(false)
+            hideKeyboard()
             // Gestures already under way stop here.
             if oneFingerRoute == .trackpad { oneFingerRoute = .ignore }
             if scrollRoute == .trackpad { scrollRoute = .ignore }
         }
         session.setInputLocked(locked)
         router.inputLocked = locked
-        toolbar.setLocked(locked)
+        controls.setInputLocked(locked)
         lockBadge.isHidden = !locked
     }
 
-    private func toggleKeyboard() {
-        if keyInput.isFirstResponder {
-            keyInput.resignFirstResponder()
-            _ = becomeFirstResponder()
-        } else {
-            _ = keyInput.becomeFirstResponder()
-        }
-        toolbar.setKeyboardShown(keyInput.isFirstResponder)
-    }
-
-    private func rebuildMoreMenu() {
-        var children: [UIMenuElement] = []
-
-        let hiddenCommands: [ToolbarCommand] = overflow.filter { (c: ToolbarCommand) -> Bool in c != .more }
-        if !hiddenCommands.isEmpty {
-            let actions: [UIAction] = hiddenCommands.map { (command: ToolbarCommand) -> UIAction in
-                UIAction(title: menuTitle(for: command), handler: { [weak self] (_: UIAction) in
-                    self?.perform(command)
-                })
-            }
-            children.append(UIMenu(title: "", options: .displayInline, children: actions))
-        }
-
-        let functionKeys: [SpecialKey] = [.f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12]
-        var functionActions: [UIAction] = []
-        for (index, key) in functionKeys.enumerated() {
-            functionActions.append(UIAction(title: "F\(index + 1)", handler: { [weak self] (_: UIAction) in
-                self?.session.press(key)
-            }))
-        }
-        children.append(UIMenu(title: "功能键 F1–F12", children: functionActions))
-
-        let otherKeys: [(String, SpecialKey)] = [("退格 ⌫", .backspace), ("向前删除 ⌦", .forwardDelete), ("空格", .space),
-                                                 ("Home", .home), ("End", .end), ("Page Up", .pageUp), ("Page Down", .pageDown)]
-        let otherActions: [UIAction] = otherKeys.map { (entry: (String, SpecialKey)) -> UIAction in
-            let key: SpecialKey = entry.1
-            return UIAction(title: entry.0, handler: { [weak self] (_: UIAction) in
-                self?.session.press(key)
-            })
-        }
-        children.append(UIMenu(title: "其他按键", children: otherActions))
-
-        children.append(UIAction(title: "把 iPhone 剪贴板发到 Mac", image: UIImage(systemName: "arrow.up.doc.on.clipboard"),
-                                 handler: { [weak self] (_: UIAction) in self?.sendLocalClipboard() }))
-        children.append(UIAction(title: "拷贝 Mac 剪贴板到 iPhone", image: UIImage(systemName: "doc.on.clipboard"),
-                                 handler: { [weak self] (_: UIAction) in self?.copyRemoteClipboard() }))
-        children.append(UIAction(title: "解除所有修饰键", image: UIImage(systemName: "command"),
-                                 handler: { [weak self] (_: UIAction) in self?.session.resetModifiers() }))
-        children.append(UIAction(title: "刷新画面", image: UIImage(systemName: "arrow.clockwise"),
-                                 handler: { [weak self] (_: UIAction) in self?.session.requestFullUpdate() }))
-        children.append(UIAction(title: "连接信息", image: UIImage(systemName: "info.circle"),
-                                 handler: { [weak self] (_: UIAction) in self?.showConnectionInfo() }))
-        toolbar.setMoreMenu(UIMenu(title: "", children: children))
-    }
-
-    private func menuTitle(for command: ToolbarCommand) -> String {
-        switch command {
-        case .left: return "← 左方向键"
-        case .right: return "→ 右方向键"
-        case .up: return "↑ 上方向键"
-        case .down: return "↓ 下方向键"
-        case .returnKey: return "回车"
-        case .command: return "⌘ Command（锁存）"
-        case .option: return "⌥ Option（锁存）"
-        case .control: return "⌃ Control（锁存）"
-        case .shift: return "⇧ Shift（锁存）"
-        default: return command.title
-        }
-    }
-
-    private func sendLocalClipboard() {
-        guard let text = UIPasteboard.general.string, !text.isEmpty else {
-            showToast("iPhone 剪贴板里没有文字")
-            return
-        }
-        guard session.state.isConnected else {
-            showToast("还没连上 Mac")
-            return
-        }
-        session.sendClipboard(text)
-        let latin1: Bool = text.unicodeScalars.allSatisfy { (s: Unicode.Scalar) -> Bool in s.value <= 0xff }
-        showToast(latin1 ? "已发到 Mac 剪贴板" : "已发到 Mac 剪贴板（中文等字符会变成 ?，这是 VNC 协议的限制）")
-    }
-
-    private func copyRemoteClipboard() {
-        guard let text = session.remoteClipboard, !text.isEmpty else {
-            showToast("还没收到 Mac 的剪贴板内容")
-            return
-        }
-        UIPasteboard.general.string = text
-        showToast("已拷贝到 iPhone 剪贴板")
-    }
-
-    private func showConnectionInfo() {
-        var lines: [String] = ["主机：\(sessionTitle)"]
-        if let info = session.serverInfo {
-            lines.append("名称：\(info.name)")
-            lines.append("协议：\(info.serverVersion.trimmingCharacters(in: .whitespacesAndNewlines))")
-            lines.append("登录方式：类型 \(info.securityType)")
-            lines.append("屏幕：\(info.width)×\(info.height)")
-        }
-        if let stats = session.statistics {
-            lines.append("收到：\(stats.bytesReceived / 1024) KB，发送：\(stats.bytesSent / 1024) KB")
-            lines.append("画面更新：\(stats.updates) 次，矩形 \(stats.rects) 个")
-            let encodings: [String] = stats.rectsByEncoding.keys.sorted().map { (k: Int32) -> String in
-                "\(SessionViewController.encodingName(k))×\(stats.rectsByEncoding[k] ?? 0)"
-            }
-            if !encodings.isEmpty { lines.append("编码：" + encodings.joined(separator: "，")) }
-            if let start = stats.connectStartedAt, let first = stats.firstUpdateAt {
-                lines.append(String(format: "首帧用时：%.2f 秒", first.timeIntervalSince(start)))
-            }
-        }
-        let alert: UIAlertController = UIAlertController(title: "连接信息", message: lines.joined(separator: "\n"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default, handler: nil))
-        topPresenter().present(alert, animated: true, completion: nil)
-    }
-
-    private static func encodingName(_ encoding: Int32) -> String {
-        switch encoding {
-        case 0: return "Raw"
-        case 1: return "CopyRect"
-        case 2: return "RRE"
-        case 5: return "Hextile"
-        case 6: return "Zlib"
-        case 7: return "Tight"
-        case 16: return "ZRLE"
-        case -239: return "光标"
-        case -223: return "改尺寸"
-        case -224: return "LastRect"
-        default: return "\(encoding)"
-        }
+    private func hideKeyboard() {
+        guard keyInput.isFirstResponder else { return }
+        keyInput.resignFirstResponder()
+        _ = becomeFirstResponder()
+        view.setNeedsLayout()
     }
 
     // MARK: - Secure entry
@@ -829,7 +749,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             } else {
                 _ = self.becomeFirstResponder()
             }
-            self.toolbar.setKeyboardShown(self.keyInput.isFirstResponder)
+            self.view.setNeedsLayout()
         }
         entry.modalPresentationStyle = .pageSheet
         if let sheet = entry.sheetPresentationController {
@@ -1129,11 +1049,12 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     }
 
     func session(_ session: SessionController, didReceiveClipboard text: String) {
-        showToast("Mac 剪贴板有新内容，可在「更多」里拷贝到 iPhone")
+        // The session controls offer no clipboard actions.
     }
 
     func session(_ session: SessionController, didChangeModifiers latch: ModifierLatch) {
-        toolbar.setModifiers(latch)
+        controls.latch = latch
+        refreshControls()
     }
 
     func session(_ session: SessionController, confirmNewHostKey fingerprint: String) async -> Bool {
@@ -1218,9 +1139,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             self.apply(self.engine.oneFingerBegan(TouchSample(location: p, timestamp: t)))
             self.apply(self.engine.oneFingerEnded(TouchSample(location: p, timestamp: t + 0.08)))
             try? await Task.sleep(nanoseconds: 300_000_000)
-            self.perform(ToolbarCommand.shift)
+            self.perform(ControlAction.modifier(.shift))
             self.session.typeText("duo VNC 1+1=2")
-            self.perform(ToolbarCommand.returnKey)
+            self.session.press(SpecialKey.returnKey)
             _ = self.session.typeSecret("p@ss", thenReturn: false)
             try? await Task.sleep(nanoseconds: 300_000_000)
             // Leave the loupe on screen for the screenshot.
@@ -1285,11 +1206,33 @@ extension SessionViewController: GestureScriptHost {
             return pieces.filter { $0.width >= 44 && $0.height >= 44 }
                 .max { $0.width * $0.height < $1.width * $1.height }.map(center)
         }
-        if name.hasPrefix("button:"), let frame = layout.buttons.frames[String(name.dropFirst(7))] {
-            let origin: CGPoint = layout.screen.toolbarFrame.origin
-            return center(frame.offsetBy(dx: origin.x, dy: origin.y))
+        if name.hasPrefix("button:") {
+            // A key of the toolbar or of the open category row, by `ControlAction.id`.
+            let id: String = String(name.dropFirst(7))
+            for container in [toolbar, categoryRow] where !container.isHidden {
+                if let key = container.keys.first(where: { $0.action.id == id }) {
+                    return center(key.convert(key.bounds, to: rootView))
+                }
+            }
         }
         return nil
+    }
+
+    func scriptStripKey(_ name: String) -> UIControl? {
+        guard name.hasPrefix("strip:"), keyInput.isFirstResponder else { return nil }
+        let id: String = String(name.dropFirst(6))
+        return (KeyStripContent.scrolling + KeyStripContent.pinned).first { $0.id == id }.flatMap { keyStrip.key(for: $0) }
+    }
+
+    func scriptProbe(_ name: String) -> String {
+        switch name {
+        case "cursor-visible":
+            return String(desktopView.bounds.contains(engine.cursorViewPoint))
+        case "zoom":
+            return ZoomSteps.label(engine.viewport.zoomRelativeToFit)
+        default:
+            return "unknown"
+        }
     }
 
     func scriptAcceptsPointerTouch(at point: CGPoint) -> Bool {

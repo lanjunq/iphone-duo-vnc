@@ -4,7 +4,7 @@ import Testing
 @testable import DuoVNCKit
 
 @Suite struct SessionLayoutTests {
-    let items = ToolbarCommand.layoutItems
+    let items = ToolbarItem.layoutItems
     let aspect: CGFloat = 16.0 / 9.0
 
     /// Button frames in container coordinates.
@@ -44,7 +44,7 @@ import Testing
                                    items: items)
         check(s)
         #expect(!s.isLaptopPosture)
-        #expect(s.buttons.hidden.isEmpty)
+        #expect(s.buttons.fits)
         #expect(s.touchpadRects.isEmpty)
         let band = s.buttons.band.offsetBy(dx: s.screen.toolbarFrame.minX, dy: s.screen.toolbarFrame.minY)
         #expect(s.displayRect == CGRect(x: 0, y: 0, width: 669, height: band.minY - SessionLayout.touchpadGap))
@@ -63,8 +63,8 @@ import Testing
                                    items: items)
         check(s)
         #expect(s.touchpadRects.isEmpty)
-        #expect(s.buttons.hidden.isEmpty)
-        #expect(s.buttons.lanes == 2)
+        #expect(s.buttons.fits)
+        #expect(s.buttons.lanes == 1)
         #expect(s.displayRect.width == 951)
     }
 
@@ -75,8 +75,8 @@ import Testing
                                          obstructedRects: occlusions, remoteAspectRatio: aspect),
                                    items: items)
         check(s, obstructions: occlusions)
-        #expect(s.buttons.hidden.isEmpty)
-        #expect(s.buttons.lanes == 3)
+        #expect(s.buttons.fits)
+        #expect(s.buttons.lanes == 1)
         // Buttons reach into the former safe-area column.
         #expect(buttons(s).map { $0.maxX }.max()! > 382)
         // The display area runs to the top and right screen edges, the camera corner included.
@@ -181,20 +181,17 @@ import Testing
         #expect(wide.fitRect.contains(inside))
     }
 
-    @Test func outerLandscapeKeepsEssentialButtons() {
+    @Test func outerLandscapeTakesTheSideColumnAndTheLargerDesktop() {
         let occlusions = [CGRect(x: 29, y: 29, width: 37, height: 37), CGRect(x: 0, y: 0, width: 84, height: 82)]
         let s = SessionLayout.make(.init(bounds: CGRect(x: 0, y: 0, width: 678, height: 466),
                                          safeAreaInsets: LayoutInsets(top: 0, left: 84, bottom: 34, right: 0),
                                          obstructedRects: occlusions, remoteAspectRatio: aspect),
                                    items: items)
         check(s, obstructions: occlusions)
-        #expect(s.screen.axis == .bottom)
-        #expect(s.buttons.frames.count >= 12)
-        // ⌘ is the first key to give way to 锁定 in this single row.
-        for essential in ["click", "rightClick", "keyboard", "password", "lock", "disconnect", "more",
-                          "escape", "returnKey", "tab"] {
-            #expect(s.buttons.frames[essential] != nil)
-        }
+        // With five positions both bars fit every key, so the larger desktop wins: a column on the right.
+        #expect(s.screen.axis == .side)
+        #expect(s.buttons.fits)
+        #expect(s.fitRect.width > 615)
     }
 
     @Test func subtractAndMerge() {

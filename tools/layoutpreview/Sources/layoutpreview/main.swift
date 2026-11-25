@@ -76,7 +76,7 @@ for c in configs {
     let bounds = CGRect(origin: .zero, size: c.size)
     let input = LayoutEngine.Input(bounds: bounds, safeAreaInsets: c.safe, obstructedRects: c.occlusions,
                                    remoteAspectRatio: 16.0 / 9.0)
-    let session = SessionLayout.make(input, divisions: c.divisions, items: ToolbarCommand.layoutItems)
+    let session = SessionLayout.make(input, divisions: c.divisions, items: ToolbarItem.layoutItems)
     let out = session.screen
     let placement = session.buttons
     ctx.saveGState()
@@ -98,13 +98,12 @@ for c in configs {
     text("Mac 桌面 16:9", in: screen, size: 18, color: CGColor(gray: 1, alpha: 0.95))
     text("\(Int(fit.width))×\(Int(fit.height)) pt", in: screen.offsetBy(dx: 0, dy: 24), size: 13, color: CGColor(gray: 1, alpha: 0.8))
     // Toolbar buttons from the real ToolbarLayout.
-    for command in ToolbarCommand.allCases {
-        guard let f = placement.frames[command.rawValue] else { continue }
+    for item in ToolbarItem.allCases {
+        guard let f = placement.frames[item.rawValue] else { continue }
         let r = f.offsetBy(dx: out.toolbarFrame.minX, dy: out.toolbarFrame.minY)
-        let fill: CGColor = command == .click ? CGColor(red: 0.04, green: 0.52, blue: 1, alpha: 1)
-            : command == .disconnect ? CGColor(red: 0.55, green: 0.12, blue: 0.12, alpha: 1) : CGColor(gray: 0.24, alpha: 1)
+        let fill: CGColor = item == .disconnect ? CGColor(red: 0.55, green: 0.12, blue: 0.12, alpha: 1) : CGColor(gray: 0.24, alpha: 1)
         rounded(r, 10, fill: fill)
-        text(command.title, in: r, size: min(15, r.height * 0.42), color: CGColor(gray: 1, alpha: 1))
+        text(item.rawValue, in: r, size: min(15, r.height * 0.42), color: CGColor(gray: 1, alpha: 1))
     }
     for o in c.occlusions {
         ctx.setFillColor(CGColor(red: 0.9, green: 0.2, blue: 0.2, alpha: 0.6)); ctx.fill(o)
@@ -113,11 +112,11 @@ for c in configs {
         ctx.setFillColor(CGColor(red: 1, green: 0.75, blue: 0, alpha: 0.9)); ctx.fill(d)
     }
     ctx.restoreGState()
-    if !placement.hidden.isEmpty {
-        text("收进「更多」: \(placement.hidden.count) 个", in: CGRect(x: x, y: origin.y + c.size.height + 4, width: c.size.width, height: 22),
+    if !placement.fits {
+        text("按键小于 44 pt", in: CGRect(x: x, y: origin.y + c.size.height + 4, width: c.size.width, height: 22),
              size: 12, color: CGColor(gray: 0.3, alpha: 1))
     }
-    print("\(c.title): desktop \(out.desktopFrame) toolbar \(out.toolbarFrame) axis \(out.axis) lanes \(placement.lanes) band \(placement.band) hidden \(placement.hidden) touchpad \(session.touchpadRects)")
+    print("\(c.title): desktop \(out.desktopFrame) toolbar \(out.toolbarFrame) axis \(out.axis) lanes \(placement.lanes) band \(placement.band) fits \(placement.fits) touchpad \(session.touchpadRects)")
     x += c.size.width + gap
 }
 

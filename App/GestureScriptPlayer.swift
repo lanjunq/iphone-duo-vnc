@@ -25,8 +25,14 @@ protocol GestureScriptHost: AnyObject {
     /// True once input reaches the server and nothing is waiting in the pacer.
     var scriptInputIdle: Bool { get }
     var scriptInputReady: Bool { get }
-    /// Center of an anchor: `desktop`, `touchpad`, `button:<command>`; nil if it is not on screen.
+    /// Center of an anchor: `desktop`, `touchpad`, `button:<ControlAction.id>` (a toolbar or category
+    /// row key); nil if it is not on screen.
     func scriptAnchor(_ name: String) -> CGPoint?
+    /// A key of the strip above the soft keyboard (`strip:<ControlAction.id>`), which lives in the
+    /// keyboard's window rather than under the root view, so it is tapped directly.
+    func scriptStripKey(_ name: String) -> UIControl?
+    /// The answer to a probe (`GestureScenario.probes`).
+    func scriptProbe(_ name: String) -> String
     /// Whether a touch landing at `point` would reach the pointer recognizers.
     func scriptAcceptsPointerTouch(at point: CGPoint) -> Bool
     func scriptOneFinger(_ state: UIGestureRecognizer.State, at point: CGPoint, timestamp: TimeInterval)
@@ -42,6 +48,7 @@ private struct ScriptPlayback: Decodable {
         var name: String
         var setup: [ScriptEvent]
         var gesture: [ScriptEvent]
+        var probes: [String]?
     }
     var scenarios: [Scenario]
 }
@@ -110,7 +117,8 @@ final class GestureScriptPlayer {
             guard let host else { return }
             let all: [ScriptEvent] = scenario.setup + scenario.gesture
             var missing: [String] = []
-            for name in Set(all.map(\.at)) {
+            // Keys of a category row or the key strip appear during the scenario; they are found when tapped.
+            for name in Set(all.map(\.at)) where !name.hasPrefix("strip:") && !name.hasPrefix("button:") {
                 if let p = host.scriptAnchor(name) { anchors[name] = p } else { missing.append(name) }
             }
             if !missing.isEmpty {
@@ -125,6 +133,9 @@ final class GestureScriptPlayer {
             await play(scenario.gesture)
             await waitIdle()
             host.scriptMarker("gesture-script end \(scenario.name)")
+            for probe in scenario.probes ?? [] {
+                host.scriptMarker("gesture-script probe \(scenario.name) \(probe)=\(host.scriptProbe(probe))")
+            }
             GestureScriptPlayer.log("\(scenario.name): played")
         }
         await waitIdle()
@@ -152,6 +163,7 @@ final class GestureScriptPlayer {
         case none
         case pointer
         case control(UIControl)
+        case stripKey(UIControl)
     }
 
     private var oneFinger: OneFingerTarget = .none
@@ -174,7 +186,7 @@ final class GestureScriptPlayer {
     }
 
     private func point(_ e: ScriptEvent, dx: Double = 0) -> CGPoint {
-        let a: CGPoint = anchors[e.at] ?? .zero
+        let a: CGPoint = anchors[e.at] ?? host?.scriptAnchor(e.at) ?? .zero
         return CGPoint(x: a.x + CGFloat(e.x + dx), y: a.y + CGFloat(e.y))
     }
 
@@ -193,7 +205,10 @@ final class GestureScriptPlayer {
         let phase: UIGestureRecognizer.State = state(e.phase)
         switch e.kind {
         case "one":
-            if phase == .began {
+            if phase == .began, e.at.hasPrefix("strip:") {
+                // The strip is not under the root view: a tap on its key is delivered to the key.
+                oneFinger = host.scriptStripKey(e.at).map { OneFingerTarget.stripKey($0) } ?? .none
+            } else if phase == .began {
                 if host.scriptAcceptsPointerTouch(at: p) {
                     oneFinger = .pointer
                 } else if let control = host.scriptRootView.hitTest(p, with: nil) as? UIControl, control.isEnabled {
@@ -209,6 +224,8 @@ final class GestureScriptPlayer {
                 if phase == .ended && control.bounds.contains(control.convert(p, from: host.scriptRootView)) {
                     control.sendActions(for: .touchUpInside)
                 }
+            case .stripKey(let control):
+                if phase == .ended && control.isEnabled { control.sendActions(for: .touchUpInside) }
             case .none:
                 break
             }
