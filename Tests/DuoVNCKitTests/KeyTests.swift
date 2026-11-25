@@ -114,6 +114,17 @@ private func syms(_ s: Unicode.Scalar) -> [UInt32] { KeyMapper.keysyms(for: s) }
         #expect(KeyMapper.keysyms(for: "q\u{301}") == [0x71, 0x0100_0301])
     }
 
+    @Test func dictatedTextKeepsItsOrder() {
+        // What the dictation panel sends: English, Chinese, line breaks (both kinds) and emoji, in order.
+        let ev = KeyMapper.keystrokes(for: "Hi 你好\n第二行。\r\nOK 👍")
+        let expected: [KeyEvent] = [0x48, 0x69, 0x20, 0x0100_4f60, 0x0100_597d, 0xff0d,
+                                    0x0100_7b2c, 0x0100_4e8c, 0x0100_884c, 0x0100_3002, 0xff0d,
+                                    0x4f, 0x4b, 0x20, 0x0100_d83d, 0x0100_dc4d].flatMap(downUp)
+        #expect(ev == expected)
+        // A text view's attachment placeholder (dictation still in progress) types nothing.
+        #expect(KeyMapper.keystrokes(for: "a\u{fffc}b") == downUp(0x61) + downUp(0x62))
+    }
+
     @Test func groupsDropUntypeable() {
         let g = KeyMapper.keystrokeGroups(for: "a\u{0}b")
         #expect(g == [downUp(0x61), downUp(0x62)])

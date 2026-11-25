@@ -40,8 +40,8 @@ public extension SessionControllerDelegate {
 ///
 /// Runs on the main actor; the RFB client does its I/O on its own tasks. Every connection attempt has
 /// a generation number, and callbacks from an older attempt are ignored, so suspend/resume/retry can
-/// never mix two connections. Secrets passed to `typeSecret` are only turned into key events; they
-/// are never logged, stored, or sent as clipboard text.
+/// never mix two connections. Text passed to `typeEntry` (passwords, dictation) is only turned into key
+/// events; it is never logged, stored, or sent as clipboard text.
 @MainActor
 public final class SessionController {
     public let endpoint: SessionEndpoint
@@ -562,10 +562,11 @@ public final class SessionController {
         modifiers = latch
     }
 
-    /// Types a secret (password / one-time code) without latched modifiers, optionally followed by
-    /// Return. Returns false (and sends nothing) when not connected. The text is never logged.
+    /// Types the text of an entry sheet (password, one-time code, dictation) as it is, without latched
+    /// modifiers: one keypress per character, line breaks as Return, optionally followed by Return.
+    /// Returns false (and sends nothing) when not connected or locked. The text is never logged.
     @discardableResult
-    public func typeSecret(_ text: String, thenReturn: Bool) -> Bool {
+    public func typeEntry(_ text: String, thenReturn: Bool) -> Bool {
         guard state.isConnected, client != nil, !isInputLocked else { return false }
         send(KeyMapper.keystrokes(for: text, shiftStrategy: shiftStrategy))
         if thenReturn { send(KeyMapper.keystroke(for: .returnKey)) }

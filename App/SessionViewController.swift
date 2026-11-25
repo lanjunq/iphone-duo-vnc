@@ -92,6 +92,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     private var isShutDown: Bool = false
     private var hasConnectedOnce: Bool = false
     private var toastGeneration: Int = 0
+    /// The dictation panel's unsent text, kept while this screen lives; never written to disk.
+    private var dictationDraft: String = ""
 
     private let notificationFeedback: UINotificationFeedbackGenerator = UINotificationFeedbackGenerator()
 
@@ -440,6 +442,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             hideKeyboard()
         case .password:
             presentSecureEntry()
+        case .dictation:
+            presentDictation()
         case .zoomOut, .zoomIn:
             pointer.zoomStep(in: action == .zoomIn)
         case .toggleLock:
@@ -506,17 +510,40 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         view.setNeedsLayout()
     }
 
-    // MARK: - Secure entry
+    // MARK: - Entry sheets (password, dictation)
 
     private func presentSecureEntry() {
         guard !session.isInputLocked else { return }
-        let keyboardWasShown: Bool = keyInput.isFirstResponder
         let entry: SecureEntryViewController = SecureEntryViewController()
         entry.onSend = { [weak self] (text: String, pressReturn: Bool) -> Bool in
             guard let self = self else { return false }
-            return self.session.typeSecret(text, thenReturn: pressReturn)
+            return self.session.typeEntry(text, thenReturn: pressReturn)
         }
-        entry.onDismiss = { [weak self] in
+        entry.onDismiss = focusRestorer()
+        presentEntrySheet(entry)
+    }
+
+    /// The dictation panel, holding the draft left from the last time it closed (this screen only).
+    private func presentDictation() {
+        guard !session.isInputLocked else { return }
+        let panel: DictationViewController = DictationViewController(draft: dictationDraft)
+        panel.onSend = { [weak self] (text: String, pressReturn: Bool) -> Bool in
+            guard let self = self else { return false }
+            return self.session.typeEntry(text, thenReturn: pressReturn)
+        }
+        let restoreFocus: () -> Void = focusRestorer()
+        panel.onDismiss = { [weak self] (draft: String) in
+            self?.dictationDraft = draft
+            restoreFocus()
+        }
+        presentEntrySheet(panel)
+    }
+
+    /// What an entry sheet does when it closes: gives focus back to the soft keyboard if it was up,
+    /// otherwise to the session screen (hardware keyboard).
+    private func focusRestorer() -> () -> Void {
+        let keyboardWasShown: Bool = keyInput.isFirstResponder
+        return { [weak self] in
             guard let self = self else { return }
             if keyboardWasShown {
                 _ = self.keyInput.becomeFirstResponder()
@@ -525,6 +552,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             }
             self.view.setNeedsLayout()
         }
+    }
+
+    private func presentEntrySheet(_ entry: UIViewController) {
         entry.modalPresentationStyle = .pageSheet
         if let sheet = entry.sheetPresentationController {
             sheet.detents = [UISheetPresentationController.Detent.medium(), UISheetPresentationController.Detent.large()]

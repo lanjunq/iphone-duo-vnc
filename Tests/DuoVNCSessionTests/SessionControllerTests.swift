@@ -145,7 +145,7 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         c.inputWarmup = 30
         c.start()
         #expect(await waitUntil { d.updates > 0 })
-        #expect(c.typeSecret("hunter2", thenReturn: true))
+        #expect(c.typeEntry("hunter2", thenReturn: true))
         #expect(c.pacer.pendingCount == 16)
         c.suspend()
         #expect(c.pacer.pendingCount == 0)            // a password is never replayed into the next session
@@ -198,7 +198,7 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         #expect(await waitUntil { d.updates > 0 })
         c.tapModifier(.control)
         c.tapModifier(.control)                       // locked ⌃
-        #expect(c.typeSecret("P1", thenReturn: true))
+        #expect(c.typeEntry("P1", thenReturn: true))
         let s = server(of: c)!
         #expect(await waitUntil { keyEvents(s).count >= 6 })
         #expect(keyEvents(s) == [
@@ -212,12 +212,27 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         c.close()
     }
 
+    @Test func dictationArrivesInOrderAsKeys() async {
+        let (c, d) = make(smallMock())
+        c.start()
+        #expect(await waitUntil { d.updates > 0 })
+        #expect(c.typeEntry("a中\n😀", thenReturn: true))
+        let s = server(of: c)!
+        let expected: [KeyEvent] = [0x61, 0x0100_4e2d, 0xff0d, 0x0100_d83d, 0x0100_de00, 0xff0d].flatMap { k in
+            [KeyEvent(keysym: k, down: true), KeyEvent(keysym: k, down: false)]
+        }
+        #expect(await waitUntil { keyEvents(s).count >= expected.count })
+        #expect(keyEvents(s) == expected)
+        #expect(!s.receivedEvents.contains { if case .cutText = $0 { return true } else { return false } })
+        c.close()
+    }
+
     @Test func explicitShiftStrategy() async {
         let (c, d) = make(smallMock())
         c.shiftStrategy = .explicitShift
         c.start()
         #expect(await waitUntil { d.updates > 0 })
-        c.typeSecret("A", thenReturn: false)
+        c.typeEntry("A", thenReturn: false)
         let s = server(of: c)!
         #expect(await waitUntil { keyEvents(s).count >= 4 })
         #expect(keyEvents(s) == [KeyEvent(keysym: 0xffe1, down: true), KeyEvent(keysym: 0x41, down: true),
@@ -227,7 +242,7 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
 
     @Test func inputDroppedWhileNotConnected() async {
         let (c, _) = make(smallMock())
-        #expect(!c.typeSecret("x", thenReturn: false))
+        #expect(!c.typeEntry("x", thenReturn: false))
         c.tapModifier(.shift)
         c.typeText("abc")                              // not connected: one-shot not consumed
         #expect(c.modifiers.state(of: .shift) == .oneShot)
@@ -437,7 +452,7 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         c.typeText("abc")
         c.press(.escape)
         c.sendKeyEvents([KeyEvent(keysym: 0x61, down: true)])
-        #expect(!c.typeSecret("pw", thenReturn: true))
+        #expect(!c.typeEntry("pw", thenReturn: true))
         c.sendClipboard("x")
         c.tapModifier(.command)
         #expect(c.modifiers.state(of: .command) == .off)

@@ -429,7 +429,7 @@ final class PointerInputController: NSObject, UIGestureRecognizerDelegate {
             perform(ControlAction.modifier(.shift))
             self.session.typeText("duo VNC 1+1=2")
             self.session.press(SpecialKey.returnKey)
-            _ = self.session.typeSecret("p@ss", thenReturn: false)
+            _ = self.session.typeEntry("p@ss", thenReturn: false)
             try? await Task.sleep(nanoseconds: 300_000_000)
             // Leave the loupe on screen for the screenshot.
             self.slowStroke(CGVector(dx: 40, dy: 20), from: CGPoint(x: 20, y: 20), lift: false)

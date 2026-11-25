@@ -90,6 +90,8 @@ public enum KeyMapper {
     /// - `\n`, `\r` → Return; `\t` → Tab; backspace (0x08) → BackSpace; escape (0x1b) → Escape;
     /// - printable Latin-1 (0x20–0x7e, 0xa0–0xff) → the code point itself;
     /// - other C0/C1 control characters and DEL → none (not typeable);
+    /// - U+FFFC (object replacement: the placeholder a text view holds for an attachment, such as
+    ///   dictation still in progress) → none;
     /// - the rest of the Basic Multilingual Plane (CJK, CJK punctuation, full-width forms...) →
     ///   the Unicode keysym `0x01000000 + scalar`;
     /// - beyond it (emoji...) → one Unicode keysym per UTF-16 surrogate, high then low. The macOS
@@ -103,7 +105,7 @@ public enum KeyMapper {
         case 0x08: return [SpecialKey.backspace.keysym]
         case 0x1b: return [SpecialKey.escape.keysym]
         case 0x20...0x7e, 0xa0...0xff: return [v]
-        case 0x00...0x1f, 0x7f...0x9f: return []
+        case 0x00...0x1f, 0x7f...0x9f, 0xfffc: return []
         default: return scalar.utf16.map { (unit: UInt16) -> UInt32 in 0x0100_0000 + UInt32(unit) }
         }
     }

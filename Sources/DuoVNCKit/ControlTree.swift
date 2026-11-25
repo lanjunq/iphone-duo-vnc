@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Toolbar, left to right: 手势 ▸ | 键盘 ▸ | ⊖ ⊕ | 锁定 | 断开
 /// - 手势 ▸ 单击 双击 右键 上滑 下滑
-/// - 键盘 ▸ 键盘 密码
+/// - 键盘 ▸ 键盘 密码 口述
 /// With the soft keyboard up, the key strip above it has the keys typing needs that the phone's
 /// keyboard lacks (`KeyStripContent`).
 public enum ToolbarItem: String, CaseIterable, Sendable {
@@ -61,7 +61,7 @@ public enum ControlCategory: String, CaseIterable, Sendable {
     public var actions: [ControlAction] {
         switch self {
         case .gestures: return [.click, .doubleClick, .rightClick, .swipeUp, .swipeDown]
-        case .keyboard: return [.showKeyboard, .password]
+        case .keyboard: return [.showKeyboard, .password, .dictation]
         }
     }
 }
@@ -77,6 +77,8 @@ public enum ControlAction: Hashable, Sendable {
     case swipeDown
     // 键盘
     case showKeyboard, password
+    /// The dictation panel: a draft typed, pasted or dictated on the phone, sent as key presses.
+    case dictation
     // Toolbar
     case toggleCategory(ControlCategory)
     case zoomOut, zoomIn, toggleLock, disconnect
@@ -107,9 +109,9 @@ public enum ControlAction: Hashable, Sendable {
         }
     }
 
-    /// Whether the action's category row closes after it: the keyboard and the password field take
-    /// over the screen; pointer actions and swipes may be repeated, so the row stays.
-    public var closesCategory: Bool { self == .showKeyboard || self == .password }
+    /// Whether the action's category row closes after it: the keyboard, the password field and the
+    /// dictation panel take over the screen; pointer actions and swipes may be repeated, so the row stays.
+    public var closesCategory: Bool { self == .showKeyboard || self == .password || self == .dictation }
 
     /// Whether the action works while input is locked (view-only mode): unlocking, disconnecting,
     /// and the local zoom (it sends nothing to the Mac).
@@ -236,6 +238,7 @@ public struct ToolbarState: Equatable, Sendable {
         case .swipeDown: return KeyLabel(name: "下滑", symbol: "arrow.down", text: "下滑")
         case .showKeyboard: return .text("键盘")
         case .password: return .text("密码")
+        case .dictation: return .text("口述")
         case .zoomOut: return .symbol("minus.magnifyingglass", "缩小")
         case .zoomIn: return .symbol("plus.magnifyingglass", "放大")
         case .toggleLock: return inputLocked ? .symbol("lock.fill", "已锁定") : .symbol("lock.open", "锁定")
