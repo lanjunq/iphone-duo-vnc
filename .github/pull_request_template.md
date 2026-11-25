@@ -12,5 +12,13 @@
 - [ ] `scripts/test.sh` passes
 - [ ] `scripts/typecheck-app.sh` passes (if `App/` changed)
 - [ ] Tried in the simulator or on a device (if UI changed): <!-- what you checked -->
+- [ ] Screenshot matrix attached below (if UI or layout changed)
 
 <!-- Paste the relevant test output or describe what you verified. -->
+
+## Screenshot matrix
+
+<!-- Required when the change touches UI or layout (App/, LayoutEngine, FoldLayout, ToolbarLayout,
+Viewport). Generate it with scripts/screenshot-matrix.sh (closed, half open and open × portrait and
+landscape × host list and session) and attach out/screenshots/<label>/overview.png, for example
+`gh pr edit <number> --attach out/screenshots/<label>/overview.png`. Otherwise write "No UI change". -->

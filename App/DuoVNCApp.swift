@@ -13,3 +13,26 @@ struct DuoVNCApp: App {
         }
     }
 }
+
+#if DEBUG
+import UIKit
+
+/// Development aid for `scripts/screenshot-matrix.sh`: `-DuoVNCOrientation portrait|landscape` asks the
+/// scene for that interface orientation, because `simctl` / `devicectl` cannot rotate the simulator.
+/// Debug builds only.
+@MainActor
+enum DebugOrientation {
+    static func apply(to scene: UIWindowScene?) {
+        let mask: UIInterfaceOrientationMask
+        switch UserDefaults.standard.string(forKey: "DuoVNCOrientation") {
+        case "portrait": mask = .portrait
+        case "landscape": mask = .landscapeRight
+        default: return
+        }
+        let target: UIWindowScene? = scene ?? UIApplication.shared.connectedScenes.compactMap { (s: UIScene) -> UIWindowScene? in s as? UIWindowScene }.first
+        target?.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { (error: Error) in
+            print("DuoVNCOrientation: \(error)")
+        }
+    }
+}
+#endif

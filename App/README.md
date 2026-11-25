@@ -70,6 +70,16 @@ xcrun simctl install booted build/DerivedData/Build/Products/Debug-iphonesimulat
 xcrun simctl launch booted com.lanjunq.duovnc -DuoVNCDemo
 ```
 
+With several agents or worktrees, give each its own simulator: `zsh scripts/sim.sh boot` creates (once)
+and boots an iPhone Duo simulator named after the worktree and prints its UDID; use that instead of
+`booted`. `zsh scripts/screenshot-matrix.sh` shoots every fold posture × orientation × screen into one
+labelled overview image (usage at the top of the script).
+
+Two more Debug-only launch arguments serve those scripts: `-DuoVNCOrientation portrait|landscape` asks
+for that interface orientation (simctl cannot rotate the simulator), and `-DuoVNCLayoutLog` prints each
+distinct session layout (bounds, scale, safe area, fold and camera regions, desktop and toolbar frames)
+to stdout, which `simctl launch --stdout=<file>` captures.
+
 Debug builds can also connect straight to a server without touching the screen, which is useful in the
 simulator: launch with the environment variables `DUOVNC_AUTO_HOST`, `DUOVNC_AUTO_USER`,
 `DUOVNC_AUTO_PASS` and optionally `DUOVNC_AUTO_KEY` (the pinned key fingerprint), each prefixed with

@@ -13,11 +13,13 @@ struct Config {
     var divisions: [CGRect]
 }
 
+// Sizes in points as measured in the Xcode 27.2 iPhone Duo simulator (scale 3). The fold division is
+// inferred from a simulator screenshot of the session at a 100° hinge angle (the toolbar starts at 495).
 let configs: [Config] = [
-    Config(title: "内屏横放 890×626", size: CGSize(width: 890, height: 626), divisions: []),
-    Config(title: "内屏竖放 626×890", size: CGSize(width: 626, height: 890), divisions: []),
-    Config(title: "半折（笔记本姿态）626×890", size: CGSize(width: 626, height: 890),
-           divisions: [CGRect(x: 0, y: 441, width: 626, height: 8)]),
+    Config(title: "内屏横放 951×669", size: CGSize(width: 951, height: 669), divisions: []),
+    Config(title: "内屏竖放 669×951", size: CGSize(width: 669, height: 951), divisions: []),
+    Config(title: "半折（笔记本姿态）669×951", size: CGSize(width: 669, height: 951),
+           divisions: [CGRect(x: 0, y: 456, width: 669, height: 39)]),
     Config(title: "外屏竖放 466×678", size: CGSize(width: 466, height: 678), divisions: []),
     Config(title: "外屏横放 678×466", size: CGSize(width: 678, height: 466), divisions: []),
 ]

@@ -182,6 +182,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
         impact.prepare()
         session.start()
+        #if DEBUG
+        DebugOrientation.apply(to: view.window?.windowScene)
+        #endif
     }
 
     override var canBecomeFirstResponder: Bool { true }
@@ -246,7 +249,31 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         toolbar.configure(axis: output.axis, keepOut: keepOut)
         apply(engine.setViewSize(desktopView.bounds.size))
         layoutToast()
+        #if DEBUG
+        logLayout(insets: insets, regions: regions, output: output)
+        #endif
     }
+
+    #if DEBUG
+    private var lastLayoutLog: String = ""
+
+    /// Development aid (`-DuoVNCLayoutLog`): prints one line per distinct layout to stdout, for
+    /// `scripts/screenshot-matrix.sh` (captured with `simctl launch --stdout`). Points, view coordinates.
+    private func logLayout(insets: UIEdgeInsets, regions: ReservedLayoutRegions, output: LayoutEngine.Output) {
+        guard ProcessInfo.processInfo.arguments.contains("-DuoVNCLayoutLog") else { return }
+        func r(_ c: CGRect) -> String { "\(Int(c.minX)),\(Int(c.minY)) \(Int(c.width))x\(Int(c.height))" }
+        let scale: CGFloat = view.window?.screen.scale ?? 0
+        let line: String = "layout bounds=\(Int(view.bounds.width))x\(Int(view.bounds.height)) scale=\(scale)"
+            + " safe=\(Int(insets.top)),\(Int(insets.left)),\(Int(insets.bottom)),\(Int(insets.right))"
+            + " divisions=[\(regions.divisions.map(r).joined(separator: "; "))]"
+            + " occlusions=[\(regions.occlusions.map(r).joined(separator: "; "))]"
+            + " axis=\(output.axis) desktop=\(r(output.desktopFrame)) toolbar=\(r(output.toolbarFrame))"
+        guard line != lastLayoutLog else { return }
+        lastLayoutLog = line
+        print(line)
+        fflush(stdout)
+    }
+    #endif
 
     // MARK: - Pointer
 
