@@ -20,9 +20,9 @@ fi
 xcodegen generate
 # The destination must be the device itself: a generic iOS build leaves the device out of the
 # provisioning profile and the install then fails with 0xe8008012.
-xcodebuild -project DuoVNC.xcodeproj -scheme DuoVNC -configuration Debug -destination "id=$DEVICE" \
+xcodebuild -project DuoVNC.xcodeproj -scheme DuoVNC -configuration ${DUOVNC_CONFIG:-Release} -destination "id=$DEVICE" \
   -derivedDataPath build/DerivedData -allowProvisioningUpdates -allowProvisioningDeviceRegistration build \
   | grep -E 'error|BUILD' || true
-APP=build/DerivedData/Build/Products/Debug-iphoneos/DuoVNC.app
+APP=build/DerivedData/Build/Products/${DUOVNC_CONFIG:-Release}-iphoneos/DuoVNC.app
 echo "profile expires: $(security cms -D -i "$APP/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw -)"
 xcrun devicectl device install app --device "$DEVICE" "$APP" | grep -E 'App installed|bundleID|ERROR|Reason|Suggestion'

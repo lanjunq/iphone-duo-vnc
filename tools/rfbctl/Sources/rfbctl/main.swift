@@ -59,9 +59,17 @@ let env = loadEnv(args[1])
 guard let user = env["DUOVNC_USER"], let pass = env["DUOVNC_PASS"] else { print("env file needs DUOVNC_USER/DUOVNC_PASS"); exit(64) }
 let cfg = RFBClientConfiguration.standard(host: args[0], credential: .macAccount(username: user, password: pass))
 let client = RFBClient(configuration: cfg)
+final class UpdateLog: @unchecked Sendable {
+    let lock = NSLock()
+    var updates: [(at: Date, pixels: Int)] = []
+}
+let updateLog = UpdateLog()
 let events = Task {
     for await e in client.events {
         switch e {
+        case .framebufferUpdated(let rects):
+            let px = rects.reduce(0) { $0 + $1.width * $1.height }
+            updateLog.lock.withLock { updateLog.updates.append((Date(), px)) }
         case .cursorChanged(let c): print("event: cursor \(c.width)x\(c.height)")
         case .desktopResized(let w, let h): print("event: resized \(w)x\(h)")
         case .closed(let err): print("event: closed \(String(describing: err))")
@@ -100,6 +108,20 @@ for op in args.dropFirst(2) {
             client.sendPointer(x: x, y: y, buttons: [])
             await pause(0.08)
         }
+    case "measure":
+        // Click, then report when framebuffer updates arrive (latency from the button press).
+        let (x, y, _) = xy(arg)
+        client.sendPointer(x: x, y: y, buttons: [])
+        await pause(0.3)
+        updateLog.lock.withLock { updateLog.updates.removeAll() }
+        let t0 = Date()
+        client.sendPointer(x: x, y: y, buttons: .left)
+        await pause(0.08)
+        client.sendPointer(x: x, y: y, buttons: [])
+        await pause(2.0)
+        let ups = updateLog.lock.withLock { updateLog.updates }
+        let parts = ups.map { String(format: "%.0fms(%dpx)", $0.at.timeIntervalSince(t0) * 1000, $0.pixels) }
+        print("measure \(x),\(y): \(ups.count) updates in 2s: \(parts.prefix(8).joined(separator: " "))")
     case "scroll":
         let (x, y, dy) = xy(arg); client.sendScroll(x: x, y: y, deltaX: 0, deltaY: dy, buttons: [])
     case "type", "typeshift":
