@@ -42,12 +42,14 @@ fi
 xcrun simctl install "$UDID" build/DerivedData/Build/Products/Debug-iphonesimulator/DuoVNC.app || die "install failed"
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
 
-PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 PASS=$(openssl rand -hex 4)
-RFBMOCK_VNC_PASSWORD=$PASS "$RFBMOCK" serve --port "$PORT" --cursor-before-picture > $STATE/rfbmock.log 2>&1 &
+# rfbmock picks its own port (--port 0): a port chosen here could be taken before rfbmock binds it.
+RFBMOCK_VNC_PASSWORD=$PASS "$RFBMOCK" serve --port 0 --cursor-before-picture > $STATE/rfbmock.log 2>&1 &
 SERVER_PID=$!
 for i in {1..300}; do grep -q serving $STATE/rfbmock.log 2> /dev/null && break; sleep 0.1; done
 grep -q serving $STATE/rfbmock.log || { cat $STATE/rfbmock.log; die "rfbmock did not start"; }
+PORT=$(sed -nE 's/.*serving .* on 127\.0\.0\.1:([0-9]+) .*/\1/p' $STATE/rfbmock.log | head -1)
+[ -n "$PORT" ] || { cat $STATE/rfbmock.log; die "cannot read rfbmock's port"; }
 
 # Waits up to 30 s, from time $2, for the app (process $APP_PID) to report its overlay gone (the Debug
 # build logs "DuoVNC overlay none" when it believes the desktop is live), then checks a screenshot of
