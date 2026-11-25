@@ -86,6 +86,9 @@ public final class SessionController {
     public var statistics: RFBStatistics? { client?.statistics }
     /// Last clipboard text received from the Mac.
     public private(set) var remoteClipboard: String?
+    /// Performance numbers for the stats overlay; nil, and nothing is recorded, unless turned on with
+    /// `setStatsEnabled`. Survives reconnects.
+    public private(set) var stats: SessionStatsRecorder?
 
     private var generation = 0
     private var connectTask: Task<Void, Never>?
@@ -266,6 +269,26 @@ public final class SessionController {
         guard let client, state.isConnected else { return }
         held.delivered.record(input)
         Self.send(input, via: client)
+        stats?.inputSent(input, at: PerfClock.now())
+    }
+
+    /// Turns the stats overlay's recording on (a fresh `stats`) or off (`stats` becomes nil).
+    public func setStatsEnabled(_ enabled: Bool) {
+        guard enabled != (stats != nil) else { return }
+        stats = enabled ? SessionStatsRecorder() : nil
+        client?.setUpdateObserver(statsObserver)
+    }
+
+    private var statsObserver: (@Sendable (RFBUpdateTiming) -> Void)? {
+        guard let stats else { return nil }
+        return { timing in stats.record(timing) }
+    }
+
+    /// The stats overlay's numbers now; nil while recording is off.
+    public func statsSummary() -> SessionStats.Summary? {
+        guard let stats else { return nil }
+        let size = client?.framebuffer.size ?? (width: 0, height: 0)
+        return stats.summary(now: PerfClock.now(), remoteWidth: size.width, remoteHeight: size.height)
     }
 
     private static func send(_ input: PacedInput, via client: RFBClient) {
@@ -318,6 +341,7 @@ public final class SessionController {
             cfg.greetingObserver = greeted
             newClient = RFBClient(configuration: cfg, stream: clientEnd)
         }
+        newClient.setUpdateObserver(statsObserver)
         client = newClient
 
         connectTask = Task { [weak self] in

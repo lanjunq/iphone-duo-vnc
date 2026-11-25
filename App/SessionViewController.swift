@@ -59,6 +59,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     private let keyStrip: KeyStripView = KeyStripView(frame: .zero)
     private var controls: ToolbarState = ToolbarState()
     private let zoomBadge: ZoomBadgeView = ZoomBadgeView()
+    /// The stats overlay; only while 显示性能数据 is on.
+    private var statsView: StatsOverlayView?
     private let hud: ConnectionHUDView = ConnectionHUDView(card: true)
     /// The loading screen until the first picture is drawn (see `SessionOverlay`).
     private let cover: ConnectionCoverView
@@ -184,6 +186,13 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         toastLabel.isUserInteractionEnabled = false
         desktopView.addSubview(toastLabel)
         desktopView.addSubview(zoomBadge)
+        if settings.showsStats {
+            session.setStatsEnabled(true)
+            framebufferView.stats = session.stats
+            let stats: StatsOverlayView = StatsOverlayView(summary: { [weak self] in self?.session.statsSummary() })
+            desktopView.addSubview(stats)
+            statsView = stats
+        }
 
         let perform: (ControlAction) -> Void = { [weak self] (action: ControlAction) in
             self?.perform(action)
@@ -356,6 +365,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         lockBadge.frame = layout.lockBadgeFrame(side: SessionViewController.lockBadgeSide)
         pointer.setLayout(layout)
         layoutToast()
+        statsView?.place(in: layout)
         #if DEBUG || TESTHOOKS
         logLayout(insets: insets, regions: regions, output: output)
         #endif

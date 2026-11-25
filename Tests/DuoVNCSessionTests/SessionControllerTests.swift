@@ -92,6 +92,22 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         #expect(c.client == nil)
     }
 
+    @Test func statsAreRecordedOnlyWhileEnabled() async {
+        let (c, d) = make(smallMock())
+        #expect(c.statsSummary() == nil)
+        c.setStatsEnabled(true)
+        c.start()
+        #expect(await waitUntil { d.updates > 0 })
+        #expect(await waitUntil { (c.statsSummary()?.updatesPerSecond ?? 0) > 0 })
+        let s = c.statsSummary()
+        #expect(s?.remoteWidth == 320 && s?.remoteHeight == 200)
+        #expect((s?.bytesPerSecond ?? 0) > 0)
+        #expect(s?.decode != nil && s?.encoding != nil)
+        c.setStatsEnabled(false)
+        #expect(c.stats == nil && c.statsSummary() == nil)
+        c.close()
+    }
+
     @Test func demoEndpointIs4K() async {
         let c = SessionController(endpoint: .demo)
         let d = RecordingDelegate()

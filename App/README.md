@@ -23,6 +23,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `GestureScriptPlayer.swift` | Debug only: plays a scripted touch timeline into the gesture handlers, for `scripts/gesture-regression.sh` |
 | `FramebufferMetalView.swift` | MTKView renderer, shader compiled at runtime from a string |
 | `CursorOverlayView.swift`, `LoupeView.swift`, `ConnectionHUDView.swift` | overlays |
+| `StatsOverlayView.swift` | the stats overlay (设置 > 显示性能数据): shows `SessionStats` lines, refreshed twice a second, never takes touches |
 | `GlassKey.swift`, `KeyStripView.swift` | session controls as system Liquid Glass keys: the toolbar and category row (`GlassKeyContainer`), the key strip above the soft keyboard |
 | `KeyInputView.swift`, `SecureEntryViewController.swift` | soft keyboard responder; password / 验证码 sheet |
 | `DuoHardware.swift` | the only file using the iOS 27.1 reserved-region and hinge API (`reservedRegions(kind:options:)`, `UIHingeInteraction`): occlusions on every iPhone, the fold only on a screen that reports one |
@@ -173,6 +174,10 @@ zsh scripts/perf.sh report build/perf/<run>.trace
 The device run needs the phone unlocked and connected; tap the screen a few times while it records,
 or pass `--taps N` to let the app click at its cursor (`-DuoVNCPerfTaps N`). Simulator numbers only
 check the tooling. Measure on the phone.
+
+For a quick look without Instruments, turn on 设置 > 显示性能数据: the session shows a small panel with
+frame and update rates, per-stage medians and a verdict (spec/performance-overlay.md). In the simulator,
+launching with `-showsPerformanceStats YES` (a UserDefaults argument, any build) turns it on for that launch.
 
 ## Using it with a Mac
 

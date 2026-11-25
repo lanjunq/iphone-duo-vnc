@@ -41,6 +41,9 @@ public final class RFBClient: @unchecked Sendable {
     private let writerStopped = Signal()
     private var connectTask: Task<NWByteStream, Error>?
     private var stats = RFBStatistics()
+    /// When the latest FramebufferUpdateRequest was queued (`PerfClock`).
+    private var lastRequestAt: TimeInterval?
+    private var updateObserver: (@Sendable (RFBUpdateTiming) -> Void)?
 
     private let eventLock = NSLock()
     private var eventsFinished = false
@@ -161,8 +164,13 @@ public final class RFBClient: @unchecked Sendable {
 
     /// Non-incremental FramebufferUpdateRequest for the whole framebuffer.
     public func requestFullUpdate() {
-        let (w, h) = framebuffer.size
-        enqueue(ClientMessages.updateRequest(incremental: false, x: 0, y: 0, width: w, height: h))
+        requestUpdate(incremental: false)
+    }
+
+    /// Calls `observer` (on the receive task) after each FramebufferUpdate is decoded, before its
+    /// `.framebufferUpdated` event; nil stops it. Set it at any time.
+    public func setUpdateObserver(_ observer: (@Sendable (RFBUpdateTiming) -> Void)?) {
+        lock.withLock { updateObserver = observer }
     }
 
     /// Snapshot of the counters.
@@ -225,13 +233,14 @@ public final class RFBClient: @unchecked Sendable {
             outCont.yield(ClientMessages.setPixelFormat(.bgrx8888))
             outCont.yield(ClientMessages.setEncodings(encodings))
             outCont.yield(ClientMessages.updateRequest(incremental: false, x: 0, y: 0, width: info.width, height: info.height))
+            lastRequestAt = PerfClock.now()
             return true
         }
         guard started else {
             outCont.finish()
             throw RFBError.connectionClosed
         }
-        let receiver = ReceiveLoop(client: self, reader: reader, decoders: decoders)
+        let receiver = ReceiveLoop(client: self, reader: reader, stream: counted, decoders: decoders)
         // Detached so decoding never runs on the caller's actor (e.g. the main actor in the app).
         Task.detached(priority: .userInitiated) { [self] in await self.runWriter(outStream, stream: counted) }
         Task.detached(priority: .userInitiated) { await receiver.run() }
@@ -431,6 +440,8 @@ public final class RFBClient: @unchecked Sendable {
     func requestUpdate(incremental: Bool) {
         let (w, h) = framebuffer.size
         enqueue(ClientMessages.updateRequest(incremental: incremental, x: 0, y: 0, width: w, height: h))
+        let now = PerfClock.now()
+        lock.withLock { lastRequestAt = now }
     }
 
     func recordRect(encoding: Int32) {
@@ -440,11 +451,16 @@ public final class RFBClient: @unchecked Sendable {
         }
     }
 
-    func recordUpdate() {
-        lock.withLock {
+    /// Counts the update and hands its timing (completed with the latest request time) to the observer.
+    func recordUpdate(_ timing: RFBUpdateTiming) {
+        let (observer, completed) = lock.withLock { () -> ((@Sendable (RFBUpdateTiming) -> Void)?, RFBUpdateTiming) in
             stats.updates += 1
             if stats.firstUpdateAt == nil { stats.firstUpdateAt = Date() }
+            var t = timing
+            if let requested = lastRequestAt, requested <= t.firstByteAt { t.requestedAt = requested }
+            return (updateObserver, t)
         }
+        observer?(completed)
     }
 
     /// Ends the session exactly once: closes the transport (failing any pending read), stops the
@@ -483,6 +499,7 @@ public final class RFBClient: @unchecked Sendable {
 private final class ReceiveLoop: @unchecked Sendable {
     private let client: RFBClient
     private let reader: RFBReader
+    private let stream: CountingByteStream
     private var decoders: [Int32: any RectDecoder] = [:]
     /// A whole picture is still owed: true from the first (non-incremental) request and after a
     /// DesktopSize, until an update carries pixels. Until then every request stays non-incremental,
@@ -490,9 +507,10 @@ private final class ReceiveLoop: @unchecked Sendable {
     /// the changes, leaving a blank framebuffer on screen.
     private var awaitingPicture = true
 
-    init(client: RFBClient, reader: RFBReader, decoders: [any RectDecoder]) {
+    init(client: RFBClient, reader: RFBReader, stream: CountingByteStream, decoders: [any RectDecoder]) {
         self.client = client
         self.reader = reader
+        self.stream = stream
         for d in decoders where self.decoders[d.encoding] == nil { self.decoders[d.encoding] = d }
     }
 
@@ -507,10 +525,11 @@ private final class ReceiveLoop: @unchecked Sendable {
     }
 
     private func readMessage() async throws {
+        let bytesBefore = stream.receiveCounters.bytes
         let type = try await reader.u8()
         switch type {
         case 0:
-            try await framebufferUpdate()
+            try await framebufferUpdate(firstByteAt: PerfClock.now(), bytesBefore: bytesBefore)
         case 1:
             // SetColourMapEntries: padding, first colour, count, count * (r, g, b) u16. Not used with
             // our true-colour format, but must be consumed.
@@ -538,11 +557,14 @@ private final class ReceiveLoop: @unchecked Sendable {
         }
     }
 
-    private func framebufferUpdate() async throws {
+    /// `bytesBefore`: the transport's byte count before the message-type byte was read.
+    private func framebufferUpdate(firstByteAt: TimeInterval, bytesBefore: Int) async throws {
         let signposter: OSSignposter = PerfSignposts.frame
         let signpost: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.receiveAndDecode,
                                                                          id: signposter.makeSignpostID())
+        let readWaitBefore = stream.receiveCounters.readWait
         var pixels: Int = 0
+        var pixelsByEncoding: [Int32: Int] = [:]
         try await reader.skip(1)
         let count = Int(try await reader.u16())
         var rects: [RFBRect] = []
@@ -577,10 +599,16 @@ private final class ReceiveLoop: @unchecked Sendable {
                 try await decoder.decode(rect: rect, reader: reader, framebuffer: client.framebuffer)
                 rects.append(rect)
                 pixels += w * h
+                pixelsByEncoding[encoding, default: 0] += w * h
             }
         }
         signposter.endInterval(PerfSignposts.receiveAndDecode, signpost, "rects=\(rects.count) pixels=\(pixels)")
-        client.recordUpdate()
+        let decodedAt = PerfClock.now()
+        let after = stream.receiveCounters
+        let dominant = pixelsByEncoding.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }?.key
+        client.recordUpdate(RFBUpdateTiming(requestedAt: nil, firstByteAt: firstByteAt, decodedAt: decodedAt,
+                                            transferTime: after.readWait - readWaitBefore,
+                                            bytes: after.bytes - bytesBefore, pixels: pixels, encoding: dominant))
         client.emit(.framebufferUpdated(rects))
         if resized {
             awaitingPicture = true

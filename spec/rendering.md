@@ -36,7 +36,7 @@
 
 ## 待定
 
-- 真机上点击后画面更新慢的瓶颈在哪：网络和服务端的耗时已经量过，手机端渲染还没量；量法见 `demo-and-tools.md`（`scripts/perf.sh`）。
+- 真机上点击后画面更新慢的瓶颈在哪：网络和服务端的耗时已经量过，手机端渲染还没量；量法见 `demo-and-tools.md`（`scripts/perf.sh`），会话里也能用性能数据窗口当场看（见 `performance-overlay.md`）。
 
 ## 与现状的差异
 

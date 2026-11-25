@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Settings, pushed from the home screen: the two switches, demo mode, how-to and about.
+/// Settings, pushed from the home screen: the switches, demo mode, how-to and about.
 struct SettingsView: View {
     let startDemo: () -> Void
 
     @AppStorage(AppSettings.autoConnectKey) private var autoConnect: Bool = true
     @AppStorage(SessionSettings.naturalScrollingKey) private var naturalScrolling: Bool = true
+    @AppStorage(SessionSettings.showsStatsKey) private var showsStats: Bool = false
 
     var body: some View {
         Form {
@@ -17,6 +18,12 @@ struct SettingsView: View {
 
             Section("触控板") {
                 Toggle("自然滚动", isOn: $naturalScrolling)
+            }
+
+            Section {
+                Toggle("显示性能数据", isOn: $showsStats)
+            } footer: {
+                Text("在画面一角显示帧率、延迟和各段耗时，用来看卡顿是网络慢还是手机慢。")
             }
 
             Section {

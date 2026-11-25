@@ -7,13 +7,16 @@ import RFBCore
 /// User settings that affect a session (UserDefaults keys shared with `@AppStorage`).
 struct SessionSettings {
     var naturalScrolling: Bool
+    /// 显示性能数据: the stats overlay (off unless turned on).
+    var showsStats: Bool
 
     static let naturalScrollingKey: String = "naturalScrolling"
+    static let showsStatsKey: String = "showsPerformanceStats"
 
     static func current() -> SessionSettings {
         let d: UserDefaults = UserDefaults.standard
         let natural: Bool = d.object(forKey: naturalScrollingKey) == nil ? true : d.bool(forKey: naturalScrollingKey)
-        return SessionSettings(naturalScrolling: natural)
+        return SessionSettings(naturalScrolling: natural, showsStats: d.bool(forKey: showsStatsKey))
     }
 }
 

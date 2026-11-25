@@ -1,3 +1,4 @@
+import Foundation
 import os
 
 /// Signposts on the input-to-picture path, all defined here so the names stay in one place.
@@ -33,4 +34,14 @@ public enum PerfSignposts {
     public static let waitForGPU: StaticString = "wait for GPU"
     public static let draw: StaticString = "draw"
     public static let gpu: StaticString = "GPU"
+}
+
+/// The monotonic clock every performance measurement uses (the stats overlay's timestamps), so times
+/// taken on the receive task, the main thread and the GPU's completion handler can be subtracted.
+/// Seconds since boot, not counting sleep (the same clock as `CACurrentMediaTime`).
+public enum PerfClock {
+    @inline(__always)
+    public static func now() -> TimeInterval {
+        TimeInterval(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1_000_000_000
+    }
 }

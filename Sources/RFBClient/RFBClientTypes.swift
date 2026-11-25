@@ -69,6 +69,42 @@ public enum RFBEvent: Sendable, Equatable {
     case closed(RFBError?)
 }
 
+/// How one FramebufferUpdate arrived, for the stats overlay (see `RFBClient.setUpdateObserver`).
+/// Times are `PerfClock` seconds.
+public struct RFBUpdateTiming: Sendable, Equatable {
+    /// When the latest FramebufferUpdateRequest before this update was queued; nil before the first.
+    public var requestedAt: TimeInterval?
+    /// When the update's first byte (its message type) had been read.
+    public var firstByteAt: TimeInterval
+    /// When every rect of the update was decoded into the framebuffer.
+    public var decodedAt: TimeInterval
+    /// Time between `firstByteAt` and `decodedAt` spent waiting for the transport to deliver the rest
+    /// of the message; the remainder is decoding.
+    public var transferTime: TimeInterval
+    /// Bytes read from the transport from the end of the previous message until `decodedAt`: the
+    /// message, give or take what the read buffer took in ahead. Summed over updates, every byte the
+    /// server sent after the handshake is counted once (other message types are rare and small).
+    public var bytes: Int
+    /// Pixels in real (non-pseudo) rects; 0 for a cursor-only update.
+    public var pixels: Int
+    /// The encoding that covered the most pixels; nil when there were none.
+    public var encoding: Int32?
+
+    public init(requestedAt: TimeInterval?, firstByteAt: TimeInterval, decodedAt: TimeInterval,
+                transferTime: TimeInterval, bytes: Int, pixels: Int, encoding: Int32?) {
+        self.requestedAt = requestedAt
+        self.firstByteAt = firstByteAt
+        self.decodedAt = decodedAt
+        self.transferTime = transferTime
+        self.bytes = bytes
+        self.pixels = pixels
+        self.encoding = encoding
+    }
+
+    /// From the first byte to decoded, minus the transport waits.
+    public var decodeTime: TimeInterval { max(0, decodedAt - firstByteAt - transferTime) }
+}
+
 /// Counters for diagnostics (`rfbprobe`, HUD).
 public struct RFBStatistics: Sendable, Equatable {
     /// Bytes read from the transport, including the handshake.
