@@ -86,30 +86,35 @@ public enum KeyMapper {
         return s
     }()
 
-    /// Keysym for one Unicode scalar:
+    /// Keysyms for one Unicode scalar:
     /// - `\n`, `\r` → Return; `\t` → Tab; backspace (0x08) → BackSpace; escape (0x1b) → Escape;
     /// - printable Latin-1 (0x20–0x7e, 0xa0–0xff) → the code point itself;
-    /// - other C0/C1 control characters and DEL → nil (not typeable);
-    /// - anything else → `0x01000000 + scalar`.
-    public static func keysym(for scalar: Unicode.Scalar) -> UInt32? {
+    /// - other C0/C1 control characters and DEL → none (not typeable);
+    /// - the rest of the Basic Multilingual Plane (CJK, CJK punctuation, full-width forms...) →
+    ///   the Unicode keysym `0x01000000 + scalar`;
+    /// - beyond it (emoji...) → one Unicode keysym per UTF-16 surrogate, high then low. The macOS
+    ///   server types nothing for `0x01000000 + scalar` above 0xFFFF but does assemble a surrogate
+    ///   pair sent as two keys (see docs/macos-screen-sharing-notes.md).
+    public static func keysyms(for scalar: Unicode.Scalar) -> [UInt32] {
         let v = scalar.value
         switch v {
-        case 0x0a, 0x0d: return SpecialKey.returnKey.keysym
-        case 0x09: return SpecialKey.tab.keysym
-        case 0x08: return SpecialKey.backspace.keysym
-        case 0x1b: return SpecialKey.escape.keysym
-        case 0x20...0x7e, 0xa0...0xff: return v
-        case 0x00...0x1f, 0x7f...0x9f: return nil
-        default: return 0x0100_0000 + v
+        case 0x0a, 0x0d: return [SpecialKey.returnKey.keysym]
+        case 0x09: return [SpecialKey.tab.keysym]
+        case 0x08: return [SpecialKey.backspace.keysym]
+        case 0x1b: return [SpecialKey.escape.keysym]
+        case 0x20...0x7e, 0xa0...0xff: return [v]
+        case 0x00...0x1f, 0x7f...0x9f: return []
+        default: return scalar.utf16.map { (unit: UInt16) -> UInt32 in 0x0100_0000 + UInt32(unit) }
         }
     }
 
     /// Keysyms for one Character (grapheme). `\r\n` is a single Return. A character made of several
-    /// scalars (after NFC composition) yields one keysym per scalar. Unmappable scalars are skipped.
+    /// scalars (after NFC composition) yields the keysyms of each scalar in order. Unmappable scalars
+    /// are skipped.
     public static func keysyms(for character: Character) -> [UInt32] {
         if character == "\r\n" { return [SpecialKey.returnKey.keysym] }
         let composed = String(character).precomposedStringWithCanonicalMapping
-        return composed.unicodeScalars.compactMap { keysym(for: $0) }
+        return composed.unicodeScalars.flatMap { (scalar: Unicode.Scalar) -> [UInt32] in keysyms(for: scalar) }
     }
 
     /// Whether the character needs Shift on a US layout.

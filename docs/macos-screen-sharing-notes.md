@@ -78,13 +78,37 @@ separate virtual desktop session. To control the desktop someone is logged in to
 
   Checked in a text field: Meta_L + Backspace deleted one word, Alt_L + Backspace and
   Super_L + Backspace deleted the line, Control + a moved to the start of the line.
+- **Text outside Latin-1 types as Unicode keysyms.** `0x01000000 + code point` (the X11 convention)
+  typed the character itself in a text field: Chinese, CJK punctuation (`，。！「」、；`) and
+  full-width forms (`Ａ１`). Characters beyond U+FFFF (emoji) typed **nothing** that way, but typed
+  correctly when sent as their two UTF-16 surrogates, each as its own Unicode keysym
+  (`😀` = `0x0100d83d`, `0x0100de00`; press and release each, or both presses then both releases).
+  A 40-character mix of Chinese, ASCII, CJK punctuation and emoji (including a skin-tone modifier)
+  arrived exactly, 3 times out of 3, and a 33-character Chinese and ASCII mix 5 out of 5, at the same
+  12 ms spacing as ASCII; the picture showed the whole string as soon as the last key was sent.
+  Checked with the Mac's input source set to U.S. With a Chinese input source (Pinyin) selected on
+  the Mac: not tested. Presumably ASCII letters then go into its candidate window, as they would
+  from a local keyboard; that would be the Mac's input source at work, not this client.
 - Key timing: with 12 ms between key events, a 67-character string of mixed case, digits and symbols
   arrived correctly 8 times out of 8. With 0 to 2 ms between events the server fell more than 0.7 s
   behind; whether such bursts ever lose keys was not established. This client spaces key events by
   12 ms.
 
+## Clipboard
+
+Checked in a text field of a session of a non-console account; the console user's session was not
+tried.
+
+- Client to server: after a ClientCutText, ⌘V pasted **nothing**, for plain ASCII as well as for
+  UTF-8 bytes of Chinese, even 3 s later. It does reach the Mac's pasteboard in some form: text the
+  session had copied itself no longer pasted afterwards. So neither Latin-1 nor UTF-8 clipboard
+  text can be used to deliver text.
+- Server to client: copying in the session (⌘C, which pasted fine within the session) sent no
+  ServerCutText.
+- Advertising the Extended Clipboard pseudo-encoding (`0xC0A1E5CE`) in SetEncodings got no
+  capabilities message back.
+
 ## Not tested
 
-Clipboard in either direction, DesktopSize changes during a session, multiple displays, the lock
-screen and the login window, sessions lasting more than a few minutes, and anything over a slow or
+DesktopSize changes during a session, multiple displays, the lock screen and the login window, sessions lasting more than a few minutes, and anything over a slow or
 lossy network.

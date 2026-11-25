@@ -6,8 +6,11 @@ import DuoVNCKit
 // usage: rfbctl <host> <env-file> op [op ...]
 // ops: wait:SEC  png:PATH  move:X,Y  click:X,Y  dclick:X,Y  rclick:X,Y  scroll:X,Y,DY
 //      type:TEXT (keysym only)  typeshift:TEXT (explicit shift)  key:NAME  down:NAME  up:NAME
+//      cut:TEXT (ClientCutText as the app sends it)  cututf8:TEXT (raw UTF-8 bytes, for probing)
 // Coordinates are remote pixels. Key names: return tab escape backspace space left right up down
-// shift control option command, or a single character.
+// shift control option command, a single character, or a keysym as 0x hex.
+// RFBCTL_EXT_CLIPBOARD=1 also advertises the Extended Clipboard pseudo-encoding (0xC0A1E5CE) and
+// prints any extended clipboard message the server sends. ServerCutText is printed as received.
 
 func loadEnv(_ path: String) -> [String: String] {
     var out = [String: String]()
@@ -58,7 +61,73 @@ guard args.count >= 3 else { print("usage: rfbctl <host> <env-file> op..."); exi
 let env = loadEnv(args[1])
 guard let user = env["DUOVNC_USER"], let pass = env["DUOVNC_PASS"] else { print("env file needs DUOVNC_USER/DUOVNC_PASS"); exit(64) }
 let cfg = RFBClientConfiguration.standard(host: args[0], credential: .macAccount(username: user, password: pass))
-let client = RFBClient(configuration: cfg)
+let advertiseExtendedClipboard = ProcessInfo.processInfo.environment["RFBCTL_EXT_CLIPBOARD"] == "1"
+
+/// Wraps the TCP stream so the tool can write raw messages the client library does not build, add a
+/// pseudo-encoding to SetEncodings, and spot extended clipboard messages (ServerCutText with a
+/// negative length) in what the server sends.
+final class TapStream: ByteStream, @unchecked Sendable {
+    let inner: ByteStream
+    private let lock = NSLock()
+    private var tail = [UInt8]()
+    init(_ inner: ByteStream) { self.inner = inner }
+
+    func read(maxLength: Int) async throws -> Data {
+        let d = try await inner.read(maxLength: maxLength)
+        if advertiseExtendedClipboard { scan(d) }
+        return d
+    }
+
+    func write(_ data: Data) async throws {
+        var out = data
+        // SetEncodings: type 2, padding, u16 count, s32 list. Append the pseudo-encoding.
+        if advertiseExtendedClipboard, out.count >= 4, out[out.startIndex] == 2 {
+            let bytes = [UInt8](out)
+            let count = Int(bytes[2]) << 8 | Int(bytes[3])
+            if bytes.count == 4 + count * 4 {
+                var b = ByteBuilder()
+                b.u8(2); b.u8(0); b.u16(UInt16(count + 1)); b.bytes(Array(bytes[4...]))
+                b.i32(Int32(bitPattern: 0xC0A1_E5CE))
+                out = b.data
+                print("tap: advertised Extended Clipboard in SetEncodings")
+            }
+        }
+        try await inner.write(out)
+    }
+
+    func close() { inner.close() }
+
+    private func scan(_ d: Data) {
+        lock.withLock {
+            tail.append(contentsOf: d)
+            var i = 0
+            while i + 8 <= tail.count {
+                if tail[i] == 3, tail[i + 1] == 0, tail[i + 2] == 0, tail[i + 3] == 0, tail[i + 4] == 0xff {
+                    let raw = UInt32(tail[i + 4]) << 24 | UInt32(tail[i + 5]) << 16 | UInt32(tail[i + 6]) << 8 | UInt32(tail[i + 7])
+                    let n = Int(Int32(bitPattern: raw).magnitude)
+                    let body = tail[(i + 8)..<min(tail.count, i + 8 + min(n, 64))]
+                    print("tap: extended clipboard message, length \(n): \(body.map { String(format: "%02x", $0) }.joined(separator: " "))")
+                }
+                i += 1
+            }
+            if tail.count > 64 { tail.removeFirst(tail.count - 64) }
+        }
+    }
+}
+
+let tap: TapStream
+do {
+    tap = TapStream(try await NWByteStream.connect(host: args[0], port: cfg.port, timeout: cfg.connectTimeout))
+} catch { print("connect failed: \(error)"); exit(2) }
+let client = RFBClient(configuration: cfg, stream: tap)
+
+/// ClientCutText with the text's UTF-8 bytes, which RFC 6143 does not allow (it says Latin-1).
+func clientCutTextUTF8(_ text: String) -> Data {
+    let utf8 = [UInt8](text.utf8)
+    var b = ByteBuilder()
+    b.u8(6); b.zeros(3); b.u32(UInt32(utf8.count)); b.bytes(utf8)
+    return b.data
+}
 final class UpdateLog: @unchecked Sendable {
     let lock = NSLock()
     var updates: [(at: Date, pixels: Int)] = []
@@ -73,7 +142,9 @@ let events = Task {
         case .cursorChanged(let c): print("event: cursor \(c.width)x\(c.height)")
         case .desktopResized(let w, let h): print("event: resized \(w)x\(h)")
         case .closed(let err): print("event: closed \(String(describing: err))")
-        case .clipboard(let t): print("event: clipboard \(t.count) chars")
+        case .clipboard(let t):
+            let scalars = t.unicodeScalars.map { String(format: "%02x", $0.value) }.joined(separator: " ")
+            print("event: clipboard \(t.count) chars: \(scalars)")
         default: break
         }
     }
@@ -132,6 +203,8 @@ for op in args.dropFirst(2) {
         }
     case "key":
         if let k = keysym(String(arg)) { client.sendKey(keysym: k, down: true); await pause(0.03); client.sendKey(keysym: k, down: false) } else { print("unknown key \(arg)") }
+    case "cut": client.sendClipboard(String(arg))
+    case "cututf8": try? await tap.write(clientCutTextUTF8(String(arg)))
     case "down": if let k = keysym(String(arg)) { client.sendKey(keysym: k, down: true) }
     case "up": if let k = keysym(String(arg)) { client.sendKey(keysym: k, down: false) }
     default: print("unknown op \(name)")

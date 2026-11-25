@@ -5,34 +5,49 @@ import Testing
 private func downUp(_ k: UInt32) -> [KeyEvent] { [KeyEvent(keysym: k, down: true), KeyEvent(keysym: k, down: false)] }
 private let shiftDown = KeyEvent(keysym: 0xffe1, down: true)
 private let shiftUp = KeyEvent(keysym: 0xffe1, down: false)
+private func syms(_ s: Unicode.Scalar) -> [UInt32] { KeyMapper.keysyms(for: s) }
 
 @Suite struct KeyMapperTests {
     @Test func latin1Direct() {
-        #expect(KeyMapper.keysym(for: "a") == 0x61)
-        #expect(KeyMapper.keysym(for: "A") == 0x41)
-        #expect(KeyMapper.keysym(for: " ") == 0x20)
-        #expect(KeyMapper.keysym(for: "~") == 0x7e)
-        #expect(KeyMapper.keysym(for: "\u{a0}") == 0xa0)
-        #expect(KeyMapper.keysym(for: "é") == 0xe9)
-        #expect(KeyMapper.keysym(for: "ÿ") == 0xff)
+        #expect(syms("a") == [0x61])
+        #expect(syms("A") == [0x41])
+        #expect(syms(" ") == [0x20])
+        #expect(syms("~") == [0x7e])
+        #expect(syms("\u{a0}") == [0xa0])
+        #expect(syms("é") == [0xe9])
+        #expect(syms("ÿ") == [0xff])
     }
 
     @Test func unicodeOffset() {
-        #expect(KeyMapper.keysym(for: "€") == 0x0100_20ac)
-        #expect(KeyMapper.keysym(for: "中") == 0x0100_4e2d)
-        #expect(KeyMapper.keysym(for: "😀") == 0x0101_f600)
-        #expect(KeyMapper.keysym(for: "\u{100}") == 0x0100_0100)
+        #expect(syms("€") == [0x0100_20ac])
+        #expect(syms("中") == [0x0100_4e2d])
+        #expect(syms("\u{100}") == [0x0100_0100])
+    }
+
+    @Test func beyondBMPIsASurrogatePair() {
+        #expect(syms("😀") == [0x0100_d83d, 0x0100_de00])
+        #expect(syms("\u{10000}") == [0x0100_d800, 0x0100_dc00])
+        #expect(syms("\u{10ffff}") == [0x0100_dbff, 0x0100_dfff])
+        // Thumbs up + skin tone: two scalars beyond the BMP, one keypress group of four keys.
+        #expect(KeyMapper.keystrokeGroups(for: "👍🏽") == [downUp(0x0100_d83d) + downUp(0x0100_dc4d)
+            + downUp(0x0100_d83c) + downUp(0x0100_dffd)])
+    }
+
+    @Test func chineseAndFullWidth() {
+        let g = KeyMapper.keystrokeGroups(for: "中文，Ａ。a")
+        #expect(g == [downUp(0x0100_4e2d), downUp(0x0100_6587), downUp(0x0100_ff0c), downUp(0x0100_ff21),
+                      downUp(0x0100_3002), downUp(0x61)])
     }
 
     @Test func controlCharacters() {
-        #expect(KeyMapper.keysym(for: "\n") == 0xff0d)
-        #expect(KeyMapper.keysym(for: "\r") == 0xff0d)
-        #expect(KeyMapper.keysym(for: "\t") == 0xff09)
-        #expect(KeyMapper.keysym(for: "\u{8}") == 0xff08)
-        #expect(KeyMapper.keysym(for: "\u{1b}") == 0xff1b)
-        #expect(KeyMapper.keysym(for: "\u{0}") == nil)
-        #expect(KeyMapper.keysym(for: "\u{7f}") == nil)
-        #expect(KeyMapper.keysym(for: "\u{85}") == nil)
+        #expect(syms("\n") == [0xff0d])
+        #expect(syms("\r") == [0xff0d])
+        #expect(syms("\t") == [0xff09])
+        #expect(syms("\u{8}") == [0xff08])
+        #expect(syms("\u{1b}") == [0xff1b])
+        #expect(syms("\u{0}") == [])
+        #expect(syms("\u{7f}") == [])
+        #expect(syms("\u{85}") == [])
         #expect(KeyMapper.keysyms(for: "\r\n") == [0xff0d])
     }
 
