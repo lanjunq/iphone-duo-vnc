@@ -122,15 +122,17 @@ public struct PictureDrawing: Equatable, Sendable {
     /// The current connection's first frame is drawn.
     public private(set) var current: Bool = false
     private var requested: Bool = false
-    /// Counts connection attempts, so a late report of an old one is ignored.
+    /// The session's connection the current state belongs to (`SessionController.connectionID`), so a
+    /// late report of an earlier one is ignored.
     private var connection: Int = 0
 
     public init() {}
 
-    /// The session state changed: a new attempt starts over, a lost connection has no current frame.
-    public mutating func stateChanged(_ state: SessionState) {
+    /// The session state changed (`connection`: the session's `connectionID` now): a new attempt starts
+    /// over, a lost connection has no current frame.
+    public mutating func stateChanged(_ state: SessionState, connection id: Int) {
+        connection = id
         if case .connecting = state {
-            connection += 1
             current = false
             requested = false
         } else if !state.isConnected {

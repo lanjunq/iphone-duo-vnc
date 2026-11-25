@@ -514,6 +514,20 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         c.close()
     }
 
+    @Test func retryingMidDragReleasesTheButtonBeforeDisconnecting() async {
+        let (c, s) = await connected()
+        let before: Int = c.connectionID
+        c.apply([.sendPointer(x: 10, y: 20, buttons: [.left]), .sendPointer(x: 30, y: 40, buttons: [.left])])
+        #expect(await waitUntil { pointers(s).contains("30,40,1") })
+        c.retryNow()
+        #expect(c.connectionID != before)                // the old connection's callbacks are now stale
+        #expect(await waitUntil(3) { indices(s) { _ in false }.1 != nil })
+        let (release, gone) = indices(s) { $0 == .pointer(x: 30, y: 40, buttons: []) }
+        #expect(release != nil)
+        #expect((release ?? .max) < (gone ?? -1))
+        c.close()
+    }
+
     @Test func closingWithKeysHeldReleasesThemBeforeDisconnecting() async {
         let (c, s) = await connected()
         #expect(c.hardwareKeyDown(usage: 0xE3, keysyms: [0xFFE9]))      // ⌘ held on a hardware keyboard

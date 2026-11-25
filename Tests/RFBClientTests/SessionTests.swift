@@ -275,6 +275,30 @@ func rectHeader(_ b: inout ByteBuilder, _ x: Int, _ y: Int, _ w: Int, _ h: Int, 
         #expect(closedEvents(sess.collector.events).count == 1)
     }
 
+    @Test func disconnectAfterSendingGivesUpWhenTheWriterIsStuck() async throws {
+        // The server stops reading: the client's writes never complete. The close must not wait for
+        // them longer than the timeout.
+        let (c, s) = PipeByteStream.makePair()
+        let stalling = StallingWriteStream(c)
+        let server = FakeServer(s)
+        let client = RFBClient(configuration: makeConfig(), stream: stalling)
+        let collector = EventCollector(client.events)
+        let serverTask = Task { try await server.handshake38None(width: 64, height: 32) }
+        _ = try await client.connect()
+        _ = try await serverTask.value
+        stalling.stallWrites()
+        client.sendKey(keysym: 0x61, down: true)
+        try await Task.sleep(nanoseconds: 50_000_000)    // the writer is now stuck in that write
+        let started = Date()
+        await client.disconnect(afterSendingWithin: 0.3)
+        let waited: TimeInterval = Date().timeIntervalSince(started)
+        #expect(waited >= 0.25)
+        #expect(waited < 3)
+        #expect(await collector.waitForEnd())
+        #expect(collector.events == [.closed(nil)])
+        #expect(stalling.isClosed)
+    }
+
     @Test func eofProducesClosedConnectionClosed() async throws {
         let sess = try await Session.start()
         sess.server.stream.close()
@@ -357,5 +381,45 @@ func rectHeader(_ b: inout ByteBuilder, _ x: Int, _ y: Int, _ w: Int, _ h: Int, 
         _ = try await sess.server.read(10)
         #expect(await sess.collector.waitFor { $0 == [.framebufferUpdated([])] })
         sess.client.disconnect()
+    }
+}
+
+/// Passes everything through to a pipe end until `stallWrites()`; from then on a write never
+/// completes until the stream is closed (a server that stopped reading, with full socket buffers).
+final class StallingWriteStream: ByteStream, @unchecked Sendable {
+    private let inner: PipeByteStream
+    private let lock = NSLock()
+    private var stalled = false
+    private var closed = false
+    private var waiters: [CheckedContinuation<Void, Error>] = []
+
+    init(_ inner: PipeByteStream) { self.inner = inner }
+
+    var isClosed: Bool { lock.withLock { closed } }
+
+    func stallWrites() { lock.withLock { stalled = true } }
+
+    func read(maxLength: Int) async throws -> Data { try await inner.read(maxLength: maxLength) }
+
+    func write(_ data: Data) async throws {
+        if !lock.withLock({ stalled }) { return try await inner.write(data) }
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            let closedNow: Bool = lock.withLock {
+                if closed { return true }
+                waiters.append(c)
+                return false
+            }
+            if closedNow { c.resume(throwing: RFBError.connectionClosed) }
+        }
+    }
+
+    func close() {
+        let w: [CheckedContinuation<Void, Error>] = lock.withLock {
+            closed = true
+            defer { waiters.removeAll() }
+            return waiters
+        }
+        for c in w { c.resume(throwing: RFBError.connectionClosed) }
+        inner.close()
     }
 }

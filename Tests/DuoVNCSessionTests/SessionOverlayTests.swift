@@ -183,8 +183,8 @@ final class StepRecorder: SessionControllerDelegate {
 
     @Test func firstFrameIsAskedAboutOnceAndCountsAsFirst() {
         var d = PictureDrawing()
-        d.stateChanged(.connecting(attempt: 0))
-        d.stateChanged(.connected(info))
+        d.stateChanged(.connecting(attempt: 0), connection: 1)
+        d.stateChanged(.connected(info), connection: 1)
         let connection = d.frameArrived()
         #expect(connection != nil)
         #expect(d.frameArrived() == nil)                 // already asked
@@ -197,24 +197,24 @@ final class StepRecorder: SessionControllerDelegate {
 
     @Test func reconnectKeepsThePictureOnScreenButNotCurrent() {
         var d = PictureDrawing()
-        d.stateChanged(.connecting(attempt: 0))
-        d.stateChanged(.connected(info))
+        d.stateChanged(.connecting(attempt: 0), connection: 1)
+        d.stateChanged(.connected(info), connection: 1)
         _ = d.drawn(connection: d.frameArrived()!, isConnected: true)
-        d.stateChanged(.suspended)
+        d.stateChanged(.suspended, connection: 2)        // suspending cancels connection 1
         #expect(d.onScreen && !d.current)
-        d.stateChanged(.connecting(attempt: 0))
-        d.stateChanged(.connected(info))
+        d.stateChanged(.connecting(attempt: 0), connection: 3)
+        d.stateChanged(.connected(info), connection: 3)
         #expect(d.drawn(connection: d.frameArrived()!, isConnected: true) == .again)
         #expect(d.onScreen && d.current)
     }
 
     @Test func lateReportOfAnEarlierConnectionIsIgnored() {
         var d = PictureDrawing()
-        d.stateChanged(.connecting(attempt: 0))
-        d.stateChanged(.connected(info))
+        d.stateChanged(.connecting(attempt: 0), connection: 1)
+        d.stateChanged(.connected(info), connection: 1)
         let old = d.frameArrived()!
-        d.stateChanged(.connecting(attempt: 1))
-        d.stateChanged(.connected(info))
+        d.stateChanged(.connecting(attempt: 1), connection: 2)
+        d.stateChanged(.connected(info), connection: 2)
         #expect(d.drawn(connection: old, isConnected: true) == .ignored)
         #expect(!d.current)
         // The new connection asks again.
@@ -223,8 +223,8 @@ final class StepRecorder: SessionControllerDelegate {
 
     @Test func drawnAfterTheConnectionDroppedIsIgnored() {
         var d = PictureDrawing()
-        d.stateChanged(.connecting(attempt: 0))
-        d.stateChanged(.connected(info))
+        d.stateChanged(.connecting(attempt: 0), connection: 1)
+        d.stateChanged(.connected(info), connection: 1)
         let connection = d.frameArrived()!
         #expect(d.drawn(connection: connection, isConnected: false) == .ignored)
         #expect(!d.onScreen)

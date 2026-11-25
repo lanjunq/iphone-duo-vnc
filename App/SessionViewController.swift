@@ -751,7 +751,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     // MARK: - SessionControllerDelegate
 
     func session(_ session: SessionController, didChangeState state: SessionState) {
-        drawing.stateChanged(state)
+        drawing.stateChanged(state, connection: session.connectionID)
         refreshOverlay()
         if !state.isConnected {
             // A drop in the middle of a drag must not leave the engine thinking a button is held.

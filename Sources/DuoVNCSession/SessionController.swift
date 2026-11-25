@@ -97,6 +97,9 @@ public final class SessionController {
     public private(set) var stats: SessionStatsRecorder?
 
     private var generation = 0
+    /// Identifies the current connection attempt; it changes whenever one starts or is cancelled, and
+    /// callbacks of an older one are ignored (the screen's `PictureDrawing` follows it too).
+    public var connectionID: Int { generation }
     private var connectTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var hostKeyEvent: HostKeyEvent?
