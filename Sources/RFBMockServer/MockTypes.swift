@@ -49,6 +49,8 @@ public struct MockServerConfiguration: Sendable {
     /// Called with every received event as it arrives, independent of `eventLogLimit` (e.g. to stream
     /// events to a file). Runs on the connection's reader task; keep it short.
     public var eventObserver: (@Sendable (MockEvent) -> Void)?
+    /// Test-only pauses that stretch the connection stages so a client's loading states can be seen.
+    public var stalls: MockStalls = MockStalls()
 
     public init(width: Int = 1280, height: Int = 800, desktopName: String = "Duo VNC Mock",
                 versionLine: String = "RFB 003.008\n", security: MockSecurity = .none,
@@ -81,6 +83,23 @@ public struct MockServerConfiguration: Sendable {
         MockServerConfiguration(width: width, height: height, desktopName: "演示 Mac",
                                 versionLine: "RFB 003.889\n", security: .none, eventLogLimit: 0,
                                 sceneFactory: { w, h in DemoDesktopScene(width: w, height: h) })
+    }
+}
+
+/// Pauses a `MockRFBServer` inserts into every connection (all zero by default).
+public struct MockStalls: Sendable, Equatable {
+    /// Before the server sends its version line (the client sees a connected socket and no greeting).
+    public var beforeVersion: TimeInterval
+    /// Before the server sends its SecurityResult (the client is logging in).
+    public var beforeSecurityResult: TimeInterval
+    /// After ServerInit, before the first FramebufferUpdate goes out (the client waits for a picture).
+    public var beforeFirstUpdate: TimeInterval
+
+    public init(beforeVersion: TimeInterval = 0, beforeSecurityResult: TimeInterval = 0,
+                beforeFirstUpdate: TimeInterval = 0) {
+        self.beforeVersion = beforeVersion
+        self.beforeSecurityResult = beforeSecurityResult
+        self.beforeFirstUpdate = beforeFirstUpdate
     }
 }
 

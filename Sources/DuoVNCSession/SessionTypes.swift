@@ -41,6 +41,14 @@ public struct SessionFailure: Equatable, Sendable {
     }
 }
 
+/// Where a connection attempt (`SessionState.connecting`) has got to.
+public enum ConnectStep: Equatable, Sendable {
+    /// Opening the connection; the server has not greeted yet.
+    case reaching
+    /// The server greeted; security handshake and login are under way (including the host-key prompt).
+    case loggingIn
+}
+
 public enum SessionState: Equatable, Sendable {
     case idle
     /// `attempt` 0 = first connection; n > 0 = the n-th automatic reconnect.
@@ -58,33 +66,6 @@ public enum SessionState: Equatable, Sendable {
     public var isConnected: Bool {
         if case .connected = self { return true }
         return false
-    }
-
-    /// Text for the connection HUD; nil when nothing needs showing (connected / idle).
-    public var hudText: String? {
-        switch self {
-        case .idle, .connected:
-            return nil
-        case .connecting(let attempt):
-            return attempt == 0 ? "正在连接…" : "正在重新连接（第 \(attempt) 次）…"
-        case .waitingToReconnect(_, let delay, let reason):
-            let secs = max(1, Int(delay.rounded(.up)))
-            return "\(reason)\n\(secs) 秒后自动重连"
-        case .suspended:
-            return "已暂停，回到前台后自动重连"
-        case .failed(let f):
-            return f.message
-        case .closed:
-            return "已断开"
-        }
-    }
-
-    /// Whether the HUD should show a spinner.
-    public var isBusy: Bool {
-        switch self {
-        case .connecting, .waitingToReconnect: return true
-        default: return false
-        }
     }
 }
 

@@ -239,6 +239,7 @@ public final class RFBClient: @unchecked Sendable {
             let printable = String(decoding: versionBytes.map { (0x20...0x7e).contains($0) ? $0 : 0x3f }, as: UTF8.self)
             throw RFBError.unsupportedProtocolVersion(printable)
         }
+        configuration.greetingObserver?()
         let serverVersionLine = String(decoding: versionBytes.prefix(11), as: UTF8.self)  // "RFB 003.889"
         let serverVersion = String(serverVersionLine.dropFirst(4))                        // "003.889"
         let level: ProtocolLevel

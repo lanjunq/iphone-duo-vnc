@@ -1,0 +1,92 @@
+import Foundation
+
+/// What the session screen shows over (or instead of) the remote picture, for every connection
+/// stage. Pure: the UI only displays it (placement, text, spinner, buttons, timing).
+public struct SessionOverlay: Equatable, Sendable {
+    public enum Placement: Equatable, Sendable {
+        /// Nothing: the desktop is live.
+        case none
+        /// Covers the whole session screen, toolbar included: no picture has been drawn yet.
+        case cover
+        /// A card over the last picture, which stays visible behind it.
+        case card
+        /// A small note that leaves the picture and the input usable.
+        case hint
+    }
+
+    public var placement: Placement
+    /// One short line (or the whole error message).
+    public var title: String
+    /// Optional second line.
+    public var detail: String?
+    public var showsSpinner: Bool
+    public var offersRetry: Bool
+    public var offersClose: Bool
+    /// How long the overlay must stay wanted before it appears. Busy states wait, so a connection
+    /// that is done quickly shows no flash; errors appear at once.
+    public var appearanceDelay: TimeInterval
+    /// Whether the toolbar takes taps (false while the screen could be taken for a live session).
+    public var toolbarEnabled: Bool
+
+    /// The wait before a busy overlay appears.
+    public static let quickConnectGrace: TimeInterval = 0.3
+
+    public init(placement: Placement, title: String, detail: String? = nil, showsSpinner: Bool = false,
+                offersRetry: Bool = false, offersClose: Bool = false, appearanceDelay: TimeInterval = 0,
+                toolbarEnabled: Bool) {
+        self.placement = placement
+        self.title = title
+        self.detail = detail
+        self.showsSpinner = showsSpinner
+        self.offersRetry = offersRetry
+        self.offersClose = offersClose
+        self.appearanceDelay = appearanceDelay
+        self.toolbarEnabled = toolbarEnabled
+    }
+
+    /// Nothing over a live desktop.
+    public static let none = SessionOverlay(placement: .none, title: "", toolbarEnabled: true)
+
+    /// - Parameters:
+    ///   - state: the session state.
+    ///   - step: progress of the attempt while `state` is `.connecting`.
+    ///   - pictureOnScreen: some frame (possibly from an earlier connection) is drawn on screen.
+    ///   - pictureCurrent: the current connection's first frame is drawn.
+    ///   - inputReady: input reaches the server (the warm-up after connecting is over).
+    public static func make(state: SessionState, step: ConnectStep, pictureOnScreen: Bool,
+                            pictureCurrent: Bool, inputReady: Bool) -> SessionOverlay {
+        let blocking: Placement = pictureOnScreen ? .card : .cover
+        func busy(_ title: String, _ detail: String? = nil) -> SessionOverlay {
+            SessionOverlay(placement: blocking, title: title, detail: detail, showsSpinner: true,
+                           offersClose: true, appearanceDelay: quickConnectGrace, toolbarEnabled: false)
+        }
+        switch state {
+        case .idle:
+            return busy("正在连接")
+        case .connecting(let attempt):
+            let title: String = step == .loggingIn ? "正在登录" : "正在连接"
+            return busy(title, attempt > 0 ? "第 \(attempt) 次重连" : nil)
+        case .connected:
+            if !pictureCurrent {
+                return busy("正在载入画面")
+            }
+            if !inputReady {
+                return SessionOverlay(placement: .hint, title: "准备中", showsSpinner: true,
+                                      appearanceDelay: quickConnectGrace, toolbarEnabled: true)
+            }
+            return .none
+        case .waitingToReconnect(_, let delay, let reason):
+            let secs: Int = max(1, Int(delay.rounded(.up)))
+            return SessionOverlay(placement: blocking, title: reason, detail: "\(secs) 秒后自动重连",
+                                  showsSpinner: true, offersRetry: true, offersClose: true, toolbarEnabled: false)
+        case .suspended:
+            return SessionOverlay(placement: blocking, title: "已暂停", detail: "回到前台后自动重连",
+                                  offersRetry: true, offersClose: true, toolbarEnabled: false)
+        case .failed(let failure):
+            return SessionOverlay(placement: blocking, title: failure.message,
+                                  offersRetry: true, offersClose: true, toolbarEnabled: false)
+        case .closed:
+            return SessionOverlay(placement: blocking, title: "已断开", toolbarEnabled: false)
+        }
+    }
+}

@@ -23,10 +23,13 @@ public protocol SessionControllerDelegate: AnyObject {
     /// Input delivery started (true) or is being held (false): the Mac ignores input for a moment
     /// after connecting, so early input waits in a queue. Optional.
     func session(_ session: SessionController, didChangeInputReady ready: Bool)
+    /// A connection attempt moved on (see `ConnectStep`). Optional.
+    func session(_ session: SessionController, didChangeConnectStep step: ConnectStep)
 }
 
 public extension SessionControllerDelegate {
     func session(_ session: SessionController, didChangeInputReady ready: Bool) {}
+    func session(_ session: SessionController, didChangeConnectStep step: ConnectStep) {}
 }
 
 /// One remote-desktop session: connection lifecycle, automatic reconnect, host-key trust, and input.
@@ -48,6 +51,12 @@ public final class SessionController {
         }
     }
     public private(set) var serverInfo: ServerInfo?
+    /// Progress of the current attempt while `state` is `.connecting`; `.reaching` at its start.
+    public private(set) var connectStep: ConnectStep = .reaching {
+        didSet {
+            if connectStep != oldValue { delegate?.session(self, didChangeConnectStep: connectStep) }
+        }
+    }
     public var shiftStrategy: ShiftStrategy = .keysymOnly
     public private(set) var modifiers = ModifierLatch() {
         didSet {
@@ -206,14 +215,19 @@ public final class SessionController {
         let gen = generation
         sawFirstUpdate = false
         hostKeyEvent = nil
+        connectStep = .reaching
         state = .connecting(attempt: reconnectPolicy.attempts)
 
+        let greeted: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor in self?.serverGreeted(generation: gen) }
+        }
         let newClient: RFBClient
         switch endpoint {
         case .remote(_, let credential):
             let h = host ?? SavedHost(displayName: "", host: "")
-            let cfg = RFBClientConfiguration.standard(host: h.host, port: h.port, credential: credential,
+            var cfg = RFBClientConfiguration.standard(host: h.host, port: h.port, credential: credential,
                                                       hostKeyVerifier: makeVerifier(generation: gen))
+            cfg.greetingObserver = greeted
             newClient = RFBClient(configuration: cfg)
         case .inProcess(let mockConfiguration, let credential):
             let server: MockRFBServer
@@ -227,7 +241,9 @@ public final class SessionController {
             Task.detached {
                 await server.serve(stream: serverEnd)
             }
-            newClient = RFBClient(configuration: .standard(host: "demo", credential: credential), stream: clientEnd)
+            var cfg = RFBClientConfiguration.standard(host: "demo", credential: credential)
+            cfg.greetingObserver = greeted
+            newClient = RFBClient(configuration: cfg, stream: clientEnd)
         }
         client = newClient
 
@@ -251,6 +267,11 @@ public final class SessionController {
                 me.handle(event, from: newClient, generation: gen)
             }
         }
+    }
+
+    private func serverGreeted(generation gen: Int) {
+        guard gen == generation, case .connecting = state else { return }
+        connectStep = .loggingIn
     }
 
     private func didConnect(_ info: ServerInfo, generation gen: Int) -> Bool {

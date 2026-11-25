@@ -1,30 +1,38 @@
 import UIKit
 import DuoVNCSession
 
-/// Connection status over the desktop: spinner + text, and 重试 / 返回 buttons when it gave up.
+/// Connection status: spinner, one or two lines of text, and 重试 / 返回 when they apply. As a card
+/// it sits over the last picture; inside `ConnectionCoverView` it is drawn without a background.
 final class ConnectionHUDView: UIView {
     var onRetry: (() -> Void)?
     var onClose: (() -> Void)?
 
     private let spinner: UIActivityIndicatorView = UIActivityIndicatorView(style: .medium)
     private let label: UILabel = UILabel()
+    private let detailLabel: UILabel = UILabel()
     private let retryButton: UIButton = UIButton(type: .system)
     private let closeButton: UIButton = UIButton(type: .system)
     private let buttonRow: UIStackView = UIStackView()
     private let stack: UIStackView = UIStackView()
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = UIColor(white: 0.08, alpha: 0.86)
-        layer.cornerRadius = 14
+    init(card: Bool) {
+        super.init(frame: .zero)
+        if card {
+            backgroundColor = UIColor(white: 0.08, alpha: 0.86)
+            layer.cornerRadius = 14
+        }
         isUserInteractionEnabled = true
 
-        spinner.color = .white
+        spinner.color = UIColor(white: 1, alpha: 0.75)
         spinner.hidesWhenStopped = true
-        label.textColor = .white
+        label.textColor = UIColor(white: 1, alpha: 0.92)
         label.font = UIFont.preferredFont(forTextStyle: .subheadline)
         label.numberOfLines = 0
         label.textAlignment = .center
+        detailLabel.textColor = UIColor(white: 1, alpha: 0.6)
+        detailLabel.font = UIFont.preferredFont(forTextStyle: .footnote)
+        detailLabel.numberOfLines = 0
+        detailLabel.textAlignment = .center
 
         retryButton.setTitle("重试", for: .normal)
         retryButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .headline)
@@ -43,6 +51,8 @@ final class ConnectionHUDView: UIView {
         stack.spacing = 10
         stack.addArrangedSubview(spinner)
         stack.addArrangedSubview(label)
+        stack.addArrangedSubview(detailLabel)
+        stack.setCustomSpacing(14, after: detailLabel)
         stack.addArrangedSubview(buttonRow)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -58,30 +68,19 @@ final class ConnectionHUDView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the state; hides itself when there is nothing to say.
-    func show(_ state: SessionState) {
-        guard let text = state.hudText else {
-            isHidden = true
-            spinner.stopAnimating()
-            return
-        }
-        isHidden = false
-        label.text = text
-        if state.isBusy {
+    /// Shows the overlay's text, spinner and buttons (visibility is up to the owner).
+    func show(_ overlay: SessionOverlay) {
+        label.text = overlay.title
+        detailLabel.text = overlay.detail
+        detailLabel.isHidden = overlay.detail == nil
+        if overlay.showsSpinner {
             spinner.startAnimating()
         } else {
             spinner.stopAnimating()
         }
-        var showRetry: Bool = false
-        switch state {
-        case .failed, .waitingToReconnect, .suspended:
-            showRetry = true
-        default:
-            showRetry = false
-        }
-        retryButton.isHidden = !showRetry
-        // "返回" is useful whenever the session is not working.
-        buttonRow.isHidden = false
+        retryButton.isHidden = !overlay.offersRetry
+        closeButton.isHidden = !overlay.offersClose
+        buttonRow.isHidden = !overlay.offersRetry && !overlay.offersClose
     }
 
     @objc private func retryTapped(_ sender: UIButton) {
@@ -90,5 +89,152 @@ final class ConnectionHUDView: UIView {
 
     @objc private func closeTapped(_ sender: UIButton) {
         onClose?()
+    }
+}
+
+/// The loading screen before the first picture: an opaque dark sheet over the whole session screen
+/// (toolbar included), with the host name and the status centred in `contentFrame`.
+final class ConnectionCoverView: UIView {
+    let status: ConnectionHUDView = ConnectionHUDView(card: false)
+    private let hostLabel: UILabel = UILabel()
+    private let content: UIView = UIView()
+    private lazy var statusFader: OverlayFader = OverlayFader(view: status)
+    /// Where the content goes (the desktop area, which avoids the fold and the cameras).
+    var contentFrame: CGRect = .zero {
+        didSet { setNeedsLayout() }
+    }
+
+    init(hostName: String) {
+        super.init(frame: .zero)
+        backgroundColor = UIColor(white: 0.07, alpha: 1)
+        hostLabel.text = hostName
+        hostLabel.textColor = UIColor(white: 1, alpha: 0.5)
+        hostLabel.font = UIFont.preferredFont(forTextStyle: .footnote)
+        hostLabel.textAlignment = .center
+        hostLabel.numberOfLines = 1
+        hostLabel.lineBreakMode = .byTruncatingMiddle
+        content.addSubview(hostLabel)
+        status.isHidden = true
+        status.alpha = 0
+        content.addSubview(status)
+        addSubview(content)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let area: CGRect = contentFrame.isEmpty ? bounds : contentFrame
+        content.frame = area
+        let width: CGFloat = max(40, min(area.width - 32, 420))
+        let fitted: CGSize = status.systemLayoutSizeFitting(CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+                                                            withHorizontalFittingPriority: .required,
+                                                            verticalFittingPriority: .fittingSizeLevel)
+        let statusHeight: CGFloat = min(fitted.height, area.height)
+        let hostHeight: CGFloat = hostLabel.font.lineHeight
+        let top: CGFloat = max(0, (area.height - statusHeight) / 2)
+        status.frame = CGRect(x: (area.width - width) / 2, y: top, width: width, height: statusHeight)
+        // The host name sits just above the status, so it reads as "what" over "how far".
+        hostLabel.frame = CGRect(x: 16, y: max(0, top - hostHeight - 4), width: max(0, area.width - 32), height: hostHeight)
+    }
+
+    /// Updates the status; it appears after `overlay.appearanceDelay` the first time it is shown.
+    func show(_ overlay: SessionOverlay) {
+        status.show(overlay)
+        setNeedsLayout()
+        statusFader.set(true, delay: overlay.appearanceDelay)
+    }
+}
+
+/// A small, untouchable pill ("准备中") over the live picture.
+final class PreparingHintView: UIView {
+    private let spinner: UIActivityIndicatorView = UIActivityIndicatorView(style: .medium)
+    private let label: UILabel = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(white: 0.08, alpha: 0.78)
+        isUserInteractionEnabled = false
+        spinner.color = UIColor(white: 1, alpha: 0.75)
+        spinner.transform = CGAffineTransform(scaleX: 0.7, y: 0.7)
+        label.textColor = UIColor(white: 1, alpha: 0.85)
+        label.font = UIFont.preferredFont(forTextStyle: .footnote)
+        addSubview(spinner)
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ overlay: SessionOverlay) {
+        label.text = overlay.title
+        if overlay.showsSpinner { spinner.startAnimating() } else { spinner.stopAnimating() }
+        sizeToFit()
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let text: CGSize = label.sizeThatFits(CGSize(width: 200, height: 40))
+        return CGSize(width: 10 + 16 + 6 + text.width + 14, height: max(26, text.height + 10))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.height / 2
+        spinner.center = CGPoint(x: 10 + 8, y: bounds.midY)
+        let text: CGSize = label.sizeThatFits(CGSize(width: 200, height: 40))
+        label.frame = CGRect(x: 10 + 16 + 6, y: (bounds.height - text.height) / 2, width: text.width, height: text.height)
+    }
+}
+
+/// Shows a view after it has been wanted for `delay` seconds (so a short-lived state never flashes)
+/// and fades it out when it is no longer wanted. A view already on screen updates in place.
+@MainActor
+final class OverlayFader {
+    private weak var view: UIView?
+    private var wanted: Bool = false
+    private var generation: Int = 0
+
+    init(view: UIView) {
+        self.view = view
+    }
+
+    func set(_ visible: Bool, delay: TimeInterval, fadeOut: TimeInterval = 0.25) {
+        guard let view = view else { return }
+        if visible == wanted {
+            // Still waiting out a grace period, but now something must show at once (an error).
+            if visible, delay <= 0, view.isHidden { reveal(generation) }
+            return
+        }
+        wanted = visible
+        generation += 1
+        let current: Int = generation
+        if visible {
+            let onScreen: Bool = !view.isHidden && view.alpha > 0
+            if onScreen || delay <= 0 {
+                reveal(current)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.reveal(current)
+                }
+            }
+        } else {
+            UIView.animate(withDuration: fadeOut, delay: 0, options: [.beginFromCurrentState]) {
+                view.alpha = 0
+            } completion: { [weak self, weak view] (_: Bool) in
+                guard let self = self, self.generation == current else { return }
+                view?.isHidden = true
+            }
+        }
+    }
+
+    private func reveal(_ expected: Int) {
+        guard let view = view, generation == expected, wanted else { return }
+        view.isHidden = false
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            view.alpha = 1
+        }
     }
 }

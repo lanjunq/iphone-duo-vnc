@@ -307,15 +307,6 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         #expect(await waitUntil { s.receivedEvents.contains(.cutText("from phone")) })
         c.close()
     }
-
-    @Test func hudTexts() {
-        #expect(SessionState.connecting(attempt: 0).hudText == "正在连接…")
-        #expect(SessionState.connecting(attempt: 2).hudText!.contains("第 2 次"))
-        #expect(SessionState.waitingToReconnect(attempt: 1, delay: 0.5, reason: "连接已断开").hudText!.contains("1 秒后"))
-        #expect(SessionState.idle.hudText == nil)
-        #expect(SessionState.connecting(attempt: 0).isBusy)
-        #expect(!SessionState.closed.isBusy)
-    }
 }
 
 @MainActor

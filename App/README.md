@@ -105,7 +105,10 @@ zsh scripts/oracle.sh down
 
 `ORACLE_SIM` picks another simulator by name. Standalone server: `swift run rfbmock serve [--port N]
 [--events PATH] [--bind ADDR]` (binds 127.0.0.1 unless told otherwise; set `RFBMOCK_VNC_PASSWORD` to
-require a VNC password). `oracle.sh` alone still needs someone to inject the touches (for example the
+require a VNC password). `--stall-greeting MS`, `--stall-login MS` and `--stall-picture MS` pause every
+connection before the version line, the login result and the first picture, to look at the app's
+loading stages (正在连接, 正在登录, 正在载入画面); Debug builds log each change of that status as
+`DuoVNC overlay` lines. `oracle.sh` alone still needs someone to inject the touches (for example the
 Claude iOS Simulator control tool, which needs the owner's one-time approval per simulator).
 
 Gesture regression (no screen, no touch injection, one command; run it after changing gestures, input

@@ -1,7 +1,8 @@
 // rfbmock: the demo-desktop mock RFB server as a standalone process, logging client input as JSONL,
 // plus the checks that turn such a log into pass / fail.
 //
-//   rfbmock serve [--port N] [--events PATH] [--bind ADDR]
+//   rfbmock serve [--port N] [--events PATH] [--bind ADDR] [--stall-greeting MS] [--stall-login MS]
+//                 [--stall-picture MS]
 //   rfbmock summary EVENTS [--from N]
 //   rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
 //   rfbmock gestures expand SCENARIOS
@@ -10,7 +11,9 @@
 // serve: listens on ADDR:N (default 127.0.0.1:5999) and serves the app's demo desktop. Every
 // received event is appended to PATH as one JSON object per line (see `OracleEvent`). Security is
 // None, or classic VNC password (type 2) when RFBMOCK_VNC_PASSWORD is set; the password is never
-// taken from argv. Runs until killed.
+// taken from argv. The --stall options pause every connection before the version line, before the
+// SecurityResult and before the first FramebufferUpdate, to make a client's loading stages visible.
+// Runs until killed.
 // summary / check: read a log, skip its first N lines, reduce the rest (see `OracleTimeline`).
 // check exits 0 and prints PASS, or exits 1 and prints FAIL with the reduced steps.
 // gestures (see `GestureRegression`): expand prints the playback timeline JSON the Debug app plays;
@@ -23,6 +26,7 @@ import RFBMockOracle
 
 let usage = """
 usage: rfbmock serve [--port N] [--events PATH] [--bind ADDR]
+                     [--stall-greeting MS] [--stall-login MS] [--stall-picture MS]
        rfbmock summary EVENTS [--from N]
        rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
        rfbmock gestures expand SCENARIOS
@@ -84,6 +88,13 @@ case "serve":
     guard let port = UInt16(portText), port > 0 else { fail("--port needs a port number") }
     let bind: String = takeOption("--bind") ?? "127.0.0.1"
     let eventsPath: String? = takeOption("--events")
+    func stall(_ name: String) -> TimeInterval {
+        guard let text = takeOption(name) else { return 0 }
+        guard let ms = Int(text), ms >= 0 else { fail("\(name) needs milliseconds") }
+        return TimeInterval(ms) / 1000
+    }
+    let stalls = MockStalls(beforeVersion: stall("--stall-greeting"), beforeSecurityResult: stall("--stall-login"),
+                            beforeFirstUpdate: stall("--stall-picture"))
     guard args.isEmpty else { fail("unexpected arguments: \(args.joined(separator: " "))\n\(usage)") }
 
     var writer: EventLogWriter? = nil
@@ -94,6 +105,7 @@ case "serve":
     if let password = ProcessInfo.processInfo.environment["RFBMOCK_VNC_PASSWORD"], !password.isEmpty {
         configuration.security = .vncPassword(password)
     }
+    configuration.stalls = stalls
     let sink: EventLogWriter? = writer
     configuration.eventObserver = { event in sink?.record(event) }
     let listener = MockRFBListener(server: MockRFBServer(configuration: configuration))

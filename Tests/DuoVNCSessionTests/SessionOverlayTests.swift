@@ -1,0 +1,152 @@
+import Foundation
+import Testing
+@testable import DuoVNCSession
+import RFBCore
+import RFBMockServer
+import DuoVNCKit
+
+@Suite struct SessionOverlayTests {
+    let info = ServerInfo(width: 320, height: 200, nativePixelFormat: .bgrx8888, name: "Example",
+                          serverVersion: "003.889", securityType: 1, offeredSecurityTypes: [1])
+
+    func overlay(_ state: SessionState, step: ConnectStep = .reaching, onScreen: Bool = false,
+                 current: Bool = false, ready: Bool = false) -> SessionOverlay {
+        SessionOverlay.make(state: state, step: step, pictureOnScreen: onScreen, pictureCurrent: current, inputReady: ready)
+    }
+
+    @Test func firstConnectionCoversTheScreenStageByStage() {
+        let reaching = overlay(.connecting(attempt: 0))
+        #expect(reaching.placement == .cover)
+        #expect(reaching.title == "正在连接")
+        #expect(reaching.detail == nil)
+        #expect(reaching.showsSpinner)
+        #expect(reaching.offersClose && !reaching.offersRetry)
+        #expect(!reaching.toolbarEnabled)
+        #expect(reaching.appearanceDelay == SessionOverlay.quickConnectGrace)
+
+        #expect(overlay(.idle).placement == .cover)
+        #expect(overlay(.connecting(attempt: 0), step: .loggingIn).title == "正在登录")
+        let loading = overlay(.connected(info))
+        #expect(loading.placement == .cover)
+        #expect(loading.title == "正在载入画面")
+        #expect(!loading.toolbarEnabled)
+    }
+
+    @Test func preparingIsAHintOverTheLivePicture() {
+        let preparing = overlay(.connected(info), onScreen: true, current: true, ready: false)
+        #expect(preparing.placement == .hint)
+        #expect(preparing.title == "准备中")
+        #expect(preparing.toolbarEnabled)
+        #expect(!preparing.offersClose)
+        #expect(overlay(.connected(info), onScreen: true, current: true, ready: true) == .none)
+    }
+
+    @Test func reconnectKeepsTheLastPictureUnderACard() {
+        let again = overlay(.connecting(attempt: 2), onScreen: true)
+        #expect(again.placement == .card)
+        #expect(again.title == "正在连接")
+        #expect(again.detail == "第 2 次重连")
+        #expect(!again.toolbarEnabled)
+        // Connected again but the new connection's frame is not drawn yet: still a card, not black.
+        let reloading = overlay(.connected(info), onScreen: true, current: false)
+        #expect(reloading.placement == .card)
+        #expect(reloading.title == "正在载入画面")
+        let waiting = overlay(.waitingToReconnect(attempt: 1, delay: 0.5, reason: "连接已断开"), onScreen: true)
+        #expect(waiting.placement == .card)
+        #expect(waiting.title == "连接已断开")
+        #expect(waiting.detail == "1 秒后自动重连")
+        #expect(waiting.offersRetry && waiting.offersClose)
+        #expect(waiting.appearanceDelay == 0)
+        #expect(overlay(.suspended, onScreen: true).title == "已暂停")
+    }
+
+    @Test func failureIsShownAtOnceWithRetryAndBack() {
+        let failure = SessionFailure(kind: .authentication, message: "登录失败", error: nil)
+        let cover = overlay(.failed(failure))
+        #expect(cover.placement == .cover)
+        #expect(cover.title == "登录失败")
+        #expect(!cover.showsSpinner)
+        #expect(cover.offersRetry && cover.offersClose)
+        #expect(cover.appearanceDelay == 0)
+        #expect(overlay(.failed(failure), onScreen: true).placement == .card)
+        #expect(overlay(.waitingToReconnect(attempt: 1, delay: 3, reason: "连接超时")).placement == .cover)
+    }
+}
+
+@MainActor
+final class StepRecorder: SessionControllerDelegate {
+    var log: [String] = []
+    func session(_ session: SessionController, didChangeState state: SessionState) {
+        switch state {
+        case .connecting: log.append("connecting")
+        case .connected: log.append("connected")
+        default: log.append("other")
+        }
+    }
+    func session(_ session: SessionController, didChangeConnectStep step: ConnectStep) {
+        log.append(step == .loggingIn ? "loggingIn" : "reaching")
+    }
+    func session(_ session: SessionController, didUpdate framebuffer: Framebuffer, rects: [RFBRect]) {}
+    func session(_ session: SessionController, didResizeToWidth width: Int, height: Int) {}
+    func session(_ session: SessionController, didChangeCursor cursor: RFBCursor) {}
+    func sessionDidRingBell(_ session: SessionController) {}
+    func session(_ session: SessionController, didReceiveClipboard text: String) {}
+    func session(_ session: SessionController, didChangeModifiers latch: ModifierLatch) {}
+    func session(_ session: SessionController, confirmNewHostKey fingerprint: String) async -> Bool { true }
+    func session(_ session: SessionController, didPinHostKeyFor host: SavedHost) {}
+}
+
+@MainActor
+@Suite(.serialized) struct ConnectStepTests {
+    @Test func stepMovesToLoggingInOnceTheServerGreets() async {
+        var config = smallMock(security: .vncPassword("secret"))
+        config.stalls = MockStalls(beforeVersion: 0.2, beforeSecurityResult: 0.2)
+        let c = SessionController(endpoint: .inProcess(config, credential: .vncPassword("secret")))
+        let d = StepRecorder()
+        c.delegate = d
+        c.start()
+        #expect(c.connectStep == .reaching)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        #expect(c.connectStep == .reaching)
+        #expect(await waitUntil { c.connectStep == .loggingIn })
+        if case .connecting = c.state {} else { Issue.record("still connecting while logging in, got \(c.state)") }
+        #expect(await waitUntil { c.state.isConnected })
+        #expect(d.log == ["connecting", "loggingIn", "connected"])
+        c.close()
+    }
+
+    @Test func eachAttemptStartsAtReaching() async {
+        let c = SessionController(endpoint: .inProcess(smallMock(), credential: .none),
+                                  reconnectPolicy: ReconnectPolicy(schedule: [0.05], maxAttempts: 5))
+        let d = StepRecorder()
+        c.delegate = d
+        c.start()
+        #expect(await waitUntil { c.state.isConnected })
+        #expect(c.connectStep == .loggingIn)
+        c.testInProcessServer?.disconnectAll()
+        #expect(await waitUntil { d.log.filter { $0 == "connected" }.count == 2 })
+        #expect(d.log.filter { $0 == "reaching" }.count == 1)
+        #expect(d.log.filter { $0 == "loggingIn" }.count == 2)
+        c.close()
+    }
+}
+
+@Suite struct MockStallTests {
+    @Test func stallsDelayTheGreetingAndTheFirstPicture() async throws {
+        var config = MockServerConfiguration(width: 64, height: 48)
+        config.stalls = MockStalls(beforeVersion: 0.15, beforeFirstUpdate: 0.25)
+        let server = MockRFBServer(configuration: config)
+        let (serverEnd, clientEnd) = PipeByteStream.makePair()
+        Task.detached { await server.serve(stream: serverEnd) }
+        let client = RFBClient(configuration: .standard(host: "example", credential: .none), stream: clientEnd)
+        let started = Date()
+        _ = try await client.connect()
+        #expect(Date().timeIntervalSince(started) >= 0.14)
+        let initAt = Date()
+        for await event in client.events {
+            if case .framebufferUpdated = event { break }
+        }
+        #expect(Date().timeIntervalSince(initAt) >= 0.2)
+        client.disconnect()
+    }
+}

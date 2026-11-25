@@ -23,6 +23,9 @@ public struct RFBClientConfiguration: Sendable {
     public var requestRemoteCursor: Bool
     /// TCP connect timeout in seconds. Default 10. (Not applied to injected streams.)
     public var connectTimeout: TimeInterval
+    /// Called once per `connect()` when the server's version line has arrived, i.e. the server is
+    /// reachable and the security handshake (login) starts. Runs on the connecting task. Default nil.
+    public var greetingObserver: (@Sendable () -> Void)? = nil
 
     public init(host: String,
                 port: UInt16 = 5900,

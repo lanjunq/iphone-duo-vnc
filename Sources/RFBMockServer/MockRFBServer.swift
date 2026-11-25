@@ -171,7 +171,11 @@ final class MockSession: @unchecked Sendable {
         do {
             try await handshake()
             lock.withLock { handshakeDone = true }
-            sender = Task { await self.senderLoop() }
+            let pictureStall: TimeInterval = config.stalls.beforeFirstUpdate
+            sender = Task {
+                await Self.pause(pictureStall)
+                await self.senderLoop()
+            }
             wake()
             try await readLoop()
         } catch RFBError.connectionClosed {
@@ -187,6 +191,12 @@ final class MockSession: @unchecked Sendable {
     }
 
     private func wake() { wakeContinuation.yield(()) }
+
+    /// Sleeps for a configured stall; returns at once for zero.
+    static func pause(_ seconds: TimeInterval) async {
+        guard seconds > 0 else { return }
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
 
     func enqueue(_ data: Data) {
         lock.withLock { outbox.append(data) }
@@ -220,6 +230,7 @@ final class MockSession: @unchecked Sendable {
         if Self.parseVersion(line) == nil { line = Array("RFB 003.008\n".utf8) }
         let sv = Self.parseVersion(line)!
         let serverMinor = Self.effectiveMinor(major: sv.major, minor: sv.minor) ?? 8
+        await Self.pause(config.stalls.beforeVersion)
         try await stream.write(Data(line))
 
         let clientLine = try await reader.bytes(12)
@@ -284,6 +295,7 @@ final class MockSession: @unchecked Sendable {
     }
 
     private func sendSecurityResult(ok: Bool, version: Int, reason: String) async throws {
+        await Self.pause(config.stalls.beforeSecurityResult)
         var b = ByteBuilder()
         b.u32(ok ? 0 : 1)
         if !ok && version == 8 {

@@ -39,7 +39,21 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private let cursorView: CursorOverlayView = CursorOverlayView(frame: .zero)
     private let loupeView: LoupeView = LoupeView(frame: .zero)
     private let toolbar: SessionToolbarView = SessionToolbarView(frame: .zero)
-    private let hud: ConnectionHUDView = ConnectionHUDView(frame: .zero)
+    private let hud: ConnectionHUDView = ConnectionHUDView(card: true)
+    /// The loading screen until the first picture is drawn (see `SessionOverlay`).
+    private let cover: ConnectionCoverView
+    private let preparingHint: PreparingHintView = PreparingHintView(frame: .zero)
+    private lazy var coverFader: OverlayFader = OverlayFader(view: cover)
+    private lazy var hudFader: OverlayFader = OverlayFader(view: hud)
+    private lazy var hintFader: OverlayFader = OverlayFader(view: preparingHint)
+    private var overlay: SessionOverlay?
+    /// A frame is drawn on screen (it stays there across reconnects).
+    private var pictureOnScreen: Bool = false
+    /// The current connection's first frame is drawn.
+    private var pictureCurrent: Bool = false
+    private var pictureRequested: Bool = false
+    /// Counts connection attempts, so a late "picture drawn" callback of an old one is ignored.
+    private var connectionSerial: Int = 0
     private let keyInput: KeyInputView = KeyInputView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
     private let toastLabel: UILabel = UILabel(frame: .zero)
     private let networkMonitor: NetworkMonitor = NetworkMonitor()
@@ -73,6 +87,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         self.session = SessionController(endpoint: endpoint)
         self.sessionTitle = title
         self.settings = settings
+        self.cover = ConnectionCoverView(hostName: title)
         var configuration: PointerEngineConfiguration = PointerEngineConfiguration()
         configuration.naturalScrolling = settings.naturalScrolling
         configuration.toggleZoomLevel = settings.zoomButtonLevel
@@ -115,6 +130,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         rootView.addSubview(keyInput)
 
         hud.translatesAutoresizingMaskIntoConstraints = false
+        hud.isHidden = true
+        hud.alpha = 0
         desktopView.addSubview(hud)
         NSLayoutConstraint.activate([
             hud.centerXAnchor.constraint(equalTo: desktopView.centerXAnchor),
@@ -128,7 +145,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         hud.onClose = { [weak self] in
             self?.closeTapped()
         }
-        hud.show(SessionState.connecting(attempt: 0))
+        preparingHint.isHidden = true
+        preparingHint.alpha = 0
+        desktopView.addSubview(preparingHint)
 
         toastLabel.textColor = .white
         toastLabel.backgroundColor = UIColor(white: 0.1, alpha: 0.85)
@@ -149,6 +168,17 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             self?.rebuildMoreMenu()
         }
         rebuildMoreMenu()
+
+        // Last subview: covers the desktop, the toolbar and the touchpad until a picture is drawn.
+        rootView.addSubview(cover)
+        cover.status.onRetry = { [weak self] in
+            self?.session.retryNow()
+        }
+        cover.status.onClose = { [weak self] in
+            self?.closeTapped()
+        }
+        coverFader.set(true, delay: 0)
+        refreshOverlay()
 
         keyInput.onText = { [weak self] (text: String) in
             self?.session.typeText(text)
@@ -256,6 +286,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         toolbar.frame = output.toolbarFrame
         toolbar.apply(layout.buttons)
         layoutTouchpadViews(layout.touchpadRects)
+        cover.frame = view.bounds
+        cover.contentFrame = output.desktopFrame
+        layoutPreparingHint()
         apply(engine.setViewSize(desktopView.bounds.size))
         layoutToast()
         #if DEBUG
@@ -341,6 +374,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
 
     /// Whether a touch that landed on `touched` at `point` (root view coordinates) drives the pointer.
     private func acceptsPointerTouch(on touched: UIView?, at point: CGPoint) -> Bool {
+        // Nothing to point at behind the loading screen.
+        if overlay?.placement == .cover {
+            return false
+        }
         // Leave the HUD's buttons alone.
         if !hud.isHidden, let touched, touched.isDescendant(of: hud) {
             return false
@@ -789,6 +826,62 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
     }
 
+    // MARK: - Loading and status overlay
+
+    private func pictureDrawn(serial: Int) {
+        guard serial == connectionSerial, session.state.isConnected, !pictureCurrent else { return }
+        let first: Bool = !pictureOnScreen
+        pictureCurrent = true
+        pictureOnScreen = true
+        refreshOverlay()
+        if first {
+            showToast("已连接 \(sessionTitle)。单指滑动移动光标，轻点点击；双指滑动滚动，捏合缩放")
+        }
+    }
+
+    /// Shows what `SessionOverlay` says for the current state; the views only display it.
+    private func refreshOverlay() {
+        let next: SessionOverlay = SessionOverlay.make(state: session.state, step: session.connectStep,
+                                                       pictureOnScreen: pictureOnScreen, pictureCurrent: pictureCurrent,
+                                                       inputReady: session.isInputReady)
+        guard next != overlay else { return }
+        overlay = next
+        #if DEBUG
+        NSLog("DuoVNC overlay %@ %@", String(describing: next.placement), next.title)
+        #endif
+        if next.placement == .cover {
+            cover.show(next)
+            coverFader.set(true, delay: 0)
+        } else {
+            coverFader.set(false, delay: 0, fadeOut: 0.3)
+        }
+        if next.placement == .card {
+            hud.show(next)
+            hudFader.set(true, delay: next.appearanceDelay)
+        } else {
+            hudFader.set(false, delay: 0)
+        }
+        if next.placement == .hint {
+            preparingHint.show(next)
+            layoutPreparingHint()
+            hintFader.set(true, delay: next.appearanceDelay)
+        } else {
+            hintFader.set(false, delay: 0)
+        }
+        toolbar.isUserInteractionEnabled = next.toolbarEnabled
+        UIView.animate(withDuration: 0.2) {
+            self.toolbar.alpha = next.toolbarEnabled ? 1 : 0.4
+        }
+    }
+
+    private func layoutPreparingHint() {
+        let size: CGSize = preparingHint.sizeThatFits(desktopView.bounds.size)
+        // Bottom-right corner: clear of the toast at the top and of a centred Dock.
+        preparingHint.frame = CGRect(x: desktopView.bounds.width - size.width - 10,
+                                     y: desktopView.bounds.height - size.height - 10,
+                                     width: size.width, height: size.height)
+    }
+
     // MARK: - Toast
 
     private func showToast(_ text: String) {
@@ -819,7 +912,15 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     // MARK: - SessionControllerDelegate
 
     func session(_ session: SessionController, didChangeState state: SessionState) {
-        hud.show(state)
+        if case .connecting = state {
+            connectionSerial += 1
+            pictureCurrent = false
+            pictureRequested = false
+        } else if !state.isConnected {
+            pictureCurrent = false
+            pictureRequested = false
+        }
+        refreshOverlay()
         if !state.isConnected {
             // A drop in the middle of a drag must not leave the engine thinking a button is held.
             releaseHardwareKeys()
@@ -827,7 +928,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
         if case .connected = state, !hasConnectedOnce {
             hasConnectedOnce = true
-            showToast("已连接 \(sessionTitle)。单指滑动移动光标，轻点点击；双指滑动滚动，捏合缩放")
             #if DEBUG
             if session.endpoint.isDemo && ProcessInfo.processInfo.arguments.contains("-DuoVNCSelfTest") {
                 runDemoSelfTest()
@@ -839,9 +939,24 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     func session(_ session: SessionController, didUpdate framebuffer: Framebuffer, rects: [RFBRect]) {
         currentFramebuffer = framebuffer
         framebufferView.update(from: framebuffer, rects: rects)
+        if !pictureCurrent && !pictureRequested {
+            pictureRequested = true
+            let serial: Int = connectionSerial
+            framebufferView.whenPictureDrawn { [weak self] in
+                self?.pictureDrawn(serial: serial)
+            }
+        }
         if loupeShown {
             updateLoupe()
         }
+    }
+
+    func session(_ session: SessionController, didChangeInputReady ready: Bool) {
+        refreshOverlay()
+    }
+
+    func session(_ session: SessionController, didChangeConnectStep step: ConnectStep) {
+        refreshOverlay()
     }
 
     func session(_ session: SessionController, didResizeToWidth width: Int, height: Int) {

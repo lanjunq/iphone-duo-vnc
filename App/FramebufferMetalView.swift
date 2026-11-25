@@ -82,6 +82,17 @@ final class FramebufferMetalView: UIView {
         renderer.upload(from: framebuffer, rects: rects)
         metalView?.setNeedsDisplay()
     }
+
+    /// Calls `body` on the main thread once the GPU has finished the next frame that shows a picture
+    /// (at once when there is no Metal), so a loading screen can step aside without a black frame.
+    func whenPictureDrawn(_ body: @escaping () -> Void) {
+        guard let renderer = renderer else {
+            body()
+            return
+        }
+        renderer.pictureDrawn = body
+        metalView?.setNeedsDisplay()
+    }
 }
 
 /// Uniform block shared with the shader. Three float2 = 24 bytes, 8-byte aligned, same as MSL.
@@ -141,6 +152,8 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
     private var lastCommandBuffer: MTLCommandBuffer?
 
     var viewport: Viewport?
+    /// One-shot: called (on the main thread) after the next drawn frame that contains the texture.
+    var pictureDrawn: (() -> Void)?
 
     init?(device: MTLDevice, pixelFormat: MTLPixelFormat) {
         guard let queue = device.makeCommandQueue() else { return nil }
@@ -256,6 +269,12 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
         encoder.endEncoding()
+        if texture != nil, viewport?.isValid == true, let drawn = pictureDrawn {
+            pictureDrawn = nil
+            commandBuffer.addCompletedHandler { (_: MTLCommandBuffer) in
+                DispatchQueue.main.async(execute: drawn)
+            }
+        }
         commandBuffer.present(drawable)
         commandBuffer.commit()
         lastCommandBuffer = commandBuffer
