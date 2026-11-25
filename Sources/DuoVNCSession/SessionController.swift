@@ -70,13 +70,25 @@ public final class SessionController {
         didSet {
             if picture != oldValue {
                 SessionLog.picture.notice("picture \(String(describing: self.picture), privacy: .public) (connection \(self.generation))")
+                diagnostics?.record(.picture(connection: generation, status: picture))
                 delegate?.session(self, didChangePicture: picture)
             }
         }
     }
-    /// How long after ServerInit a connection may go without a usable picture (no pixels, or only
-    /// black ones) before a whole picture is requested again and `picture` turns `.overdue`.
+    /// How long after ServerInit a connection may go without pixels before the whole picture is
+    /// requested again and `picture` turns `.overdue`.
     public var pictureDeadline: TimeInterval = 5
+    /// How long a picture may stay all black after it arrived before the session acts: a fresh
+    /// connection while `blankReconnectAvailable`, else one more request for the whole picture. Long
+    /// enough for a display that is waking up, short against the user's wait.
+    public var blankDeadline: TimeInterval = 2
+    /// Whether a picture that stays black still gets one fresh connection of its own. macOS Screen
+    /// Sharing can hand the first connection after a quiet spell an all-black picture and never send
+    /// the real one on that connection, not even for a repeated full request, while a new connection
+    /// gets it at once (measured against macOS 27, see docs). One such reconnect per user action
+    /// (connect, 重试, return from the background, reload), so a display that really is black (asleep)
+    /// does not make the session reconnect over and over.
+    public private(set) var blankReconnectAvailable: Bool = true
     /// Whether an ending connection hands its last picture to the delegate as a `DesktopPreview`.
     public var capturesPreview: Bool = false
     public var shiftStrategy: ShiftStrategy = .keysymOnly
@@ -95,10 +107,16 @@ public final class SessionController {
     /// Performance numbers for the stats overlay; nil, and nothing is recorded, unless turned on with
     /// `setStatsEnabled`. Survives reconnects.
     public private(set) var stats: SessionStatsRecorder?
+    /// Where the picture's life cycle is written for later inspection on the device (connections,
+    /// updates, requests, status changes); nil records nothing.
+    public var diagnostics: DiagnosticsLog? {
+        didSet { client?.setUpdateObserver(updateObserver(for: client, connection: generation)) }
+    }
 
     private var generation = 0
-    /// `.framebufferUpdated` events of the current connection so far.
+    /// `.framebufferUpdated` events of the current connection so far, and those that carried pixels.
     private var updatesReceived = 0
+    private var pixelUpdatesReceived = 0
     /// Identifies the current connection attempt; it changes whenever one starts or is cancelled, and
     /// callbacks of an older one are ignored (the screen's `PictureDrawing` follows it too).
     public var connectionID: Int { generation }
@@ -109,6 +127,7 @@ public final class SessionController {
     private var warmupElapsed = false
     private var warmupTask: Task<Void, Never>?
     private var pictureTask: Task<Void, Never>?
+    private var blankTask: Task<Void, Never>?
 
     /// How long after ServerInit input is held back. macOS Screen Sharing silently drops clicks and
     /// keys sent during roughly the first 2 seconds of a session (measured on macOS 27.0.1), so the
@@ -151,7 +170,7 @@ public final class SessionController {
     /// Starts the first connection. Does nothing unless idle.
     public func start() {
         guard case .idle = state else { return }
-        connect()
+        connect(cause: .start)
     }
 
     /// User-initiated retry from any state except closed: resets the backoff and the host-key event.
@@ -159,14 +178,14 @@ public final class SessionController {
         if case .closed = state { return }
         reconnectPolicy.reset()
         hostKeyEvent = nil
-        connect()
+        connect(cause: .retry)
     }
 
     /// App went to the background: drop the connection on purpose (the last frame stays on screen).
     public func suspend() {
         switch state {
         case .connecting, .connected, .waitingToReconnect:
-            invalidate()
+            invalidate(ending: .suspended)
             state = .suspended
         default:
             break
@@ -178,10 +197,10 @@ public final class SessionController {
         switch state {
         case .suspended, .waitingToReconnect:
             reconnectPolicy.reset()
-            connect()
+            connect(cause: .resume)
         case .failed(let f) where f.kind == .transient:
             reconnectPolicy.reset()
-            connect()
+            connect(cause: .resume)
         default:
             break
         }
@@ -191,10 +210,10 @@ public final class SessionController {
     public func networkBecameAvailable() {
         switch state {
         case .waitingToReconnect:
-            connect()
+            connect(cause: .network)
         case .failed(let f) where f.kind == .transient:
             reconnectPolicy.reset()
-            connect()
+            connect(cause: .network)
         default:
             break
         }
@@ -202,14 +221,15 @@ public final class SessionController {
 
     /// Ends the session for good.
     public func close() {
-        invalidate()
+        invalidate(ending: .closed)
         modifiers.reset()
         state = .closed
     }
 
     /// Cancels timers and the current connection; stale callbacks are ignored afterwards. Whatever the
     /// connection still holds down on the Mac is released first (see `closeReleasingHeld`).
-    private func invalidate() {
+    private func invalidate(ending cause: PictureEvent.EndCause) {
+        if client != nil { recordEnd(cause) }
         generation &+= 1
         retryTask?.cancel()
         retryTask = nil
@@ -217,12 +237,19 @@ public final class SessionController {
         connectTask = nil
         pictureTask?.cancel()
         pictureTask = nil
+        blankTask?.cancel()
+        blankTask = nil
         if let client {
             capturePreview(of: client)
             closeReleasingHeld(client)
         }
         client = nil
         closeInputGate()
+    }
+
+    private func recordEnd(_ cause: PictureEvent.EndCause) {
+        diagnostics?.record(.ended(connection: generation, cause: cause, updates: updatesReceived,
+                                   pixelUpdates: pixelUpdatesReceived))
     }
 
     /// Hands the ending connection's picture to the delegate when previews are wanted and the
@@ -297,12 +324,21 @@ public final class SessionController {
     public func setStatsEnabled(_ enabled: Bool) {
         guard enabled != (stats != nil) else { return }
         stats = enabled ? SessionStatsRecorder() : nil
-        client?.setUpdateObserver(statsObserver(connection: generation))
+        client?.setUpdateObserver(updateObserver(for: client, connection: generation))
     }
 
-    private func statsObserver(connection: Int) -> (@Sendable (RFBUpdateTiming) -> Void)? {
-        guard let stats else { return nil }
-        return { timing in stats.record(timing, connection: connection) }
+    /// What watches `client`'s updates as they are decoded: the stats overlay and the diagnostics.
+    private func updateObserver(for client: RFBClient?, connection: Int) -> (@Sendable (RFBUpdateTiming) -> Void)? {
+        let stats = self.stats, diagnostics = self.diagnostics
+        guard stats != nil || diagnostics != nil, let framebuffer = client?.framebuffer else { return nil }
+        return { timing in
+            stats?.record(timing, connection: connection)
+            if let diagnostics {
+                let size = framebuffer.size
+                diagnostics.record(.update(connection: connection, sequence: timing.sequence, pixels: timing.pixels,
+                                           screen: size.width * size.height, nextFull: timing.followedByFullRequest))
+            }
+        }
     }
 
     /// The stats overlay's numbers now; nil while recording is off.
@@ -327,14 +363,17 @@ public final class SessionController {
         }
     }
 
-    private func connect() {
-        invalidate()
+    private func connect(cause: PictureEvent.ConnectCause) {
+        if cause != .blankPicture && cause != .backoff { blankReconnectAvailable = true }
+        invalidate(ending: .replaced)
         let gen = generation
         updatesReceived = 0
+        pixelUpdatesReceived = 0
         hostKeyEvent = nil
         connectStep = .reaching
         picture = .awaiting
         state = .connecting(attempt: reconnectPolicy.attempts)
+        diagnostics?.record(.connecting(connection: gen, attempt: reconnectPolicy.attempts, cause: cause))
 
         let greeted: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in self?.serverGreeted(generation: gen) }
@@ -363,7 +402,7 @@ public final class SessionController {
             cfg.greetingObserver = greeted
             newClient = RFBClient(configuration: cfg, stream: clientEnd)
         }
-        newClient.setUpdateObserver(statsObserver(connection: gen))
+        newClient.setUpdateObserver(updateObserver(for: newClient, connection: gen))
         client = newClient
 
         connectTask = Task { [weak self] in
@@ -396,6 +435,7 @@ public final class SessionController {
     private func didConnect(_ info: ServerInfo, generation gen: Int) -> Bool {
         guard gen == generation else { return false }
         serverInfo = info
+        diagnostics?.record(.connected(connection: gen, width: info.width, height: info.height))
         state = .connected(info)
         delegate?.session(self, didResizeToWidth: info.width, height: info.height)
         warmupTask?.cancel()
@@ -421,17 +461,39 @@ public final class SessionController {
         return true
     }
 
-    /// No usable picture in time: ask for the whole picture again (a server that answered the first
-    /// request without pixels, or with a black screen it has since redrawn, sends it now).
+    /// No pixels in time: ask for the whole picture again (a server that answered the first request
+    /// without pixels sends it now).
     private func pictureDeadlinePassed(generation gen: Int) {
-        guard gen == generation, state.isConnected else { return }
-        switch picture {
-        case .awaiting, .blank:
-            SessionLog.picture.notice("no usable picture after \(self.pictureDeadline, format: .fixed(precision: 1)) s; requesting the whole picture again")
-            if picture == .awaiting { picture = .overdue }
+        guard gen == generation, state.isConnected, picture == .awaiting else { return }
+        SessionLog.picture.notice("no pixels after \(self.pictureDeadline, format: .fixed(precision: 1)) s; requesting the whole picture again")
+        picture = .overdue
+        diagnostics?.record(.requested(connection: gen, cause: .deadline))
+        client?.requestFullUpdate()
+    }
+
+    /// The picture turned all black: give it `blankDeadline` to come alive.
+    private func startBlankDeadline(generation gen: Int) {
+        guard blankTask == nil else { return }
+        let deadline = max(0, blankDeadline)
+        blankTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(deadline * 1_000_000_000))
+            if Task.isCancelled { return }
+            self?.blankDeadlinePassed(generation: gen)
+        }
+    }
+
+    /// Still all black: a fresh connection once (see `blankReconnectAvailable`), else ask this one for
+    /// the whole picture again (a display that woke up since sends its picture).
+    private func blankDeadlinePassed(generation gen: Int) {
+        guard gen == generation, state.isConnected, picture == .blank else { return }
+        if blankReconnectAvailable {
+            SessionLog.picture.notice("picture still black after \(self.blankDeadline, format: .fixed(precision: 1)) s; opening a fresh connection")
+            blankReconnectAvailable = false
+            connect(cause: .blankPicture)
+        } else {
+            SessionLog.picture.notice("picture still black after \(self.blankDeadline, format: .fixed(precision: 1)) s; requesting the whole picture again")
+            diagnostics?.record(.requested(connection: gen, cause: .deadline))
             client?.requestFullUpdate()
-        case .overdue, .shown:
-            break
         }
     }
 
@@ -444,9 +506,11 @@ public final class SessionController {
             stats?.handedToScreen(SessionStats.UpdateID(connection: gen, sequence: updatesReceived))
             // Only pixels make a picture; a cursor-only update leaves the framebuffer as it was.
             guard !rects.isEmpty else { return }
+            pixelUpdatesReceived += 1
             let first = !hasPixels
             if picture != .shown {
                 picture = source.framebuffer.looksBlack() ? .blank : .shown
+                if picture == .blank { startBlankDeadline(generation: gen) }
             }
             if first {
                 // Only a session that actually delivered a frame counts as a success for the backoff,
@@ -472,6 +536,8 @@ public final class SessionController {
 
     private func connectionEnded(_ error: RFBError, generation gen: Int) {
         guard gen == generation else { return }
+        let lost = SessionErrorDescription.describe(error, hostKeyEvent: hostKeyEvent).kind == .transient
+        recordEnd(lost ? .lost : .failed)
         if let client { capturePreview(of: client) }
         client?.disconnect()
         client = nil
@@ -497,7 +563,7 @@ public final class SessionController {
 
     private func retryAfterDelay(generation gen: Int) {
         guard gen == generation, case .waitingToReconnect = state else { return }
-        connect()
+        connect(cause: .backoff)
     }
 
     // MARK: - Host key (TOFU)
@@ -668,9 +734,18 @@ public final class SessionController {
         client?.sendClipboard(text)
     }
 
-    public func requestFullUpdate() {
+    /// The user asked for the picture again (tapping the black-picture hint). A picture that is black
+    /// or missing gets a fresh connection, because the server that sent it may not send the real one
+    /// on this connection (see `blankReconnectAvailable`); a shown picture is asked for whole again.
+    public func reloadPicture() {
         guard state.isConnected else { return }
-        client?.requestFullUpdate()
+        switch picture {
+        case .blank, .awaiting, .overdue:
+            connect(cause: .reload)
+        case .shown:
+            diagnostics?.record(.requested(connection: generation, cause: .reload))
+            client?.requestFullUpdate()
+        }
     }
 
     private func send(_ events: [KeyEvent]) {

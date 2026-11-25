@@ -69,7 +69,7 @@ final class PreviewRecorder: SessionControllerDelegate {
         #expect(d1.previews.isEmpty)
 
         var black = smallMock()
-        black.sceneFactory = { _, _ in BlackScene() }
+        black.sceneFactory = { _, _ in BlackMockScene() }
         let (c, d2) = make(black)
         c.start()
         #expect(await waitUntil { c.picture == .blank })

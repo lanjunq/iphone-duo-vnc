@@ -1,8 +1,11 @@
 #!/bin/zsh
 # Black-screen regression: the session must show the desktop after connecting and again after the app
-# went to the background and came back (which drops the connection and reconnects), against an
-# rfbmock that answers each connection's first update request with only the cursor shape (the
-# answer that once left a black screen with a live cursor). Judged by screenshots of the simulator.
+# went to the background and came back (which drops the connection and reconnects), with no tap.
+# Judged by screenshots of the simulator. Two server behaviours that once left a black screen with a
+# live cursor, one rfbmock run each:
+#   cursor  each connection's first update request is answered with only the cursor shape
+#   black   a connection opened after a quiet spell (and the first one) gets a black picture that
+#           stays black, as macOS Screen Sharing does; only a fresh connection gets the real one
 #
 #   zsh scripts/background-return.sh     # exit 0 = PASS, 1 = FAIL, 2 = could not run
 #
@@ -29,7 +32,6 @@ if [ "${BACKGROUND_NO_BUILD:-0}" != 1 ]; then
 fi
 app_install Debug || die "cannot install the app"
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
-rfbmock_start $STATE $STATE/events.jsonl --cursor-before-picture || die "cannot start rfbmock"
 
 # Waits up to 30 s, from time $2, for the app (process $APP_PID) to report its overlay gone (the Debug
 # build logs "DuoVNC overlay none" when it believes the desktop is live), then checks a screenshot of
@@ -53,16 +55,30 @@ check_picture() {
   return 1
 }
 
-SINCE=$(date '+%Y-%m-%d %H:%M:%S')
-APP_PID=$(xcrun simctl launch --stdout="$PWD/$STATE/app.log" --stderr="$PWD/$STATE/app.log" "$UDID" $BUNDLE | awk '{ print $NF }') \
-  || die "launch failed"
-[ -n "$APP_PID" ] || die "launch failed"
-check_picture connect "$SINCE" || exit 1
+# One server behaviour: $1 names it, the rest are rfbmock options.
+scenario() {
+  local name=$1
+  shift
+  echo "scenario $name"
+  rfbmock_start $STATE $STATE/events.jsonl "$@" || die "cannot start rfbmock"
+  SINCE=$(date '+%Y-%m-%d %H:%M:%S')
+  APP_PID=$(xcrun simctl launch --stdout="$PWD/$STATE/app-$name.log" --stderr="$PWD/$STATE/app-$name.log" "$UDID" $BUNDLE | awk '{ print $NF }') \
+    || die "launch failed"
+  [ -n "$APP_PID" ] || die "launch failed"
+  check_picture $name-connect "$SINCE" || return 1
 
-# To the background (another app in front) and back: the session disconnects and reconnects.
-xcrun simctl launch "$UDID" com.apple.Preferences > /dev/null || die "cannot open Settings"
-sleep ${BACKGROUND_STAY:-3}
-SINCE=$(date '+%Y-%m-%d %H:%M:%S')
-xcrun simctl launch "$UDID" $BUNDLE > /dev/null || die "cannot bring the app back"
-check_picture return "$SINCE" || exit 1
+  # To the background (another app in front) and back: the session disconnects and reconnects.
+  xcrun simctl launch "$UDID" com.apple.Preferences > /dev/null || die "cannot open Settings"
+  sleep ${BACKGROUND_STAY:-3}
+  SINCE=$(date '+%Y-%m-%d %H:%M:%S')
+  xcrun simctl launch "$UDID" $BUNDLE > /dev/null || die "cannot bring the app back"
+  check_picture $name-return "$SINCE" || return 1
+  xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
+  kill $RFBMOCK_PID 2> /dev/null
+  RFBMOCK_PID=""
+}
+
+scenario cursor --cursor-before-picture || exit 1
+# The stay in the background (BACKGROUND_STAY, default 3 s) is longer than the quiet spell.
+scenario black --black-after-idle 2000 || exit 1
 echo "PASS"

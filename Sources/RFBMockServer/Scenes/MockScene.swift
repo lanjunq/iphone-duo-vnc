@@ -24,6 +24,12 @@ extension MockScene {
     public var cursor: RFBCursor { MockCursors.arrow(scale: 1) }
 }
 
+/// An all-black desktop that never changes (see `MockServerConfiguration.blackAfterIdle`).
+public final class BlackMockScene: MockScene {
+    public init() {}
+    public func render(into framebuffer: Framebuffer) {}
+}
+
 /// Built-in cursor images.
 public enum MockCursors {
     private static let arrowRows = [

@@ -74,6 +74,26 @@ final class FramebufferMetalView: UIView {
         set { renderer?.stats = newValue }
     }
 
+    /// Receives what the screen does with the picture (textures, skipped and failed draws).
+    var diagnostics: DiagnosticsLog? {
+        get { renderer?.diagnostics }
+        set { renderer?.diagnostics = newValue }
+    }
+
+    /// Throws the texture away, uploads the whole last framebuffer into a new one and redraws: the
+    /// user's way out when the screen stays black although frames arrived.
+    func rebuild() {
+        renderer?.rebuild()
+        metalView?.setNeedsDisplay()
+    }
+
+    /// Draws the last frame again. The app calls it when it becomes active: drawing is on demand, and
+    /// what the layer showed before the app went to the background is not guaranteed to survive there.
+    func redraw() {
+        renderer?.diagnostics?.record(.screen(.redrawOnActive))
+        metalView?.setNeedsDisplay()
+    }
+
     /// Sets the transform; redraws only when it changed.
     func setViewport(_ viewport: Viewport) {
         guard let renderer = renderer else { return }
@@ -166,6 +186,12 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
     var pictureDrawn: (() -> Void)?
     /// See `FramebufferMetalView.stats`.
     var stats: SessionStatsRecorder?
+    /// See `FramebufferMetalView.diagnostics`.
+    var diagnostics: DiagnosticsLog?
+    /// A skipped draw was recorded and no draw has succeeded since (one line per run of skips).
+    private var skipRecorded: Bool = false
+    /// Likewise for frames the GPU did not run (main thread).
+    private var failRecorded: Bool = false
 
     init?(device: MTLDevice, pixelFormat: MTLPixelFormat) {
         guard let queue = device.makeCommandQueue() else { return nil }
@@ -238,6 +264,7 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
                 textureWidth = width
                 textureHeight = height
                 full = true
+                diagnostics?.record(.screen(.textureCreated(width: width, height: height)))
             }
             guard let t = texture else { return }
             let bytesPerRow: Int = width * 4
@@ -257,8 +284,29 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// See `FramebufferMetalView.rebuild`.
+    func rebuild() {
+        diagnostics?.record(.screen(.rebuilt))
+        texture = nil
+        guard let framebuffer = source else { return }
+        upload(from: framebuffer, rects: [])
+    }
+
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        diagnostics?.record(.screen(.drawableSize(width: Int(size.width), height: Int(size.height))))
         view.setNeedsDisplay()
+    }
+
+    /// A draw that could not run while a picture waits to be shown: record it once, and try again at
+    /// a calm pace, since on-demand drawing would otherwise wait for the next update, which a still
+    /// desktop never sends.
+    private func drawSkipped(_ view: MTKView, reason: String) {
+        if !skipRecorded {
+            skipRecorded = true
+            diagnostics?.record(.screen(.drawSkipped(reason: reason)))
+        }
+        guard pictureDrawn != nil || mipmapsDirty else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak view] in view?.setNeedsDisplay() }
     }
 
     func draw(in view: MTKView) {
@@ -266,9 +314,17 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
         let fresh: Int = mipmapsDirty ? 1 : 0
         let signpost: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.draw, id: signposter.makeSignpostID())
         defer { signposter.endInterval(PerfSignposts.draw, signpost, "fresh=\(fresh)") }
+        guard view.drawableSize.width > 0, view.drawableSize.height > 0 else {
+            drawSkipped(view, reason: "zero drawable size")
+            return
+        }
         guard let passDescriptor = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
-              let commandBuffer = queue.makeCommandBuffer() else { return }
+              let commandBuffer = queue.makeCommandBuffer() else {
+            drawSkipped(view, reason: "no drawable")
+            return
+        }
+        skipRecorded = false
 
         // Mipmaps count as generated only once the GPU has run this frame (see the completion handler).
         var generatesMipmaps: Bool = false
@@ -305,15 +361,21 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
         }
         commandBuffer.addCompletedHandler { [weak self, weak view] (buffer: MTLCommandBuffer) in
             let succeeded: Bool = buffer.status == .completed
+            let status: Int = Int(buffer.status.rawValue)
             let reason: String = buffer.error.map { String(describing: $0) } ?? "status \(buffer.status.rawValue)"
             DispatchQueue.main.async {
                 if succeeded {
+                    self?.failRecorded = false
                     drawn?()
                     return
                 }
                 // The frame never reached the screen: redo what it carried on the next draw.
                 SessionLog.picture.error("draw failed: \(reason, privacy: .public)")
                 guard let self = self else { return }
+                if !self.failRecorded {
+                    self.failRecorded = true
+                    self.diagnostics?.record(.screen(.drawFailed(status: status)))
+                }
                 if generatesMipmaps { self.mipmapsDirty = true }
                 if let drawn = drawn, self.pictureDrawn == nil { self.pictureDrawn = drawn }
                 // Retry at a calm pace rather than every display refresh, in case the GPU keeps refusing.

@@ -10,9 +10,10 @@ import DuoVNCKit
                           serverVersion: "003.889", securityType: 1, offeredSecurityTypes: [1])
 
     func overlay(_ state: SessionState, step: ConnectStep = .reaching, picture: PictureStatus = .shown,
-                 onScreen: Bool = false, current: Bool = false, ready: Bool = false) -> SessionOverlay {
+                 onScreen: Bool = false, current: Bool = false, ready: Bool = false,
+                 blankPending: Bool = false) -> SessionOverlay {
         SessionOverlay.make(state: state, step: step, picture: picture, pictureOnScreen: onScreen,
-                            pictureCurrent: current, inputReady: ready)
+                            pictureCurrent: current, inputReady: ready, blankReconnectPending: blankPending)
     }
 
     @Test func firstConnectionCoversTheScreenStageByStage() {
@@ -75,14 +76,24 @@ import DuoVNCKit
         #expect(overlay(.connected(info), picture: .overdue).placement == .cover)
     }
 
-    @Test func allBlackPictureGetsAHint() {
-        let blank = overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: true)
-        #expect(blank.placement == .hint)
-        #expect(blank.title == "Mac 的画面是全黑的")
-        #expect(blank.toolbarEnabled && !blank.showsSpinner)
-        #expect(blank.appearanceDelay == SessionOverlay.blankPictureGrace)
-        // Preparing comes first; a picture that is not black needs nothing.
-        #expect(overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: false).title == "准备中")
+    @Test func allBlackPictureSaysSoAndOffersAReload() {
+        // While the session still opens a fresh connection by itself: it says it is fetching the picture.
+        let pending = overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: true, blankPending: true)
+        #expect(pending.placement == .hint)
+        #expect(pending.title == "Mac 的画面是全黑的")
+        #expect(pending.detail == "正在重新获取画面")
+        #expect(pending.showsSpinner && !pending.offersReload)
+        #expect(pending.toolbarEnabled)
+        #expect(pending.appearanceDelay == SessionOverlay.blankPictureGrace)
+        // After that: a tap on the hint reloads.
+        let stuck = overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: true)
+        #expect(stuck.placement == .hint)
+        #expect(stuck.detail == "轻点这里重新载入画面")
+        #expect(stuck.offersReload && !stuck.showsSpinner)
+        #expect(stuck.toolbarEnabled)
+        // A black picture is reported before 准备中; a picture that is not black needs nothing.
+        #expect(overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: false).title == "Mac 的画面是全黑的")
+        #expect(overlay(.connected(info), picture: .shown, onScreen: true, current: true, ready: false).title == "准备中")
         #expect(overlay(.connected(info), picture: .shown, onScreen: true, current: true, ready: true) == .none)
     }
 

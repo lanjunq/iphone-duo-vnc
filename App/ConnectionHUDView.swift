@@ -152,6 +152,9 @@ final class ConnectionCoverView: UIView {
 final class PreparingHintView: UIView {
     private let spinner: UIActivityIndicatorView = UIActivityIndicatorView(style: .medium)
     private let label: UILabel = UILabel()
+    /// Called when the hint is tapped while it offers a reload (`SessionOverlay.offersReload`).
+    var onReload: (() -> Void)?
+    private static let maxTextWidth: CGFloat = 260
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -161,30 +164,49 @@ final class PreparingHintView: UIView {
         spinner.transform = CGAffineTransform(scaleX: 0.7, y: 0.7)
         label.textColor = UIColor(white: 1, alpha: 0.85)
         label.font = UIFont.preferredFont(forTextStyle: .footnote)
+        label.numberOfLines = 2
         addSubview(spinner)
         addSubview(label)
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
 
+    /// Whether the hint takes taps (it offers a reload); the session screen centres such a hint.
+    private(set) var offersReload: Bool = false
+
     func show(_ overlay: SessionOverlay) {
-        label.text = overlay.title
+        label.text = [overlay.title, overlay.detail].compactMap { $0 }.joined(separator: "\n")
+        label.font = UIFont.preferredFont(forTextStyle: overlay.detail == nil ? .footnote : .subheadline)
         if overlay.showsSpinner { spinner.startAnimating() } else { spinner.stopAnimating() }
+        offersReload = overlay.offersReload
+        isUserInteractionEnabled = overlay.offersReload
+        accessibilityTraits = overlay.offersReload ? .button : .staticText
         sizeToFit()
+        setNeedsLayout()
+    }
+
+    @objc private func tapped() {
+        if offersReload { onReload?() }
+    }
+
+    /// Room on the left for the spinner, even when it is not spinning, so the text does not jump.
+    private var textSize: CGSize {
+        label.sizeThatFits(CGSize(width: Self.maxTextWidth, height: 80))
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let text: CGSize = label.sizeThatFits(CGSize(width: 200, height: 40))
+        let text: CGSize = textSize
         return CGSize(width: 10 + 16 + 6 + text.width + 14, height: max(26, text.height + 10))
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layer.cornerRadius = bounds.height / 2
+        let text: CGSize = textSize
+        layer.cornerRadius = min(bounds.height / 2, 13)
         spinner.center = CGPoint(x: 10 + 8, y: bounds.midY)
-        let text: CGSize = label.sizeThatFits(CGSize(width: 200, height: 40))
         label.frame = CGRect(x: 10 + 16 + 6, y: (bounds.height - text.height) / 2, width: text.width, height: text.height)
     }
 }

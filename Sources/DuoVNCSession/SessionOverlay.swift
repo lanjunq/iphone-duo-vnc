@@ -22,6 +22,9 @@ public struct SessionOverlay: Equatable, Sendable {
     public var showsSpinner: Bool
     public var offersRetry: Bool
     public var offersClose: Bool
+    /// Tapping the overlay reloads the picture (`SessionController.reloadPicture`); the UI shows it
+    /// where it is seen at once, not in a corner.
+    public var offersReload: Bool
     /// How long the overlay must stay wanted before it appears. Busy states wait, so a connection
     /// that is done quickly shows no flash; errors appear at once.
     public var appearanceDelay: TimeInterval
@@ -34,14 +37,15 @@ public struct SessionOverlay: Equatable, Sendable {
     public static let blankPictureGrace: TimeInterval = 1.5
 
     public init(placement: Placement, title: String, detail: String? = nil, showsSpinner: Bool = false,
-                offersRetry: Bool = false, offersClose: Bool = false, appearanceDelay: TimeInterval = 0,
-                toolbarEnabled: Bool) {
+                offersRetry: Bool = false, offersClose: Bool = false, offersReload: Bool = false,
+                appearanceDelay: TimeInterval = 0, toolbarEnabled: Bool) {
         self.placement = placement
         self.title = title
         self.detail = detail
         self.showsSpinner = showsSpinner
         self.offersRetry = offersRetry
         self.offersClose = offersClose
+        self.offersReload = offersReload
         self.appearanceDelay = appearanceDelay
         self.toolbarEnabled = toolbarEnabled
     }
@@ -56,8 +60,11 @@ public struct SessionOverlay: Equatable, Sendable {
     ///   - pictureOnScreen: some frame (possibly from an earlier connection) is drawn on screen.
     ///   - pictureCurrent: the current connection's first frame is drawn.
     ///   - inputReady: input reaches the server (the warm-up after connecting is over).
+    ///   - blankReconnectPending: a black picture still gets a fresh connection by itself
+    ///     (`SessionController.blankReconnectAvailable`).
     public static func make(state: SessionState, step: ConnectStep, picture: PictureStatus,
-                            pictureOnScreen: Bool, pictureCurrent: Bool, inputReady: Bool) -> SessionOverlay {
+                            pictureOnScreen: Bool, pictureCurrent: Bool, inputReady: Bool,
+                            blankReconnectPending: Bool = false) -> SessionOverlay {
         let blocking: Placement = pictureOnScreen ? .card : .cover
         func busy(_ title: String, _ detail: String? = nil) -> SessionOverlay {
             SessionOverlay(placement: blocking, title: title, detail: detail, showsSpinner: true,
@@ -78,13 +85,19 @@ public struct SessionOverlay: Equatable, Sendable {
                 }
                 return busy("正在载入画面")
             }
+            if picture == .blank {
+                // Says that the app knows and what it does; the desktop stays usable (a sleeping display
+                // wakes from a click or a key).
+                if blankReconnectPending {
+                    return SessionOverlay(placement: .hint, title: "Mac 的画面是全黑的", detail: "正在重新获取画面",
+                                          showsSpinner: true, appearanceDelay: blankPictureGrace, toolbarEnabled: true)
+                }
+                return SessionOverlay(placement: .hint, title: "Mac 的画面是全黑的", detail: "轻点这里重新载入画面",
+                                      offersReload: true, appearanceDelay: blankPictureGrace, toolbarEnabled: true)
+            }
             if !inputReady {
                 return SessionOverlay(placement: .hint, title: "准备中", showsSpinner: true,
                                       appearanceDelay: quickConnectGrace, toolbarEnabled: true)
-            }
-            if picture == .blank {
-                return SessionOverlay(placement: .hint, title: "Mac 的画面是全黑的",
-                                      appearanceDelay: blankPictureGrace, toolbarEnabled: true)
             }
             return .none
         case .waitingToReconnect(_, let delay, let reason):

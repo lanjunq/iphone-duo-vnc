@@ -111,6 +111,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         self.cover = ConnectionCoverView(hostName: title)
         super.init(nibName: nil, bundle: nil)
         session.delegate = self
+        session.diagnostics = DiagnosticsLog.app
+        framebufferView.diagnostics = DiagnosticsLog.app
     }
 
     required init?(coder: NSCoder) {
@@ -180,6 +182,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         }
         preparingHint.isHidden = true
         preparingHint.alpha = 0
+        preparingHint.onReload = { [weak self] in
+            self?.reloadPicture()
+        }
         desktopView.addSubview(preparingHint)
 
         toastLabel.textColor = .white
@@ -246,6 +251,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             // Nothing to point at behind the loading screen; leave the HUD's buttons alone.
             if self.overlay?.placement == .cover { return true }
             if !self.hud.isHidden, let touched, touched.isDescendant(of: self.hud) { return true }
+            if self.preparingHint.offersReload, !self.preparingHint.isHidden, let touched,
+               touched.isDescendant(of: self.preparingHint) { return true }
             return false
         }
         pointer.onZoomLimits = { [weak self] (canZoomIn: Bool, canZoomOut: Bool) in
@@ -269,6 +276,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
                            name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(appWillEnterForeground(_:)),
                            name: UIApplication.willEnterForegroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(appDidBecomeActive(_:)),
+                           name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(appWillResignActive(_:)),
+                           name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardWillChangeFrame(_:)),
                            name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardWillHide(_:)),
@@ -635,13 +646,31 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     // MARK: - Notifications
 
     @objc private func appDidEnterBackground(_ notification: Notification) {
+        DiagnosticsLog.app.record(.app(.background))
         // The session releases whatever is held on the Mac before it disconnects.
         session.suspend()
         pointer.cancel()
     }
 
     @objc private func appWillEnterForeground(_ notification: Notification) {
+        DiagnosticsLog.app.record(.app(.foreground))
         session.resume()
+    }
+
+    @objc private func appDidBecomeActive(_ notification: Notification) {
+        DiagnosticsLog.app.record(.app(.active))
+        // Drawing is on demand: show the last frame again in case the layer lost it in the background.
+        framebufferView.redraw()
+    }
+
+    @objc private func appWillResignActive(_ notification: Notification) {
+        DiagnosticsLog.app.record(.app(.inactive))
+    }
+
+    /// The black-picture hint was tapped: rebuild the texture from what arrived and get the picture again.
+    private func reloadPicture() {
+        framebufferView.rebuild()
+        session.reloadPicture()
     }
 
     @objc private func keyboardWillChangeFrame(_ notification: Notification) {
@@ -673,6 +702,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         let drawn: PictureDrawing.Drawn = drawing.drawn(connection: connection, isConnected: session.state.isConnected)
         guard drawn != .ignored else { return }
         SessionLog.picture.notice("first picture of this connection drawn")
+        DiagnosticsLog.app.record(.screen(.pictureDrawn(connection: connection, first: drawn == .first)))
         refreshOverlay()
         if drawn == .first {
             showToast("已连接 \(sessionTitle)。单指滑动移动光标，轻点点击；双指滑动滚动，捏合缩放")
@@ -684,8 +714,13 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         let next: SessionOverlay = SessionOverlay.make(state: session.state, step: session.connectStep,
                                                        picture: session.picture,
                                                        pictureOnScreen: drawing.onScreen, pictureCurrent: drawing.current,
-                                                       inputReady: session.isInputReady)
+                                                       inputReady: session.isInputReady,
+                                                       blankReconnectPending: session.blankReconnectAvailable)
         guard next != overlay else { return }
+        if next.placement != overlay?.placement || next.title != overlay?.title || next.offersReload != overlay?.offersReload {
+            DiagnosticsLog.app.record(.overlay(placement: next.placement,
+                                               about: "\(session.state.diagnosticName) picture=\(session.picture)\(next.offersReload ? " reload" : "")"))
+        }
         overlay = next
         #if DEBUG || TESTHOOKS
         NSLog("DuoVNC overlay %@ %@", String(describing: next.placement), next.title)
@@ -717,6 +752,13 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
 
     private func layoutPreparingHint() {
         let size: CGSize = preparingHint.sizeThatFits(desktopView.bounds.size)
+        if session.picture == .blank {
+            // Over a black picture the hint sits in the middle, where it is seen at once.
+            preparingHint.frame = CGRect(x: (desktopView.bounds.width - size.width) / 2,
+                                         y: (desktopView.bounds.height - size.height) / 2,
+                                         width: size.width, height: size.height)
+            return
+        }
         // Bottom-right corner: clear of the toast at the top and of a centred Dock.
         preparingHint.frame = CGRect(x: desktopView.bounds.width - size.width - 10,
                                      y: desktopView.bounds.height - size.height - 10,

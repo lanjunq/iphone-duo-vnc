@@ -90,10 +90,15 @@ public struct RFBUpdateTiming: Sendable, Equatable {
     /// This update's place among the connection's FramebufferUpdates, from 1: the n-th
     /// `.framebufferUpdated` event of the client is the update with sequence n.
     public var sequence: Int
+    /// Whether the request the client sends after this update asks for the whole picture (no pixels
+    /// since connecting or since a size change) rather than only the changes.
+    public var followedByFullRequest: Bool
 
     public init(firstByteAt: TimeInterval, decodedAt: TimeInterval,
-                transferTime: TimeInterval, bytes: Int, pixels: Int, encoding: Int32?, sequence: Int = 0) {
+                transferTime: TimeInterval, bytes: Int, pixels: Int, encoding: Int32?, sequence: Int = 0,
+                followedByFullRequest: Bool = false) {
         self.sequence = sequence
+        self.followedByFullRequest = followedByFullRequest
         self.firstByteAt = firstByteAt
         self.decodedAt = decodedAt
         self.transferTime = transferTime

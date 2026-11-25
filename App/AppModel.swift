@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 import Combine
 import DuoVNCKit
+import DuoVNCSession
 import RFBCore
 
 /// User settings that affect a session (UserDefaults keys shared with `@AppStorage`).
@@ -202,4 +203,16 @@ final class AppModel: ObservableObject {
             return RFBCredential.vncPassword(password)
         }
     }
+}
+
+extension DiagnosticsLog {
+    /// The app's picture diagnostics (spec/session-and-input-pacing.md): Library/Application Support/
+    /// DuoVNC/picture-diagnostics.log in the app's container, in every build; `scripts/pull-diagnostics.sh`
+    /// copies it off a connected phone.
+    static let app: DiagnosticsLog = {
+        let fm: FileManager = FileManager.default
+        let base: URL = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        return DiagnosticsLog(url: base.appendingPathComponent("DuoVNC", isDirectory: true)
+            .appendingPathComponent("picture-diagnostics.log"))
+    }()
 }

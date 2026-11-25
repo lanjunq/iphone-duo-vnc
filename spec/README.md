@@ -30,7 +30,7 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 - `keyboard-and-toolbar.md`：打字、密码、修饰键、工具栏按钮、剪贴板。`KeyMapper`、`HardwareKeyMap`、`ModifierLatch`、`ControlTree`、`ToolbarStyle`、`App/KeyInputView`、`App/KeyStripView`、`App/GlassKey`、`App/SecureEntryViewController`。
 - `dictation.md`：口述面板，把手机上口述、打字或粘贴的一段文字作为按键发到 Mac。`App/DictationViewController`。
 - `layout-and-viewport.md`：屏幕分区、折叠姿态、视口几何。`LayoutEngine`、`FoldLayout`、`SessionLayout`、`ToolbarLayout`、`CategoryRowLayout`、`Viewport`、`App/DuoHardware`。
-- `rendering.md`：画面和光标的绘制。`App/FramebufferMetalView`、`App/CursorOverlayView`、`CursorImage`。
+- `rendering.md`：画面和光标的绘制、画面诊断记录。`App/FramebufferMetalView`、`App/CursorOverlayView`、`CursorImage`、`DiagnosticsLog`。
 - `hosts-and-settings.md`：首页、主机列表、添加和编辑、自动连接、密码保存、设置页。`HostStore`、`SecretStore`、`HomeLogic`、`App/AppModel`、`App/HostListView`、`App/HostEditView`、`App/SettingsView`。
 - `home-preview.md`：首页的桌面预览：存哪一帧、存在哪、怎么保护、何时删除。`DesktopPreview`、`PreviewStore`、`SessionController`（捕获）、`App/AppModel`、`App/HostListView`。
 - `performance-overlay.md`：会话里的性能数据窗口：指标的量法、结论规则、历史曲线、入口。`SessionStats`、`StatsHistory`、`RFBUpdateTiming`、`App/StatsOverlayView`。

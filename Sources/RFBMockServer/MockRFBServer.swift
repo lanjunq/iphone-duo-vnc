@@ -16,6 +16,8 @@ public final class MockRFBServer: @unchecked Sendable {
     private var _sent: [MockSentUpdate] = []
     private var sessions: [ObjectIdentifier: MockSession] = [:]
     private var _connectionsServed = 0
+    /// When the last connection ended (`MockServerConfiguration.blackAfterIdle`).
+    private var lastEnded: Date?
 
     public init(configuration: MockServerConfiguration = MockServerConfiguration()) {
         self.configuration = configuration
@@ -24,14 +26,19 @@ public final class MockRFBServer: @unchecked Sendable {
     /// Serves one client until it disconnects or violates the protocol, then closes the stream.
     /// Never throws; the end reason is recorded as `.disconnected`.
     public func serve(stream: ByteStream) async {
-        let session = MockSession(server: self, stream: stream)
-        let id = ObjectIdentifier(session)
-        lock.withLock {
-            sessions[id] = session
+        let black = lock.withLock { () -> Bool in
             _connectionsServed += 1
+            guard let idle = configuration.blackAfterIdle, sessions.isEmpty else { return false }
+            return lastEnded.map { Date().timeIntervalSince($0) >= idle } ?? true
         }
+        let session = MockSession(server: self, stream: stream, black: black)
+        let id = ObjectIdentifier(session)
+        lock.withLock { sessions[id] = session }
         await session.run()
-        lock.withLock { _ = sessions.removeValue(forKey: id) }
+        lock.withLock {
+            _ = sessions.removeValue(forKey: id)
+            lastEnded = Date()
+        }
     }
 
     // MARK: Inspection
@@ -152,14 +159,15 @@ final class MockSession: @unchecked Sendable {
     // Encoders (sender task only).
     private var encoderCache: [Int32: any MockRectEncoder] = [:]
 
-    init(server: MockRFBServer, stream: ByteStream) {
+    /// `black`: serve a black desktop that never changes (`MockServerConfiguration.blackAfterIdle`).
+    init(server: MockRFBServer, stream: ByteStream, black: Bool) {
         self.server = server
         self.stream = stream
         self.config = server.configuration
         self.reader = RFBReader(stream: stream)
         let w = max(1, min(65535, config.width)), h = max(1, min(65535, config.height))
         self.framebuffer = Framebuffer(width: w, height: h)
-        self.scene = config.sceneFactory(w, h)
+        self.scene = black ? BlackMockScene() : config.sceneFactory(w, h)
         (wakeStream, wakeContinuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 

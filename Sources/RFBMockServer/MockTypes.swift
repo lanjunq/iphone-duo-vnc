@@ -55,6 +55,12 @@ public struct MockServerConfiguration: Sendable {
     /// pixels follow only for areas that change later. Mimics a server that leaves a client which then
     /// asks incrementally with a black screen and a live cursor.
     public var cursorBeforePicture: Bool = false
+    /// When set, a connection that starts while no other is open and at least this many seconds after
+    /// the last one ended (the server's first connection always) gets an all-black desktop that never
+    /// changes, whatever it is asked; a connection opened sooner gets the real scene. Mimics macOS
+    /// Screen Sharing after a quiet spell, which hands the next connection a black picture and keeps it
+    /// black, while a connection opened right after gets the real one.
+    public var blackAfterIdle: TimeInterval?
 
     public init(width: Int = 1280, height: Int = 800, desktopName: String = "Duo VNC Mock",
                 versionLine: String = "RFB 003.008\n", security: MockSecurity = .none,

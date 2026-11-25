@@ -602,16 +602,16 @@ private final class ReceiveLoop: @unchecked Sendable {
         let after = stream.receiveCounters
         let dominant = pixelsByEncoding.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }?.key
         updates += 1
-        client.recordUpdate(RFBUpdateTiming(firstByteAt: firstByteAt, decodedAt: decodedAt,
-                                            transferTime: after.readWait - readWaitBefore,
-                                            bytes: after.bytes - bytesBefore, pixels: pixels, encoding: dominant,
-                                            sequence: updates))
-        client.emit(.framebufferUpdated(rects))
         if resized {
             awaitingPicture = true
         } else if !rects.isEmpty {
             awaitingPicture = false
         }
+        client.recordUpdate(RFBUpdateTiming(firstByteAt: firstByteAt, decodedAt: decodedAt,
+                                            transferTime: after.readWait - readWaitBefore,
+                                            bytes: after.bytes - bytesBefore, pixels: pixels, encoding: dominant,
+                                            sequence: updates, followedByFullRequest: awaitingPicture))
+        client.emit(.framebufferUpdated(rects))
         client.requestUpdate(incremental: !awaitingPicture)
     }
 

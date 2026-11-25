@@ -130,12 +130,30 @@ require a VNC password). `--stall-greeting MS`, `--stall-login MS` and `--stall-
 connection before the version line, the login result and the first picture, to look at the app's
 loading stages (正在连接, 正在登录, 正在载入画面); Debug and Profile builds log each change of that status as
 `DuoVNC overlay` lines. `--cursor-before-picture` answers each connection's first update request with
-only the cursor shape (a server answer that once left a black screen with a live cursor);
-`zsh scripts/background-return.sh` uses it to check, by screenshot, that the desktop really appears
-after connecting and again after the app went to the background and came back (exit 0 = PASS; about a
-minute with the build). Every build logs the picture's life cycle (status changes, repeated full
-requests, draws the GPU refused) to the unified log under subsystem `com.lanjunq.duovnc`, category
-`Picture`. `oracle.sh` alone still needs someone to inject the touches (for example the
+only the cursor shape, and `--black-after-idle MS` gives a connection opened MS or more after the last
+one ended (and the first) a black picture that stays black, as macOS Screen Sharing does after a quiet
+spell (docs/macos-screen-sharing-notes.md); `zsh scripts/background-return.sh` runs the app against each
+and checks, by screenshot, that the desktop really appears after connecting and again after the app went
+to the background and came back, with no tap (exit 0 = PASS; about two minutes with the build). Every
+build logs the picture's life cycle (status changes, repeated full requests, draws the GPU refused) to
+the unified log under subsystem `com.lanjunq.duovnc`, category `Picture`.
+
+Picture diagnostics on the phone: every build, Release included, also keeps the last 500 picture events
+(connections and why they started and ended, each update's pixel count and whether the next request is
+for the whole picture, picture status, overlay changes, textures, skipped or failed draws, background
+and foreground) in `Library/Application Support/DuoVNC/picture-diagnostics.log` in the app's container,
+with no host names, addresses, user names, picture content or typed text. After a black screen on the
+phone, connect it (cable, or paired over the network), unlock it, and run
+
+```sh
+zsh scripts/pull-diagnostics.sh        # copies it to local/diagnostics/picture-<time>.log and prints the tail
+```
+
+(`DUOVNC_DEVICE=<udid>` picks another phone; it uses `xcrun devicectl device copy from` on the app data
+container, so the installed build must come from this Mac.) To see what a real server sends a new
+connection, `rfbprobe <host> --env-file .test-account.env --trace --sessions 2 --gap 1` prints every update
+of two connections in a row (`--full-after S` and `--move-after S` add a full request or a pointer move).
+`oracle.sh` alone still needs someone to inject the touches (for example the
 Claude iOS Simulator control tool, which needs the owner's one-time approval per simulator).
 
 Gesture regression (no screen, no touch injection, one command; run it after changing gestures, input

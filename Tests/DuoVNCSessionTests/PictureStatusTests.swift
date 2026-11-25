@@ -5,11 +5,6 @@ import RFBCore
 import RFBMockServer
 import DuoVNCKit
 
-/// A desktop that is entirely black (a sleeping display).
-final class BlackScene: MockScene {
-    func render(into framebuffer: Framebuffer) {}
-}
-
 /// The full update requests (non-incremental) the server received.
 func fullRequests(_ server: MockRFBServer?) -> Int {
     (server?.receivedEvents ?? []).filter { e in
@@ -59,17 +54,98 @@ func fullRequests(_ server: MockRFBServer?) -> Int {
         c.close()
     }
 
-    @Test func allBlackPictureIsBlankAndAskedForAgain() async {
+    @Test func blackPictureThatStaysBlackGetsOneFreshConnectionThenAFullRequest() async {
+        // A display that really is black (asleep): one fresh connection, then only full requests.
         var config = smallMock()
-        config.sceneFactory = { _, _ in BlackScene() }
-        let (c, d) = make(config, deadline: 0.15)
+        config.sceneFactory = { _, _ in BlackMockScene() }
+        let (c, d) = make(config)
+        c.blankDeadline = 0.15
         c.start()
         #expect(await waitUntil { c.picture == .blank })
         #expect(d.updates > 0)
+        #expect(await waitUntil { c.testInProcessServer?.connectionsServed == 2 })
+        #expect(!c.blankReconnectAvailable)
+        #expect(await waitUntil { c.state.isConnected && c.picture == .blank })
+        #expect(await waitUntil { fullRequests(c.testInProcessServer) >= 3 })   // one per connection, then the repeat
         #expect(await waitUntil { c.isInputReady })    // a black screen is still a picture
-        #expect(await waitUntil { fullRequests(c.testInProcessServer) >= 2 })
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        #expect(c.testInProcessServer?.connectionsServed == 2)    // no reconnect loop
         #expect(c.picture == .blank)
         c.close()
+    }
+
+    /// The black screen seen on the phone: the server hands the first connection a black picture and
+    /// never sends the real one on it, not even for a full request; a new connection gets it. Failed
+    /// before the session opened a fresh connection for a picture that stays black.
+    @Test func blackFirstConnectionRecoversWithAFreshConnection() async {
+        var config = smallMock()
+        config.blackAfterIdle = 60
+        let (c, d) = make(config)
+        c.blankDeadline = 0.15
+        c.start()
+        #expect(await waitUntil { c.picture == .blank })
+        #expect(await waitUntil { c.picture == .shown })
+        #expect(c.testInProcessServer?.connectionsServed == 2)
+        #expect(d.lastFramebuffer.map { !$0.looksBlack() } == true)
+        c.close()
+    }
+
+    /// The same after a return from the background: the server has been quiet for a while.
+    @Test func blackPictureAfterTheBackgroundRecoversToo() async {
+        var config = smallMock()
+        config.blackAfterIdle = 0.3
+        let (c, _) = make(config)
+        c.blankDeadline = 0.15
+        c.start()
+        #expect(await waitUntil { c.picture == .shown })     // after one fresh connection
+        #expect(c.testInProcessServer?.connectionsServed == 2)
+        c.suspend()
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        c.resume()
+        #expect(c.blankReconnectAvailable)
+        #expect(await waitUntil { c.picture == .blank })
+        #expect(await waitUntil { c.picture == .shown })
+        #expect(c.testInProcessServer?.connectionsServed == 4)
+        c.close()
+    }
+
+    @Test func reloadOpensAFreshConnectionForABlackPicture() async {
+        var config = smallMock()
+        config.blackAfterIdle = 60
+        let (c, _) = make(config)
+        c.blankDeadline = 60                           // only the user's reload helps
+        c.start()
+        #expect(await waitUntil { c.state.isConnected && c.picture == .blank })
+        c.reloadPicture()
+        #expect(await waitUntil { c.picture == .shown })
+        #expect(c.testInProcessServer?.connectionsServed == 2)
+        // A shown picture is only asked for again, on the same connection.
+        let before = fullRequests(c.testInProcessServer)
+        c.reloadPicture()
+        #expect(await waitUntil { fullRequests(c.testInProcessServer) > before })
+        #expect(c.testInProcessServer?.connectionsServed == 2)
+        c.close()
+    }
+
+    @Test func diagnosticsTraceTheBlackFirstConnection() async {
+        var config = smallMock()
+        config.blackAfterIdle = 60
+        let (c, _) = make(config)
+        let log = DiagnosticsLog(url: nil)
+        c.diagnostics = log
+        c.blankDeadline = 0.15
+        c.start()
+        #expect(await waitUntil { c.picture == .shown })
+        c.close()
+        log.flush()
+        let text = log.contents.joined(separator: "\n")
+        #expect(text.contains("c1 connecting attempt=0 cause=start"))
+        #expect(text.contains("c1 picture blank"))
+        #expect(text.contains("c1 ended cause=replaced"))
+        #expect(text.contains("c2 connecting attempt=0 cause=blank-picture"))
+        #expect(text.contains("c2 picture shown"))
+        #expect(text.contains("c2 ended cause=closed"))
+        #expect(text.contains("c1 update #1 pixels="))
     }
 
     @Test func eachConnectionStartsWithoutAPicture() async {
