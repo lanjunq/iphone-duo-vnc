@@ -1,0 +1,121 @@
+{
+  "scenarios": [
+    {
+      "name": "slide",
+      "about": "one-finger slide: only moves, no buttons; the cursor does not jump when the finger lands",
+      "setup": [{ "op": "swipe", "at": "desktop", "offset": [-60, 20], "by": [40, 0], "duration": 1.0 }],
+      "gesture": [{ "op": "swipe", "at": "desktop", "offset": [-80, -30], "by": [60, 4], "duration": 1.0 }],
+      "expect": [["moves-only"], ["continuous", "24"]]
+    },
+    {
+      "name": "slow-swipe",
+      "about": "80 pt at 40 pt/s",
+      "gesture": [{ "op": "swipe", "at": "desktop", "offset": [40, 0], "by": [-80, 0], "duration": 2.0 }],
+      "expect": [["moves-only"]]
+    },
+    {
+      "name": "fast-swipe",
+      "about": "the same 80 pt at about 1300 pt/s: the acceleration curve moves the cursor much further",
+      "gesture": [{ "op": "swipe", "at": "desktop", "offset": [-40, 0], "by": [80, 0], "duration": 0.06 }],
+      "expect": [["moves-only"], ["faster-than", "slow-swipe", "3"]]
+    },
+    {
+      "name": "tap",
+      "about": "one left click at the cursor, wherever the finger lands",
+      "gesture": [{ "op": "tap", "at": "desktop", "offset": [-120, -50] }],
+      "expect": [["clicks", "1"]]
+    },
+    {
+      "name": "double-tap",
+      "about": "two clicks at the cursor, presses within the macOS double-click interval",
+      "gesture": [
+        { "op": "tap", "at": "desktop" },
+        { "op": "wait", "duration": 0.12 },
+        { "op": "tap", "at": "desktop", "offset": [3, 2] }
+      ],
+      "expect": [["clicks", "2"], ["press-interval", "400"]]
+    },
+    {
+      "name": "tap-drag",
+      "about": "tap, then touch again and slide: press at the cursor, move held, release",
+      "gesture": [
+        { "op": "tap", "at": "desktop" },
+        { "op": "wait", "duration": 0.12 },
+        { "op": "swipe", "at": "desktop", "by": [-50, 10], "duration": 0.5 }
+      ],
+      "expect": [["drag"], ["released"]]
+    },
+    {
+      "name": "hold",
+      "about": "one finger held still (within the tap slop) for 1.5 s presses nothing",
+      "gesture": [{ "op": "hold", "at": "desktop", "duration": 1.5 }],
+      "expect": [["no-buttons"], ["no-keys"], ["nothing"]]
+    },
+    {
+      "name": "late-slide-after-tap",
+      "about": "a slide that starts after the tap-and-a-half window is a move, not a drag",
+      "gesture": [
+        { "op": "tap", "at": "desktop" },
+        { "op": "wait", "duration": 0.6 },
+        { "op": "swipe", "at": "desktop", "by": [-40, 0], "duration": 0.5 }
+      ],
+      "expect": [["presses", "1"], ["no-drag"], ["moved"], ["released"], ["no-keys"]]
+    },
+    {
+      "name": "two-finger-tap",
+      "about": "one right click at the cursor",
+      "gesture": [{ "op": "two-finger-tap", "at": "desktop", "offset": [60, 40] }],
+      "expect": [["right-click"]]
+    },
+    {
+      "name": "two-finger-scroll",
+      "about": "fingers up with natural scrolling (the harness turns it on) = wheel down; no clicks",
+      "gesture": [{ "op": "two-finger-swipe", "at": "desktop", "by": [0, -120], "duration": 0.4 }],
+      "expect": [["scroll-only", "down"]]
+    },
+    {
+      "name": "pinch",
+      "about": "pinch out and back in only zooms the local picture: the server receives nothing",
+      "gesture": [
+        { "op": "pinch", "at": "desktop", "scale": 2, "duration": 0.5 },
+        { "op": "wait", "duration": 0.3 },
+        { "op": "pinch", "at": "desktop", "scale": 0.5, "duration": 0.5 }
+      ],
+      "expect": [["nothing"]]
+    },
+    {
+      "name": "slide-cancelled",
+      "about": "a slide cancelled by the system mid-way leaves nothing pressed",
+      "gesture": [{ "op": "swipe", "at": "desktop", "by": [40, 0], "duration": 0.4, "end": "cancel" }],
+      "expect": [["moves-only"], ["released"]]
+    },
+    {
+      "name": "drag-cancelled",
+      "about": "a tap-and-a-half drag cancelled mid-way releases the button",
+      "gesture": [
+        { "op": "tap", "at": "desktop" },
+        { "op": "wait", "duration": 0.12 },
+        { "op": "swipe", "at": "desktop", "by": [30, 0], "duration": 0.4, "end": "cancel" }
+      ],
+      "expect": [["presses", "2"], ["released"], ["no-keys"]]
+    },
+    {
+      "name": "touchpad-slide",
+      "about": "the same slide on the touchpad outside the desktop",
+      "gesture": [{ "op": "swipe", "at": "touchpad", "offset": [20, 0], "by": [-40, 0], "duration": 0.8 }],
+      "expect": [["moves-only"], ["continuous", "24"]]
+    },
+    {
+      "name": "touchpad-tap",
+      "about": "the same tap on the touchpad outside the desktop",
+      "gesture": [{ "op": "tap", "at": "touchpad", "offset": [-30, 10] }],
+      "expect": [["clicks", "1"]]
+    },
+    {
+      "name": "toolbar-escape",
+      "about": "tapping the Esc button sends only Esc, no pointer click",
+      "gesture": [{ "op": "tap", "at": "button:escape" }],
+      "expect": [["key-tap", "0xff1b"]]
+    }
+  ]
+}

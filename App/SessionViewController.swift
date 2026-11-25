@@ -192,6 +192,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         session.start()
         #if DEBUG
         DebugOrientation.apply(to: view.window?.windowScene)
+        GestureScriptPlayer.startIfRequested(host: self)
         #endif
     }
 
@@ -335,17 +336,22 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        acceptsPointerTouch(on: touch.view, at: touch.location(in: rootView))
+    }
+
+    /// Whether a touch that landed on `touched` at `point` (root view coordinates) drives the pointer.
+    private func acceptsPointerTouch(on touched: UIView?, at point: CGPoint) -> Bool {
         // Leave the HUD's buttons alone.
-        if !hud.isHidden, let touched = touch.view, touched.isDescendant(of: hud) {
+        if !hud.isHidden, let touched, touched.isDescendant(of: hud) {
             return false
         }
         // Toolbar buttons (and anything else that is a control) keep their touches.
-        if touch.view is UIControl {
+        if touched is UIControl {
             return false
         }
         // Only the desktop and the touchpad pieces drive the pointer; button lanes, folds and cameras do not.
         guard let layout = currentLayout else { return false }
-        return layout.isPointerArea(touch.location(in: rootView))
+        return layout.isPointerArea(point)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -358,7 +364,12 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     @objc private func handleOneFinger(_ recognizer: OneFingerTouchRecognizer) {
         let sample: TouchSample = TouchSample(location: recognizer.trackedLocation(in: desktopView),
                                               timestamp: recognizer.timestamp)
-        switch recognizer.state {
+        deliverOneFinger(recognizer.state, sample)
+    }
+
+    /// The one-finger touch stream into the engine.
+    private func deliverOneFinger(_ state: UIGestureRecognizer.State, _ sample: TouchSample) {
+        switch state {
         case .began:
             apply(engine.oneFingerBegan(sample))
         case .changed:
@@ -957,3 +968,41 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         pending?.resume(returning: accepted)
     }
 }
+
+#if DEBUG
+/// Gesture-script playback (see GestureScriptPlayer.swift): the same entry points the recognizers use.
+extension SessionViewController: GestureScriptHost {
+    var scriptRootView: UIView { rootView }
+    var scriptInputReady: Bool { session.isInputReady }
+    var scriptInputIdle: Bool { session.isInputReady && session.pacer.pendingCount == 0 }
+
+    func scriptAnchor(_ name: String) -> CGPoint? {
+        guard let layout = currentLayout else { return nil }
+        func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
+        if name == "desktop" {
+            return layout.screen.desktopFrame.isEmpty ? nil : center(layout.screen.desktopFrame)
+        }
+        if name == "touchpad" {
+            return layout.touchpadRects.max { $0.width * $0.height < $1.width * $1.height }.map(center)
+        }
+        if name.hasPrefix("button:"), let frame = layout.buttons.frames[String(name.dropFirst(7))] {
+            let origin: CGPoint = layout.screen.toolbarFrame.origin
+            return center(frame.offsetBy(dx: origin.x, dy: origin.y))
+        }
+        return nil
+    }
+
+    func scriptAcceptsPointerTouch(at point: CGPoint) -> Bool {
+        acceptsPointerTouch(on: rootView.hitTest(point, with: nil), at: point)
+    }
+
+    func scriptOneFinger(_ state: UIGestureRecognizer.State, at point: CGPoint, timestamp: TimeInterval) {
+        deliverOneFinger(state, TouchSample(location: rootView.convert(point, to: desktopView), timestamp: timestamp))
+    }
+
+    func scriptTwoFingerTap(_ recognizer: UITapGestureRecognizer) { handleTwoFingerTap(recognizer) }
+    func scriptScroll(_ recognizer: UIPanGestureRecognizer) { handleScroll(recognizer) }
+    func scriptPinch(_ recognizer: UIPinchGestureRecognizer) { handlePinch(recognizer) }
+    func scriptMarker(_ text: String) { session.sendClipboard(text) }
+}
+#endif

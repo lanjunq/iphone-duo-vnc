@@ -10,7 +10,8 @@ Read this before changing anything. It applies to people and to coding agents al
 - **Tests.** `scripts/test.sh` must pass. Logic that does not need UIKit lives in the Swift package
   so it can be tested there.
 - **Gestures and input** are judged by what the server receives, not by screenshots: use
-  `scripts/oracle.sh` (see `App/README.md`).
+  `scripts/oracle.sh` (see `App/README.md`). After changing a gesture, input or the layout, run
+  `zsh scripts/gesture-regression.sh`; every scenario must pass.
 - **UI or layout changes** come with the fold-posture screenshot matrix from
   `scripts/screenshot-matrix.sh`. Each worktree uses its own simulator from `scripts/sim.sh`.
 - **Public repository.** Never commit machine names, IP addresses, device or simulator identifiers,

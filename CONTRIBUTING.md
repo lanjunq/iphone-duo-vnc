@@ -23,6 +23,7 @@ New features or design changes should be proposed in an issue first; the maintai
 - Typecheck the iOS app sources without Xcode: `scripts/typecheck-app.sh`.
 - Build and install on a device, or run in the simulator: see [App/README.md](App/README.md).
   Copy `App/Signing.xcconfig.example` to `App/Signing.xcconfig` and set your own team; never commit it.
+- Gesture, input or layout changes: `zsh scripts/gesture-regression.sh` must report every scenario PASS.
 - UI or layout changes: run `scripts/screenshot-matrix.sh` (usage at the top of the script) and
   attach the overview image it writes to the pull request; each worktree gets its own simulator from
   `scripts/sim.sh`.

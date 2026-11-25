@@ -3,7 +3,9 @@
 //
 //   rfbmock serve [--port N] [--events PATH] [--bind ADDR]
 //   rfbmock summary EVENTS [--from N]
-//   rfbmock check EVENTS [--from N] CHECK [ARGS...]
+//   rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
+//   rfbmock gestures expand SCENARIOS
+//   rfbmock gestures check SCENARIOS EVENTS [--verbose]
 //
 // serve: listens on ADDR:N (default 127.0.0.1:5999) and serves the app's demo desktop. Every
 // received event is appended to PATH as one JSON object per line (see `OracleEvent`). Security is
@@ -11,6 +13,9 @@
 // taken from argv. Runs until killed.
 // summary / check: read a log, skip its first N lines, reduce the rest (see `OracleTimeline`).
 // check exits 0 and prints PASS, or exits 1 and prints FAIL with the reduced steps.
+// gestures (see `GestureRegression`): expand prints the playback timeline JSON the Debug app plays;
+// check cuts EVENTS into one window per scenario, prints PASS / FAIL per scenario and exits 0 only if
+// all passed (1 if any failed, 2 if the files are unusable).
 
 import Foundation
 import RFBMockServer
@@ -19,9 +24,13 @@ import RFBMockOracle
 let usage = """
 usage: rfbmock serve [--port N] [--events PATH] [--bind ADDR]
        rfbmock summary EVENTS [--from N]
-       rfbmock check EVENTS [--from N] CHECK [ARGS...]
+       rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
+       rfbmock gestures expand SCENARIOS
+       rfbmock gestures check SCENARIOS EVENTS [--verbose]
 serve listens on 127.0.0.1:5999 by default; set RFBMOCK_VNC_PASSWORD to require that VNC password.
-checks: moves-only, no-buttons, no-keys, clicks [N] [left|middle|right], right-click, drag
+checks: moves-only, no-buttons, no-keys, clicks [N] [left|middle|right], right-click, drag,
+        continuous [PX], press-interval MS, scroll-only DIR, nothing, released, no-drag,
+        presses N [BUTTON], moved, key-tap KEYSYM
 """
 
 func fail(_ message: String, code: Int32 = 2) -> Never {
@@ -45,14 +54,28 @@ func takeOption(_ name: String) -> String? {
 func loadTimeline() -> OracleTimeline {
     let fromText: String = takeOption("--from") ?? "0"
     guard let from = Int(fromText), from >= 0 else { fail("--from needs a line count") }
+    var to: Int? = nil
+    if let toText = takeOption("--to") {
+        guard let n = Int(toText), n > from else { fail("--to needs a line number after --from") }
+        to = n
+    }
     guard !args.isEmpty else { fail(usage) }
     let path: String = args.removeFirst()
+    return OracleTimeline(events: loadEvents(path), from: from, to: to)
+}
+
+func loadEvents(_ path: String) -> [OracleEvent] {
     guard let data = FileManager.default.contents(atPath: path) else { fail("cannot read \(path)") }
     do {
-        return OracleTimeline(events: try OracleEvent.parseLog(String(decoding: data, as: UTF8.self)), from: from)
+        return try OracleEvent.parseLog(String(decoding: data, as: UTF8.self))
     } catch {
         fail("\(error)")
     }
+}
+
+func loadScenarios(_ path: String) -> GestureScenarioFile {
+    guard let data = FileManager.default.contents(atPath: path) else { fail("cannot read \(path)") }
+    do { return try GestureScenarioFile.load(data) } catch { fail("\(error)") }
 }
 
 switch command {
@@ -104,6 +127,29 @@ case "check":
         if let c = timeline.cursorBefore { print("  cursor before: \(c)") }
         for s in timeline.steps { print("  \(s)") }
         exit(1)
+    }
+
+case "gestures":
+    guard !args.isEmpty else { fail(usage) }
+    let sub: String = args.removeFirst()
+    let verbose: Bool = args.contains("--verbose")
+    args.removeAll { $0 == "--verbose" }
+    switch (sub, args.count) {
+    case ("expand", 1):
+        do {
+            let playback: GesturePlayback = try GestureExpansion.playback(loadScenarios(args[0]))
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            print(String(decoding: try encoder.encode(playback), as: UTF8.self))
+        } catch {
+            fail("\(error)")
+        }
+    case ("check", 2):
+        let results: [GestureResult] = GestureRegression.evaluate(loadScenarios(args[0]), events: loadEvents(args[1]))
+        print(GestureRegression.report(results, verbose: verbose))
+        exit(results.allSatisfy(\.passed) ? 0 : 1)
+    default:
+        fail(usage)
     }
 
 default:

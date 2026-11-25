@@ -16,6 +16,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `SessionScreen.swift` | `UIViewControllerRepresentable` wrapper |
 | `SessionViewController.swift` | session screen: layout, gestures → `PointerEngine` → `SessionController`, toolbar, hardware keyboard, TOFU alert |
 | `OneFingerTouchRecognizer.swift` | forwards the raw one-finger touch stream (location + timestamp) to `PointerEngine`, which classifies it |
+| `GestureScriptPlayer.swift` | Debug only: plays a scripted touch timeline into the gesture handlers, for `scripts/gesture-regression.sh` |
 | `FramebufferMetalView.swift` | MTKView renderer, shader compiled at runtime from a string |
 | `CursorOverlayView.swift`, `LoupeView.swift`, `ConnectionHUDView.swift`, `SessionToolbarView.swift` | overlays |
 | `KeyInputView.swift`, `SecureEntryViewController.swift` | soft keyboard responder; password / 验证码 sheet |
@@ -104,9 +105,29 @@ zsh scripts/oracle.sh down
 
 `ORACLE_SIM` picks another simulator by name. Standalone server: `swift run rfbmock serve [--port N]
 [--events PATH] [--bind ADDR]` (binds 127.0.0.1 unless told otherwise; set `RFBMOCK_VNC_PASSWORD` to
-require a VNC password). Current limit: touches can only be injected through the Claude iOS Simulator
-control tool, and a newly created simulator needs the owner's one-time approval before that tool may
-drive it.
+require a VNC password). `oracle.sh` alone still needs someone to inject the touches (for example the
+Claude iOS Simulator control tool, which needs the owner's one-time approval per simulator).
+
+Gesture regression (no screen, no touch injection, one command; run it after changing gestures, input
+or the layout):
+
+```sh
+zsh scripts/gesture-regression.sh      # about 2 minutes with the build; exit 0 = every scenario PASS
+GESTURE_NO_BUILD=1 GESTURE_VERBOSE=1 zsh scripts/gesture-regression.sh   # reuse the build, show every check
+```
+
+It boots the worktree's simulator, builds the Debug app, starts `rfbmock` on a free port, and launches
+the app with `DUOVNC_GESTURE_SCRIPT` pointing at a touch timeline expanded from
+`scripts/gesture-scenarios.json`. The app's gesture-script player (`App/GestureScriptPlayer.swift`,
+Debug only) plays each scenario at real speed into the same entry points the recognizers use (the
+one-finger stream into `PointerEngine`; the two-finger tap, scroll and pinch handlers via stand-in
+recognizers), after the same pointer-area filter, and taps toolbar buttons through `UIControl`
+actions. Clipboard markers on the wire delimit each scenario, so `rfbmock gestures check` checks
+every scenario's own slice of the log, prints PASS / FAIL with the reduced events of failures, and
+exits non-zero if any failed. Not covered: UIKit touch delivery and the arbitration between
+recognizers (for example the one-finger recognizer giving way when a second finger lands). To add a
+scenario, add an entry (name, touch steps, expected checks) to the JSON file; the step and check
+vocabulary is documented in `Sources/RFBMockOracle/GestureRegression.swift` and `GestureChecks.swift`.
 
 ## Using it with a Mac
 

@@ -58,23 +58,40 @@ public enum OracleStep: Equatable, Sendable, CustomStringConvertible {
     }
 }
 
-/// The reduced log after a starting point (`from` = number of log lines to skip), plus the pointer
-/// state the skipped lines left behind.
+/// A button press inside the window, with its log time (seconds).
+public struct OraclePress: Equatable, Sendable {
+    public var button: OracleButton
+    public var at: OraclePoint
+    public var t: Double
+}
+
+/// The reduced log after a starting point (`from` = number of log lines to skip, `to` = the first
+/// line no longer included), plus the pointer state the skipped lines left behind.
 public struct OracleTimeline: Sendable {
     public let steps: [OracleStep]
     /// Last pointer position before the window (nil if none was sent on the current connection).
     public let cursorBefore: OraclePoint?
     /// Button mask held when the window starts.
     public let heldBefore: Int
+    /// Button mask held when the window ends.
+    public let heldAfter: Int
+    /// Position of the first and the last pointer event inside the window.
+    public let firstPointer: OraclePoint?
+    public let lastPointer: OraclePoint?
+    /// Every button press inside the window, in order.
+    public let presses: [OraclePress]
 
-    public init(events: [OracleEvent], from: Int = 0) {
+    public init(events: [OracleEvent], from: Int = 0, to: Int? = nil) {
         var steps: [OracleStep] = []
         var pos: OraclePoint? = nil
         var buttons: Int = 0
         var cursorBefore: OraclePoint? = nil
         var heldBefore: Int = 0
         var inWindow: Bool = false
+        var firstPointer: OraclePoint? = nil
+        var pressList: [OraclePress] = []
         for e in events {
+            if let to, e.seq >= to { break }
             if !inWindow && e.seq > from {
                 inWindow = true
                 cursorBefore = pos
@@ -102,6 +119,7 @@ public struct OracleTimeline: Sendable {
                 }
                 for button in OracleButton.allCases where base & button.mask != 0 && prevBase & button.mask == 0 {
                     out.append(.press(button, p))
+                    if inWindow { pressList.append(OraclePress(button: button, at: p, t: e.t)) }
                 }
                 for button in OracleButton.allCases where base & button.mask == 0 && prevBase & button.mask != 0 {
                     out.append(.release(button, p))
@@ -112,6 +130,7 @@ public struct OracleTimeline: Sendable {
                 }
                 pos = p
                 buttons = b
+                if inWindow && firstPointer == nil { firstPointer = p }
             default:
                 break // security, auth, init: not part of a gesture
             }
@@ -125,6 +144,10 @@ public struct OracleTimeline: Sendable {
         self.steps = steps
         self.cursorBefore = cursorBefore
         self.heldBefore = heldBefore
+        self.heldAfter = buttons & 0x07
+        self.firstPointer = firstPointer
+        self.lastPointer = inWindow && firstPointer != nil ? pos : nil
+        self.presses = pressList
     }
 
     private static func append(_ s: OracleStep, to steps: inout [OracleStep]) {
@@ -147,6 +170,7 @@ public struct OracleTimeline: Sendable {
 
     /// Names accepted by `check(_:arguments:)`.
     public static let checkNames: [String] = ["moves-only", "no-buttons", "no-keys", "clicks", "right-click", "drag"]
+        + OracleTimeline.gestureCheckNames
 
     /// Runs a named check. Returns a one-line pass message; throws `OracleError` with the reason on failure.
     /// - `moves-only`: at least one plain move that changes the position, no buttons, scroll or keys.
@@ -177,18 +201,20 @@ public struct OracleTimeline: Sendable {
             return try checkClicks(count, button)
         case "right-click": return try checkClicks(1, .right)
         case "drag": return try checkDrag()
+        case _ where OracleTimeline.gestureCheckNames.contains(name):
+            return try gestureCheck(name, arguments: arguments)
         default:
             throw OracleError("unknown check \(name) (known: \(OracleTimeline.checkNames.joined(separator: ", ")))")
         }
     }
 
-    private var presses: [(OracleButton, OraclePoint)] {
+    private var pressSteps: [(OracleButton, OraclePoint)] {
         steps.compactMap { if case .press(let b, let p) = $0 { return (b, p) }; return nil }
     }
-    private var releases: [(OracleButton, OraclePoint)] {
+    private var releaseSteps: [(OracleButton, OraclePoint)] {
         steps.compactMap { if case .release(let b, let p) = $0 { return (b, p) }; return nil }
     }
-    private var pointerPositions: [OraclePoint] {
+    var pointerPositions: [OraclePoint] {
         steps.flatMap { (s: OracleStep) -> [OraclePoint] in
             switch s {
             case .move(_, let a, let b, _): return [a, b]
@@ -198,12 +224,12 @@ public struct OracleTimeline: Sendable {
         }
     }
 
-    private func requireNoKeys() throws {
+    func requireNoKeys() throws {
         let keys: Int = steps.filter { if case .key = $0 { return true }; return false }.count
         if keys > 0 { throw OracleError("expected no key events, got \(keys)") }
     }
 
-    private func requireNoButtons() throws {
+    func requireNoButtons() throws {
         if heldBefore != 0 { throw OracleError("button mask \(heldBefore) already held when the window starts") }
         for s in steps {
             switch s {
@@ -227,12 +253,12 @@ public struct OracleTimeline: Sendable {
     }
 
     /// The cursor position a gesture should act at: where the window started, else the first pointer event.
-    private var reference: OraclePoint? { cursorBefore ?? pointerPositions.first }
+    var reference: OraclePoint? { cursorBefore ?? pointerPositions.first }
 
     private func checkClicks(_ count: Int, _ button: OracleButton) throws -> String {
         try requireNoKeys()
         if heldBefore != 0 { throw OracleError("button mask \(heldBefore) already held when the window starts") }
-        let p = presses, r = releases
+        let p = pressSteps, r = releaseSteps
         guard p.count == count, r.count == count, p.allSatisfy({ $0.0 == button }), r.allSatisfy({ $0.0 == button }) else {
             throw OracleError("expected \(count) \(button.rawValue) click(s), got presses [\(p.map { "\($0.0.rawValue) \($0.1)" }.joined(separator: ", "))] and \(r.count) release(s)")
         }
@@ -263,7 +289,7 @@ public struct OracleTimeline: Sendable {
     private func checkDrag() throws -> String {
         try requireNoKeys()
         if heldBefore != 0 { throw OracleError("button mask \(heldBefore) already held when the window starts") }
-        let p = presses, r = releases
+        let p = pressSteps, r = releaseSteps
         guard !p.isEmpty, p.count == r.count, p.allSatisfy({ $0.0 == .left }), r.allSatisfy({ $0.0 == .left }) else {
             throw OracleError("expected left presses and releases in pairs, got \(p.count) press(es) and \(r.count) release(s)")
         }
