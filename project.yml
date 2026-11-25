@@ -4,7 +4,7 @@ name: DuoVNC
 options:
   bundleIdPrefix: com.lanjunq
   deploymentTarget:
-    iOS: "27.0"
+    iOS: "26.0"
   createIntermediateGroups: true
   developmentLanguage: zh-Hans
 # Profile = Release optimization plus the TESTHOOKS launch hooks (auto-connect, demo self-test, perf
