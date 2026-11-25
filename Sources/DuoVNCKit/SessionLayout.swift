@@ -23,9 +23,11 @@ public enum TouchRegion: Equatable, Sendable {
 /// reported camera it keeps to the safe area), inset by `desktopBorderInset` so the screen border fits.
 /// It may also reach over the home indicator (`LayoutEngine.pictureRect`) when that makes it larger.
 ///
-/// With the soft keyboard up the display area ends at the keyboard, but `fitArea` and `fitRect` are
-/// those of the same screen without the keyboard: the fitted screen keeps its size, and where it no
-/// longer fits the visible display area the viewport shows the part around the cursor.
+/// With the soft keyboard up the toolbar steps aside (no buttons, `toolbarHidden`; the key strip above
+/// the keyboard takes over) and the display area ends at the keyboard, but `fitArea` and `fitRect` are
+/// those of the screen the user had before the keyboard came up (toolbar shown, no keyboard): the
+/// fitted screen keeps its size and place, and where it no longer fits the visible display area the
+/// viewport shows the part around the cursor.
 ///
 /// Touchpad panel (`touchpadRects`, laptop posture only): the part below the fold that is not the
 /// button lanes and not an obstruction, at least `minimumTouchpadSide` in both directions. In every
@@ -53,9 +55,30 @@ public struct SessionLayout: Equatable, Sendable {
     public var isLaptopPosture: Bool = false
     /// Obstructions and folds, in container coordinates: touches there do nothing.
     public var blockedRects: [CGRect] = []
+    /// True while the soft keyboard is up: the toolbar steps aside and `buttons` is empty.
+    public var toolbarHidden: Bool = false
 
+    /// The session screen for `input`; `items` are the toolbar's keys, whether or not the keyboard is up.
+    /// `keyboardUp`: the soft keyboard, or its key strip alone, is up (the screen takes typing); nil
+    /// means whenever `input.keyboardHeight` is positive. The strip can be up while no keyboard height
+    /// is reported (seen with a hardware keyboard on the iPhone Duo inner screen), and a keyboard
+    /// height can be reported for another view's keyboard (an entry sheet).
     public static func make(_ input: LayoutEngine.Input, divisions: [CGRect] = [],
-                            items: [ToolbarLayout.Item]) -> SessionLayout {
+                            items: [ToolbarLayout.Item], keyboardUp: Bool? = nil) -> SessionLayout {
+        let keyboard = input.keyboardHeight.isFinite ? max(0, input.keyboardHeight) : 0
+        guard keyboardUp ?? (keyboard > 0) else { return arrange(input, divisions: divisions, items: items, fit: nil) }
+        var before = input
+        before.keyboardHeight = 0
+        let reference = arrange(before, divisions: divisions, items: items, fit: nil)
+        var layout = arrange(input, divisions: divisions, items: [], fit: (reference.fitArea, reference.fitRect))
+        layout.toolbarHidden = true
+        return layout
+    }
+
+    /// The layout for `input` with these toolbar keys; `fit` (fit area, fitted screen) replaces the
+    /// fit this layout would compute itself.
+    private static func arrange(_ input: LayoutEngine.Input, divisions: [CGRect], items: [ToolbarLayout.Item],
+                                fit given: (area: CGRect, screen: CGRect)?) -> SessionLayout {
         let screen = LayoutEngine.layout(input, divisions: divisions, items: items)
         let origin = screen.toolbarFrame.origin
         let keepOut = screen.toolbarKeepOutRects.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
@@ -93,11 +116,8 @@ public struct SessionLayout: Equatable, Sendable {
             }
         }
         var fit: (area: CGRect, screen: CGRect)
-        if keyboard > 0 {
-            var withoutKeyboard = input
-            withoutKeyboard.keyboardHeight = 0
-            let reference = make(withoutKeyboard, divisions: divisions, items: items)
-            fit = (reference.fitArea, reference.fitRect)
+        if let given {
+            fit = given
         } else {
             // The fitted screen keeps to the area the controls use (the whole sensor inset when the
             // system reports no camera position), or reaches over the home indicator when larger.

@@ -147,19 +147,50 @@ struct Phone {
         }
     }
 
-    /// With the soft keyboard up (the toolbar steps aside) the display area ends at the keyboard, but
-    /// the fitted desktop keeps the size it has without the keyboard.
-    @Test func keyboardKeepsTheDesktopSize() {
-        for phone in Phone.all {
-            let up = SessionLayout.make(phone.input(keyboard: true), items: [])
-            let down = SessionLayout.make(phone.input(), items: [])
-            #expect(up.displayRect == CGRect(x: 0, y: 0, width: phone.bounds.width, height: phone.bounds.height - phone.keyboard), "\(phone.name)")
-            #expect(up.fitRect == down.fitRect && up.fitArea == down.fitArea, "\(phone.name)")
+    /// Every screen the layout tests know, with a soft keyboard height for it (the iPhones' measured
+    /// ones; on the iPhone Duo assumed values of the same order).
+    static var keyboardScreens: [(name: String, input: LayoutEngine.Input, divisions: [CGRect], keyboard: CGFloat)] {
+        let duo = DuoScreens.all.map { (name: String, input: LayoutEngine.Input, divisions: [CGRect]) in
+            let keyboard: CGFloat = name.hasPrefix("outer landscape") ? 250
+                : name.hasPrefix("outer") ? 300
+                : name.hasPrefix("inner portrait") || name.hasPrefix("laptop") ? 380 : 300
+            return (name, input, divisions, keyboard)
         }
-        // Smallest screen, landscape: 161 pt above the keyboard; the desktop stays 645 pt wide.
-        let se = SessionLayout.make(Phone.seLandscape.input(keyboard: true), items: [])
+        return duo + Phone.all.map { ($0.name, $0.input(), [CGRect](), $0.keyboard) }
+    }
+
+    /// With the soft keyboard up the toolbar steps aside and the display area ends at the keyboard,
+    /// but the fitted desktop keeps the size and place it had just before the keyboard came up (with
+    /// the toolbar shown).
+    @Test func keyboardKeepsTheDesktopSize() {
+        for screen in Self.keyboardScreens {
+            var up = screen.input
+            up.keyboardHeight = screen.keyboard
+            let before = SessionLayout.make(screen.input, divisions: screen.divisions, items: items)
+            let typing = SessionLayout.make(up, divisions: screen.divisions, items: items)
+            #expect(!before.toolbarHidden && before.buttons.fits, "\(screen.name)")
+            #expect(typing.toolbarHidden && typing.buttons.frames.isEmpty, "\(screen.name)")
+            #expect(typing.fitRect == before.fitRect && typing.fitArea == before.fitArea, "\(screen.name)")
+            #expect(typing.displayRect.maxY <= screen.input.bounds.height - screen.keyboard, "\(screen.name)")
+        }
+        for phone in Phone.all {
+            let typing = SessionLayout.make(phone.input(keyboard: true), items: items)
+            #expect(typing.displayRect == CGRect(x: 0, y: 0, width: phone.bounds.width, height: phone.bounds.height - phone.keyboard), "\(phone.name)")
+        }
+        // The key strip can be up with no keyboard height reported: the toolbar still steps aside and
+        // the desktop stays. A keyboard that is not the session's (an entry sheet) leaves the toolbar.
+        for screen in Self.keyboardScreens {
+            let before = SessionLayout.make(screen.input, divisions: screen.divisions, items: items)
+            let strip = SessionLayout.make(screen.input, divisions: screen.divisions, items: items, keyboardUp: true)
+            #expect(strip.toolbarHidden && strip.buttons.frames.isEmpty && strip.fitRect == before.fitRect, "\(screen.name)")
+            var sheet = screen.input
+            sheet.keyboardHeight = screen.keyboard
+            #expect(!SessionLayout.make(sheet, divisions: screen.divisions, items: items, keyboardUp: false).toolbarHidden, "\(screen.name)")
+        }
+        // Smallest screen, landscape: 161 pt above the keyboard; the desktop stays 587 pt wide.
+        let se = SessionLayout.make(Phone.seLandscape.input(keyboard: true), items: items)
         #expect(se.displayRect.height == 161)
-        #expect(abs(se.fitRect.width - 645) < 0.5)
+        #expect(abs(se.fitRect.width - 587) < 0.5)
     }
 
     /// A viewport whose fit area reaches past the view (the keyboard covers the screen's lower part):

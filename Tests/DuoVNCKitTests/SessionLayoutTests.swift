@@ -185,6 +185,11 @@ import Testing
                 var i = input
                 i.keyboardHeight = keyboard
                 let s = SessionLayout.make(i, divisions: divisions, items: items)
+                // With the keyboard up the toolbar steps aside; the key strip has lock and disconnect.
+                if keyboard > 0 {
+                    #expect(s.toolbarHidden && s.buttons.frames.isEmpty, "toolbar shown in \(i.bounds.size), keyboard \(keyboard)")
+                    continue
+                }
                 #expect(s.buttons.frames["lock"] != nil, "lock hidden in \(i.bounds.size), keyboard \(keyboard)")
                 #expect(s.buttons.frames["disconnect"] != nil, "disconnect hidden in \(i.bounds.size), keyboard \(keyboard)")
             }

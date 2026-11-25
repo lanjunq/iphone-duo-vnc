@@ -352,10 +352,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             obstructedRects: regions.occlusions,
             remoteAspectRatio: aspect,
             keyboardHeight: keyboardHeight)
-        // With the soft keyboard up the toolbar steps aside; the key strip above the keyboard takes over.
-        let keyboardUp: Bool = keyInput.isFirstResponder
+        // With the soft keyboard up the layout hides the toolbar; the key strip above the keyboard takes over.
         let layout: SessionLayout = SessionLayout.make(input, divisions: regions.activeDivisions,
-                                                       items: keyboardUp ? [] : ToolbarItem.layoutItems)
+                                                       items: ToolbarItem.layoutItems, keyboardUp: keyInput.isFirstResponder)
         currentLayout = layout
         let output: LayoutEngine.Output = layout.screen
 
@@ -365,7 +364,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         framebufferView.frame = desktopView.bounds
         cursorView.frame = desktopView.bounds
         toolbar.frame = output.toolbarFrame
-        toolbar.isHidden = keyboardUp
+        toolbar.isHidden = layout.toolbarHidden
         for key in ToolbarItem.keyFrames(layout.buttons, axis: output.axis) {
             toolbar.key(for: key.action)?.frame = key.frame
         }
