@@ -36,6 +36,14 @@ More: [App/README.md](App/README.md) for building and installing, and
 [docs/macos-screen-sharing-notes.md](docs/macos-screen-sharing-notes.md) for what macOS Screen Sharing
 actually does on the wire.
 
+## Spec
+
+The spec is a snapshot of the current source of truth: coherent, top-down, and concise. It states what
+is decided now, not how we got there; when a decision changes, the text is rewritten in place and git
+keeps the history. [`spec/`](spec/README.md) declares what the app should be: every significant feature
+or design choice is discussed and recorded there before it is built, the spec files never contradict
+each other, and every change that alters behavior updates the matching spec in the same change.
+
 ## Credits and license
 
 MIT ([LICENSE](LICENSE)). Parts of the login code follow [TailVNC](https://github.com/Sancerio/tailvnc)

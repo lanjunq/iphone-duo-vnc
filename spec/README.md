@@ -1,0 +1,37 @@
+# spec
+
+spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直达要点。只写现在的决定和想要的行为，不记录变更过程；决定变了就直接改写原文，历史交给 git。
+
+这个文件夹声明这个 app 想要是什么样子。代码围绕它来写；agent 开工前先读 `product.md` 和要动的模块那一份。
+
+## 规则
+
+1. 先 spec 后代码：改变使用者能观察到的行为、或新增、推翻一条关键决定的改动，先在对应文档里写好决定、原因和想要的行为，再实现。
+2. 同步：改变行为的实现，在同一次改动里更新对应文档，包括“与现状的差异”。只改内部实现、行为不变的，不用动 spec。
+3. 不一致是缺陷：spec 和代码对不上，要么改代码，要么改 spec，不能放着；一时改不了，就写进“与现状的差异”。
+4. 一件事只有一个归属：在一份文档里定义，其他文档只写“见 xxx.md”，不重复。
+5. 分层：`product.md` 在最上层，模块文档从它展开，不能和它矛盾。发现冲突先解决再动手；解决之前以 `product.md` 为准。
+6. 谁能定：关键决定和“待定”由 Lanjun 定。agent 可以提议，写进“待定”并标“提议”，不能自己悄悄定下或改掉。
+7. 决定带原因：每条决定下一行写原因。查不到原因写“未记录”，自己的推断标“推断”，不编。
+8. 快照，不是日志：一律用现在时。推翻决定就直接改写原文，不留旧决定、日期、“之前 / 不再 / 这一轮”这类说法。
+9. 长度：每份文档不超过 70 行。超了先删细节，删不动再拆分，并更新下面的列表。
+10. 不进 spec：类名、函数签名、算法步骤、待调的参数、实测过程、任务清单。数值只在它本身就是决定时写。实测细节放 `docs/`，spec 引用它。
+11. “与现状的差异”只写 main 上代码和 spec 的差距，一条一行，不写原因和过程；差距消除就删掉那条，全部消除写“无”。
+12. “待定”只列现在没定的问题；定了就把结论写进“关键决定”或“想要的行为”，并从“待定”删掉。
+
+## 文档（自上而下）
+
+- `product.md`：产品定位、范围、全局原则。
+- `connection-and-login.md`：认证方式、服务端密钥首次固定、主机网络检查。`RFBSecurity`、`HostKeyTrust`、`HostPolicy`。
+- `protocol-and-decoding.md`：RFB 握手、消息、编码解码。`RFBBase`、`RFBClient`、`RFBDecoders`、`RFBCore`。
+- `session-and-input-pacing.md`：连接生命周期、重连、输入的排队和发送节奏。`DuoVNCSession`、`ReconnectPolicy`、`App/NetworkMonitor`、`App/ConnectionHUDView`。
+- `pointer-and-gestures.md`：触控板手势、光标、放大镜、本地缩放。`PointerEngine`、`LoupeGeometry`、`App/LoupeView`、`App/SessionViewController` 的手势部分。
+- `keyboard-and-toolbar.md`：打字、密码、修饰键、工具栏按钮、剪贴板。`KeyMapper`、`HardwareKeyMap`、`ModifierLatch`、`ToolbarCommand`、`App/KeyInputView`、`App/SecureEntryViewController`、`App/SessionToolbarView`。
+- `layout-and-viewport.md`：屏幕分区、折叠姿态、视口几何。`LayoutEngine`、`FoldLayout`、`ToolbarLayout`、`Viewport`、`App/DuoHardware`。
+- `rendering.md`：画面和光标的绘制。`App/FramebufferMetalView`、`App/CursorOverlayView`、`CursorImage`。
+- `hosts-and-settings.md`：主机列表、密码保存、设置项。`HostStore`、`SecretStore`、`App/AppModel`、`App/HostListView`、`App/HostEditView`。
+- `demo-and-tools.md`：演示模式、测试和调试工具、构建配置。`RFBMockServer`、`rfbprobe`、`tools/`、`scripts/`。
+
+## 每份模块文档的结构
+
+目的、关键决定（一行决定，下一行原因）、想要的行为（可检验的现象）、不做、待定、与现状的差异。
