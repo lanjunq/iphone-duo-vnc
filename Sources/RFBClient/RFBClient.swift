@@ -506,6 +506,8 @@ private final class ReceiveLoop: @unchecked Sendable {
     /// because a server may answer a full request with only a cursor shape and would then send just
     /// the changes, leaving a blank framebuffer on screen.
     private var awaitingPicture = true
+    /// FramebufferUpdates read so far (`RFBUpdateTiming.sequence`).
+    private var updates = 0
 
     init(client: RFBClient, reader: RFBReader, stream: CountingByteStream, decoders: [any RectDecoder]) {
         self.client = client
@@ -606,9 +608,11 @@ private final class ReceiveLoop: @unchecked Sendable {
         let decodedAt = PerfClock.now()
         let after = stream.receiveCounters
         let dominant = pixelsByEncoding.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }?.key
+        updates += 1
         client.recordUpdate(RFBUpdateTiming(requestedAt: nil, firstByteAt: firstByteAt, decodedAt: decodedAt,
                                             transferTime: after.readWait - readWaitBefore,
-                                            bytes: after.bytes - bytesBefore, pixels: pixels, encoding: dominant))
+                                            bytes: after.bytes - bytesBefore, pixels: pixels, encoding: dominant,
+                                            sequence: updates))
         client.emit(.framebufferUpdated(rects))
         if resized {
             awaitingPicture = true

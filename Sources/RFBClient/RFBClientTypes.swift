@@ -89,9 +89,13 @@ public struct RFBUpdateTiming: Sendable, Equatable {
     public var pixels: Int
     /// The encoding that covered the most pixels; nil when there were none.
     public var encoding: Int32?
+    /// This update's place among the connection's FramebufferUpdates, from 1: the n-th
+    /// `.framebufferUpdated` event of the client is the update with sequence n.
+    public var sequence: Int
 
     public init(requestedAt: TimeInterval?, firstByteAt: TimeInterval, decodedAt: TimeInterval,
-                transferTime: TimeInterval, bytes: Int, pixels: Int, encoding: Int32?) {
+                transferTime: TimeInterval, bytes: Int, pixels: Int, encoding: Int32?, sequence: Int = 0) {
+        self.sequence = sequence
         self.requestedAt = requestedAt
         self.firstByteAt = firstByteAt
         self.decodedAt = decodedAt

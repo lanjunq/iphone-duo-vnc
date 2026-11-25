@@ -334,9 +334,11 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
         let gpu: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.gpu, id: signposter.makeSignpostID())
         if let stats {
             let committed: TimeInterval = PerfClock.now()
+            let shown: SessionStats.UpdateID? = stats.shown
             commandBuffer.addCompletedHandler { (buffer: MTLCommandBuffer) in
                 guard buffer.status == .completed else { return }
-                stats.frameDrawn(committedAt: committed, completedAt: PerfClock.now(), drawDuration: committed - started)
+                stats.frameDrawn(committedAt: committed, completedAt: PerfClock.now(), drawDuration: committed - started,
+                                 shown: shown)
             }
         }
         commandBuffer.addCompletedHandler { (_: MTLCommandBuffer) in

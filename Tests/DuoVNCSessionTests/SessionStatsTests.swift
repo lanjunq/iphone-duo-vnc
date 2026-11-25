@@ -12,10 +12,22 @@ func timing(at: TimeInterval, transfer: TimeInterval = 0.001, decode: TimeInterv
 }
 
 extension SessionStats {
-    /// Records `t` and draws it `drawAfter` seconds after it was decoded (committed half-way).
+    /// Records `t` on connection 0, numbered by its first byte's millisecond unless it has a sequence.
+    mutating func record(_ t: RFBUpdateTiming) {
+        var t = t
+        if t.sequence == 0 { t.sequence = Int((t.firstByteAt * 1000).rounded()) }
+        record(t, connection: 0)
+    }
+
+    /// Records `t`, hands it to the screen and draws it `drawAfter` seconds after it was decoded
+    /// (committed half-way).
     mutating func recordDrawn(_ t: RFBUpdateTiming, drawAfter: TimeInterval = 0.002) {
-        record(t)
-        frameDrawn(committedAt: t.decodedAt + drawAfter / 2, completedAt: t.decodedAt + drawAfter, drawDuration: 0.0005)
+        var t = t
+        if t.sequence == 0 { t.sequence = Int((t.firstByteAt * 1000).rounded()) }
+        record(t, connection: 0)
+        handedToScreen(UpdateID(connection: 0, sequence: t.sequence))
+        frameDrawn(committedAt: t.decodedAt + drawAfter / 2, completedAt: t.decodedAt + drawAfter, drawDuration: 0.0005,
+                   shown: shown)
     }
 
     func summary(at now: TimeInterval) -> Summary { summary(now: now, remoteWidth: 3840, remoteHeight: 2160) }
@@ -135,15 +147,42 @@ extension SessionStats {
         #expect(stats.summary(at: 10).inputToFrame == nil)
     }
 
-    @Test func anUpdateIsDrawnOnlyByAFrameCommittedAfterIt() {
+    @Test func aFrameCommittedBeforeTheUploadDoesNotDrawTheUpdate() {
         var stats = SessionStats(startedAt: 0)
-        let t = timing(at: 9)
-        stats.record(t)
-        stats.frameDrawn(committedAt: t.decodedAt - 0.001, completedAt: t.decodedAt + 0.001, drawDuration: 0.001)
+        var first = timing(at: 8.9)
+        first.sequence = 1
+        stats.record(first, connection: 3)
+        stats.handedToScreen(.init(connection: 3, sequence: 1))
+        var t = timing(at: 9)
+        t.sequence = 2
+        stats.record(t, connection: 3)
+        // The main thread was busy: a frame (of update 1) is committed after update 2 was decoded but
+        // before it reached the screen. It does not draw update 2.
+        stats.frameDrawn(committedAt: t.decodedAt + 0.005, completedAt: t.decodedAt + 0.008, drawDuration: 0.001,
+                         shown: stats.shown)
+        #expect(abs((stats.summary(at: 10).decodedToDrawn ?? 0) - 0.108) < 1e-9)   // update 1 only
+        stats.handedToScreen(.init(connection: 3, sequence: 2))
+        stats.frameDrawn(committedAt: t.decodedAt + 0.01, completedAt: t.decodedAt + 0.02, drawDuration: 0.001,
+                         shown: stats.shown)
+        let s = stats.summary(at: 10)
+        #expect(s.framesPerSecond == 1)
+        // Update 1: decoded at 8.902, drawn at 9.010; update 2: decoded at 9.002, drawn at 9.022.
+        #expect(abs((s.decodedToDrawn ?? 0) - (0.108 + 0.020) / 2) < 1e-9)
+    }
+
+    @Test func aFrameOfAnotherConnectionDrawsNothingOfThisOne() {
+        var stats = SessionStats(startedAt: 0)
+        var t = timing(at: 9)
+        t.sequence = 1
+        stats.record(t, connection: 2)
+        // Still showing the previous connection's update 5.
+        stats.handedToScreen(.init(connection: 1, sequence: 5))
+        stats.frameDrawn(committedAt: t.decodedAt + 0.01, completedAt: t.decodedAt + 0.02, drawDuration: 0.001,
+                         shown: stats.shown)
         #expect(stats.summary(at: 10).decodedToDrawn == nil)
-        stats.frameDrawn(committedAt: t.decodedAt + 0.01, completedAt: t.decodedAt + 0.02, drawDuration: 0.001)
-        #expect(abs((stats.summary(at: 10).decodedToDrawn ?? 0) - 0.02) < 1e-9)
-        #expect(stats.summary(at: 10).framesPerSecond == 1)
+        // Before anything reached the screen, a frame shows nothing.
+        stats.frameDrawn(committedAt: t.decodedAt + 0.03, completedAt: t.decodedAt + 0.04, drawDuration: 0.001, shown: nil)
+        #expect(stats.summary(at: 10).decodedToDrawn == nil)
     }
 
     @Test func linesShowEveryNumber() {

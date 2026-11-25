@@ -103,6 +103,13 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         #expect(s?.remoteWidth == 320 && s?.remoteHeight == 200)
         #expect((s?.bytesPerSecond ?? 0) > 0)
         #expect(s?.decode != nil && s?.encoding != nil)
+        // The updates handed to the screen carry the same numbers as the client's timings: a frame
+        // showing the latest one draws them.
+        let shown = c.stats?.shown
+        #expect(shown?.connection == c.connectionID && (shown?.sequence ?? 0) >= 1)
+        let now = PerfClock.now()
+        c.stats?.frameDrawn(committedAt: now, completedAt: now + 0.001, drawDuration: 0.0005, shown: shown)
+        #expect(c.statsSummary()?.decodedToDrawn != nil)
         c.setStatsEnabled(false)
         #expect(c.stats == nil && c.statsSummary() == nil)
         c.close()

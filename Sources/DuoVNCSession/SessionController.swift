@@ -97,6 +97,8 @@ public final class SessionController {
     public private(set) var stats: SessionStatsRecorder?
 
     private var generation = 0
+    /// `.framebufferUpdated` events of the current connection so far.
+    private var updatesReceived = 0
     /// Identifies the current connection attempt; it changes whenever one starts or is cancelled, and
     /// callbacks of an older one are ignored (the screen's `PictureDrawing` follows it too).
     public var connectionID: Int { generation }
@@ -295,12 +297,12 @@ public final class SessionController {
     public func setStatsEnabled(_ enabled: Bool) {
         guard enabled != (stats != nil) else { return }
         stats = enabled ? SessionStatsRecorder() : nil
-        client?.setUpdateObserver(statsObserver)
+        client?.setUpdateObserver(statsObserver(connection: generation))
     }
 
-    private var statsObserver: (@Sendable (RFBUpdateTiming) -> Void)? {
+    private func statsObserver(connection: Int) -> (@Sendable (RFBUpdateTiming) -> Void)? {
         guard let stats else { return nil }
-        return { timing in stats.record(timing) }
+        return { timing in stats.record(timing, connection: connection) }
     }
 
     /// The stats overlay's numbers now; nil while recording is off.
@@ -328,6 +330,7 @@ public final class SessionController {
     private func connect() {
         invalidate()
         let gen = generation
+        updatesReceived = 0
         hostKeyEvent = nil
         connectStep = .reaching
         picture = .awaiting
@@ -360,7 +363,7 @@ public final class SessionController {
             cfg.greetingObserver = greeted
             newClient = RFBClient(configuration: cfg, stream: clientEnd)
         }
-        newClient.setUpdateObserver(statsObserver)
+        newClient.setUpdateObserver(statsObserver(connection: gen))
         client = newClient
 
         connectTask = Task { [weak self] in
@@ -436,6 +439,9 @@ public final class SessionController {
         guard gen == generation else { return }
         switch event {
         case .framebufferUpdated(let rects):
+            // The n-th event is the client's update with sequence n (`RFBUpdateTiming.sequence`).
+            updatesReceived += 1
+            stats?.handedToScreen(SessionStats.UpdateID(connection: gen, sequence: updatesReceived))
             // Only pixels make a picture; a cursor-only update leaves the framebuffer as it was.
             guard !rects.isEmpty else { return }
             let first = !hasPixels
