@@ -2,6 +2,13 @@
 //
 //   rfbprobe <host> [--port N] [--user U --password-env VAR | --vnc-password-env VAR | --env-file PATH]
 //            [--encodings tight,zrle,...] [--no-jpeg] [--png out.png] [--seconds N] [--expect-key SHA256]
+//            [--trace] [--sessions N] [--gap S] [--full-after S] [--move-after S]
+//
+// --trace prints every update as it arrives (time since ServerInit, rects, pixel area, share of the
+// screen covered so far, whether the framebuffer still looks black), to see what a server sends a
+// new connection. --sessions N connects N times in a row, --gap S seconds apart (a reconnect).
+// --full-after S sends one more non-incremental request S seconds into each session; --move-after S
+// sends one pointer move to the screen centre (no buttons) S seconds into each session.
 //
 // Without credentials it only reads the version line and the security types, then closes (no
 // authentication attempt). With credentials it runs a full session through RFBCore and prints
@@ -34,12 +41,18 @@ struct Options {
     var mock: String?
     var mockVNCPasswordEnv: String?
     var noAuth = false
+    var trace = false
+    var sessions = 1
+    var gap: Double = 1
+    var fullAfter: Double?
+    var moveAfter: Double?
 }
 
 let usage = """
 usage: rfbprobe <host> [--port N] [--user U --password-env VAR | --vnc-password-env VAR | --env-file PATH]
                 [--encodings tight,zrle,zlib,hextile,rre,raw,copyrect] [--no-jpeg] [--png out.png]
                 [--seconds N] [--expect-key SHA256HEX] [--no-auth]
+                [--trace] [--sessions N] [--gap S] [--full-after S] [--move-after S]
 Without credentials: prints the version line and the offered security types only.
 --no-auth runs a full session with security type None (servers that allow it).
 Env file keys: DUOVNC_USER + DUOVNC_PASS (macOS account), or DUOVNC_VNC_PASS (VNC password).
@@ -117,6 +130,19 @@ func parse(_ args: [String]) -> Options {
             guard let s = Double(value(a)), s >= 0, s <= 3600 else { fail("bad --seconds") }
             o.seconds = s
         case "--expect-key": o.expectKey = value(a).lowercased()
+        case "--trace": o.trace = true
+        case "--sessions":
+            guard let n = Int(value(a)), n >= 1, n <= 100 else { fail("bad --sessions") }
+            o.sessions = n
+        case "--gap":
+            guard let g = Double(value(a)), g >= 0, g <= 3600 else { fail("bad --gap") }
+            o.gap = g
+        case "--full-after":
+            guard let f = Double(value(a)), f >= 0 else { fail("bad --full-after") }
+            o.fullAfter = f
+        case "--move-after":
+            guard let f = Double(value(a)), f >= 0 else { fail("bad --move-after") }
+            o.moveAfter = f
         case "--mock": o.mock = "demo"
         case "--mock-vnc-password-env": o.mockVNCPasswordEnv = value(a)
         case "--password", "--pass", "--vnc-password":
@@ -266,18 +292,37 @@ func runSession(host: String, port: UInt16, credential: RFBCredential, options o
         let lock = NSLock()
         var firstFullFrameAt: Date?
         var closed: RFBError??
+        var started = Date()
+        var updates = 0
+        var coverage = TileCoverage()
     }
     let log = Log()
+    let trace = o.trace
+    func stamp() -> String {
+        String(format: "%7.0f ms", Date().timeIntervalSince(log.lock.withLock { log.started }) * 1000)
+    }
     let eventsTask = Task {
         for await e in client.events {
             switch e {
             case .framebufferUpdated(let rects):
                 let (w, h) = client.framebuffer.size
+                if trace {
+                    let area = rects.reduce(0) { $0 + $1.width * $1.height }
+                    let (n, covered) = log.lock.withLock { () -> (Int, Double) in
+                        log.updates += 1
+                        log.coverage.resize(width: w, height: h)
+                        for r in rects { log.coverage.mark(r) }
+                        return (log.updates, log.coverage.fraction)
+                    }
+                    let share = w * h > 0 ? Double(area) / Double(w * h) * 100 : 0
+                    let kind = rects.isEmpty ? "no pixels" : "\(rects.count) rects, \(area) px (\(String(format: "%.1f", share))%)"
+                    print("\(stamp()) update #\(n): \(kind); covered so far \(String(format: "%.1f", covered * 100))%; looks black: \(client.framebuffer.looksBlack())")
+                }
                 let full = rects.contains { $0.x == 0 && $0.y == 0 && $0.width == w && $0.height == h }
                     || (rects.reduce(0) { $0 + $1.width * $1.height } >= w * h && w * h > 0)
                 if full { log.lock.withLock { if log.firstFullFrameAt == nil { log.firstFullFrameAt = Date() } } }
-            case .desktopResized(let w, let h): print("event: desktop resized to \(w)x\(h)")
-            case .cursorChanged(let c): print("event: cursor \(c.width)x\(c.height) hotspot \(c.hotspotX),\(c.hotspotY)")
+            case .desktopResized(let w, let h): print("\(trace ? stamp() + " " : "")event: desktop resized to \(w)x\(h)")
+            case .cursorChanged(let c): print("\(trace ? stamp() + " " : "")event: cursor \(c.width)x\(c.height) hotspot \(c.hotspotX),\(c.hotspotY)")
             case .bell: print("event: bell")
             case .clipboard(let t): print("event: clipboard (\(t.count) characters)")
             case .closed(let err):
@@ -295,6 +340,7 @@ func runSession(host: String, port: UInt16, credential: RFBCredential, options o
         _ = await eventsTask.value
         return 2
     }
+    log.lock.withLock { log.started = Date() }
     print("connected")
     print("  server version: \(info.serverVersion)")
     print("  security: \(info.securityType) (\(securityName(info.securityType))) of offered [\(info.offeredSecurityTypes.map(String.init).joined(separator: ", "))]")
@@ -307,6 +353,21 @@ func runSession(host: String, port: UInt16, credential: RFBCredential, options o
     while Date() < deadline {
         if log.lock.withLock({ log.firstFullFrameAt != nil || log.closed != nil }) { break }
         try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    // Optional prods at fixed times into the session, then hold it until --seconds after the first frame.
+    var prods: [(at: Double, what: String)] = []
+    if let f = o.fullAfter { prods.append((f, "full")) }
+    if let m = o.moveAfter { prods.append((m, "move")) }
+    for prod in prods.sorted(by: { $0.at < $1.at }) {
+        let wait = prod.at - Date().timeIntervalSince(log.lock.withLock { log.started })
+        if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+        if prod.what == "full" {
+            print("\(stamp()) sending a non-incremental update request")
+            client.requestFullUpdate()
+        } else {
+            print("\(stamp()) sending a pointer move (no buttons)")
+            client.sendPointer(x: info.width / 2, y: info.height / 2, buttons: [])
+        }
     }
     if o.seconds > 0 { try? await Task.sleep(nanoseconds: UInt64(o.seconds * 1_000_000_000)) }
 
@@ -338,6 +399,33 @@ func runSession(host: String, port: UInt16, credential: RFBCredential, options o
     if let closedEarly, closedEarly != nil { code = 2 }
     if firstFull == nil { print("no full frame received"); code = code == 0 ? 4 : code }
     return code
+}
+
+/// Which 16 x 16 tiles of the screen some update has covered (for --trace).
+struct TileCoverage {
+    private var columns = 0, rows = 0
+    private var tiles: [Bool] = []
+    private var count = 0
+
+    mutating func resize(width: Int, height: Int) {
+        let c = (width + 15) / 16, r = (height + 15) / 16
+        guard c != columns || r != rows else { return }
+        columns = c; rows = r
+        tiles = Array(repeating: false, count: c * r)
+        count = 0
+    }
+
+    mutating func mark(_ rect: RFBRect) {
+        guard rect.width > 0, rect.height > 0 else { return }
+        for ty in (rect.y / 16)..<min(rows, (rect.y + rect.height + 15) / 16) {
+            for tx in (rect.x / 16)..<min(columns, (rect.x + rect.width + 15) / 16) where !tiles[ty * columns + tx] {
+                tiles[ty * columns + tx] = true
+                count += 1
+            }
+        }
+    }
+
+    var fraction: Double { tiles.isEmpty ? 0 : Double(count) / Double(tiles.count) }
 }
 
 // MARK: - Main
@@ -381,6 +469,12 @@ guard let cred = credential(from: options) else {
     exit(0)
 }
 
-let status = await runSession(host: target, port: port, credential: cred, options: options)
+var status: Int32 = 0
+for session in 1...options.sessions {
+    if options.sessions > 1 { print("--- session \(session) of \(options.sessions)") }
+    let code = await runSession(host: target, port: port, credential: cred, options: options)
+    if code != 0 { status = code }
+    if session < options.sessions, options.gap > 0 { try? await Task.sleep(nanoseconds: UInt64(options.gap * 1_000_000_000)) }
+}
 mockListener?.stop()
 exit(status)

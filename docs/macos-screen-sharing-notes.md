@@ -43,10 +43,32 @@ separate virtual desktop session. To control the desktop someone is logged in to
 - Supported by the server: **ZRLE (16), Zlib (6), Raw (0)**.
 - **Not supported: Tight (7), Hextile (5).** If a client advertises only those, the server sends Raw,
   so a client must always be able to decode Raw (RFC 6143 says so too).
-- The Cursor pseudo-encoding (-239) was advertised but no cursor rectangle was ever received. Draw the
-  pointer locally.
+- Cursor shapes (pseudo-encoding -239) do arrive, but not with the first picture: in the November
+  2026 traces below the first one came about 15 s into a session, as an update with no pixels. Draw
+  the pointer locally until then.
 - A full 3840x2160 frame in ZRLE is roughly 4 to 7 MB; in Raw it is 33 MB. On loopback, with a release
   build, ServerInit arrives in about 0.17 s and the first full frame in under 1 s.
+
+## A black first picture after a quiet spell
+
+Traced with `rfbprobe --trace` (each update: time since ServerInit, pixels, share of the screen,
+whether the framebuffer looks black), test account, loopback, November 2026:
+
+- The first connection after about 90 s without any connection gets a complete 3840x2160 update
+  (100% of the screen, ZRLE) that is **entirely black**, 3 to 7 s after ServerInit. Then nothing but a
+  cursor shape. Seen in 6 of 6 tries.
+- On that connection the picture never comes: a repeated non-incremental request at 6, 10 or 26 s is
+  answered with the same black screen (2.5 to 5 s later), a pointer move changes nothing, and the
+  session stayed black for 31 s, as long as it was watched.
+- A new connection opened right after, whether 0.2 s or 1 s after the black one closed and whether
+  that one lasted 5 s or 31 s, gets the real picture in its first update (3 of 3).
+- Once connections are warm, every first update has the real picture, and an animating area keeps
+  sending updates (here 26.5% of the screen about every 0.6 s).
+
+So a client that waits for the black picture to change, or asks for it again on the same connection,
+shows a black screen with a live cursor for good. What does recover it is a fresh connection. The
+app opens one when the picture is still black 2 s after it arrived (`SessionController.blankDeadline`),
+once per user action; `rfbmock --black-after-idle MS` reproduces the server's behaviour.
 
 ## Input
 
