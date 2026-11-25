@@ -15,7 +15,7 @@ import Testing
 
     @Test func tailscale() {
         for h in ["100.64.0.1", "100.100.20.30", "100.127.255.255", "fd7a:115c:a1e0::1", "[fd7a:115c:a1e0:ab12::5]",
-                  "lanjuns-mac-mini.tail1234.ts.net", "Mini.Tail-Net.TS.NET."] {
+                  "example-mac-mini.tail1234.ts.net", "Mini.Tail-Net.TS.NET."] {
             #expect(kind(h) == .tailscale, "\(h)")
             #expect(decision(h) == .allow)
         }
@@ -45,7 +45,7 @@ import Testing
     }
 
     @Test func names() {
-        let short = HostPolicy.classify("lanjuns-mac-mini")
+        let short = HostPolicy.classify("example-mac-mini")
         #expect(short.kind == .unresolvedName && short.decision == .allow && short.note != nil)
         let fqdn = HostPolicy.classify("vnc.example.com")
         #expect(fqdn.kind == .unresolvedName && fqdn.decision == .warn)

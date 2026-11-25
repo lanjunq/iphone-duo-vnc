@@ -6,6 +6,7 @@
 # Retrying the build fixes it, so build tests with retries first, then run them without rebuilding.
 set -u
 cd "$(dirname "$0")/.."
+mkdir -p .build   # a fresh worktree has none, and the build log below goes there
 for i in 1 2 3 4 5 6 7 8; do
   if swift build --build-tests > .build/test-build.log 2>&1; then
     exec swift test --skip-build "$@"

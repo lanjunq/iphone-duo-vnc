@@ -20,7 +20,7 @@ func makeScratchDir() throws -> URL {
         #expect(try store.load().isEmpty)    // missing file
         let a = SavedHost(displayName: "家里 Mac mini", host: "100.100.20.30", username: "vnctest",
                           authKind: .macAccount, knownHostKeySHA256: String(repeating: "ab", count: 32))
-        let b = SavedHost(displayName: "VNC", host: "lanjuns-mac-mini", port: 5901, authKind: .vncPassword)
+        let b = SavedHost(displayName: "VNC", host: "example-mac-mini", port: 5901, authKind: .vncPassword)
         try store.upsert(a)
         try store.upsert(b)
         #expect(try store.load() == [a, b])
