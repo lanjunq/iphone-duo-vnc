@@ -53,14 +53,15 @@ public enum LayoutEngine {
     }
 
     public struct Output: Equatable, Sendable {
-        /// Where the remote desktop view goes. The viewport fits the remote screen into it.
-        public var desktopFrame: CGRect
+        /// The desktop of the chosen placement, which decided the toolbar's side and size. The session
+        /// screen fits the remote screen in its own display area instead (`SessionLayout.fitRect`).
+        var desktopFrame: CGRect
         public var toolbarFrame: CGRect
         public var axis: ToolbarAxis
         /// Parts of the toolbar that controls must avoid (obstructions crossing it), in container coordinates.
         public var toolbarKeepOutRects: [CGRect]
-        /// Size the remote screen occupies inside `desktopFrame` when fitted (for diagnostics/tests).
-        public var fittedContentSize: CGSize
+        /// Size the remote screen occupies inside `desktopFrame` when fitted.
+        var fittedContentSize: CGSize
         /// The area the session screen may use (see `availableRect(_:)`), in container coordinates.
         public var availableRect: CGRect = .zero
     }
@@ -109,7 +110,9 @@ public enum LayoutEngine {
     ///
     /// `pictureBottom` (at or below `area.maxY`): how far down a desktop beside a side bar may reach
     /// (over the home indicator). Such a candidate is considered after the one that stops at
-    /// `area.maxY`, so it only wins when its desktop is larger.
+    /// `area.maxY`, so it only wins when its desktop is larger. This only picks the toolbar; whether
+    /// the fitted screen itself reaches over the home indicator is decided in the display area the
+    /// toolbar leaves (`SessionLayout.make`), which can be wider than this candidate's desktop.
     static func place(in area: CGRect, obstacles: [CGRect], aspect: CGFloat, minToolbar: CGFloat,
                       items: [ToolbarLayout.Item]? = nil, pictureBottom: CGFloat? = nil) -> Placement {
         var candidates: [Placement] = []

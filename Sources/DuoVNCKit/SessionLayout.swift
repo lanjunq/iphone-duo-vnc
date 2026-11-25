@@ -126,6 +126,9 @@ public struct SessionLayout: Equatable, Sendable {
         } else {
             // The fitted screen keeps to the area the controls use (the whole sensor inset when the
             // system reports no camera position), or reaches over the home indicator when larger.
+            // `LayoutEngine.place` asks the same question for its candidates, but about its own
+            // desktop beside a minimum toolbar; the answer here is about the display area that is
+            // left, so the two can differ (screens with a side bar in portrait proportions).
             let aspect = LayoutEngine.aspectRatio(input)
             func placement(_ allowed: CGRect) -> (area: CGRect, screen: CGRect) {
                 let base = display.intersection(allowed)

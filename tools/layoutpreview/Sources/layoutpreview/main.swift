@@ -5,7 +5,8 @@ import ImageIO
 import DuoVNCKit
 
 // usage: layoutpreview out.png
-// Draws the session screen for several iPhone Duo configurations using the app's real layout code.
+// Draws the session screen for several iPhone Duo configurations using the app's real layout code
+// (`SessionLayout`: display area, fitted screen, toolbar keys, touchpad panel).
 
 struct Config {
     var title: String
@@ -89,14 +90,13 @@ for c in configs {
         rounded(r, 14, fill: CGColor(gray: 0.13, alpha: 1))
         text("触控板 \(Int(r.width))×\(Int(r.height))", in: r, size: 12, color: CGColor(gray: 0.6, alpha: 1))
     }
-    // Desktop area and the fitted remote screen inside it.
-    ctx.setFillColor(CGColor(gray: 0.0, alpha: 1)); ctx.fill(out.desktopFrame)
-    let fit = out.fittedContentSize
-    let screen = CGRect(x: out.desktopFrame.midX - fit.width / 2, y: out.desktopFrame.midY - fit.height / 2,
-                        width: fit.width, height: fit.height)
+    // The display area (outlined) and the fitted remote screen in it, as the app places them.
+    ctx.setStrokeColor(CGColor(gray: 0.35, alpha: 1)); ctx.setLineWidth(1)
+    ctx.stroke(session.displayRect.insetBy(dx: 0.5, dy: 0.5))
+    let screen = session.fitRect
     ctx.setFillColor(CGColor(red: 0.20, green: 0.42, blue: 0.70, alpha: 1)); ctx.fill(screen)
     text("Mac 桌面 16:9", in: screen, size: 18, color: CGColor(gray: 1, alpha: 0.95))
-    text("\(Int(fit.width))×\(Int(fit.height)) pt", in: screen.offsetBy(dx: 0, dy: 24), size: 13, color: CGColor(gray: 1, alpha: 0.8))
+    text("\(Int(screen.width))×\(Int(screen.height)) pt", in: screen.offsetBy(dx: 0, dy: 24), size: 13, color: CGColor(gray: 1, alpha: 0.8))
     // Toolbar buttons from the real ToolbarLayout.
     for item in ToolbarItem.allCases {
         guard let f = placement.frames[item.rawValue] else { continue }
@@ -116,7 +116,7 @@ for c in configs {
         text("按键小于 44 pt", in: CGRect(x: x, y: origin.y + c.size.height + 4, width: c.size.width, height: 22),
              size: 12, color: CGColor(gray: 0.3, alpha: 1))
     }
-    print("\(c.title): desktop \(out.desktopFrame) toolbar \(out.toolbarFrame) axis \(out.axis) lanes \(placement.lanes) band \(placement.band) fits \(placement.fits) touchpad \(session.touchpadRects)")
+    print("\(c.title): display \(session.displayRect) fit \(session.fitRect) toolbar \(out.toolbarFrame) axis \(out.axis) lanes \(placement.lanes) band \(placement.band) fits \(placement.fits) touchpad \(session.touchpadRects)")
     x += c.size.width + gap
 }
 
