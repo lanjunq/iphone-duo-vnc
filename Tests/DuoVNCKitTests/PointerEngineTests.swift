@@ -565,40 +565,48 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
 
 @Suite struct ScrollTests {
     // makeEngine: 3840x2160 fitted into 960x540 → 0.25 pt per remote pixel, so one finger point is
-    // 4 remote pixels = 2 wheel clicks of 2 pixels.
+    // 4 remote pixels; with the default scrollGain 2 that is 8 pixels = 4 wheel clicks of 2 pixels.
 
-    @Test func contentFollowsTheFingers() {
+    @Test func contentMovesTwiceTheFingerTravel() {
         var e = makeEngine()
         #expect(e.scrollBegan().isEmpty)
         #expect(e.mode == .scrolling)
-        // Fingers up 30 pt = 120 remote px → wheel DOWN 60 clicks, sent as 60 (cap 100).
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -30)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 60, buttons: [])])
-        // Reversal: down 5 pt → wheel up 10.
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: 5)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: -10, buttons: [])])
+        // Fingers up 20 pt = 80 remote px, ×2 = 160 px → wheel DOWN 80 clicks (cap 100).
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -20)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 80, buttons: [])])
+        // Reversal: down 5 pt → wheel up 20.
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: 5)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: -20, buttons: [])])
         #expect(e.scrollEnded().isEmpty)
         #expect(e.mode == .idle)
+    }
+
+    @Test func gainOneFollowsTheFingers() {
+        var e = makeEngine(PointerEngineConfiguration(scrollGain: 1))
+        _ = e.scrollBegan()
+        // Fingers up 30 pt = 120 remote px → 60 clicks of 2 px: the content moves exactly as far.
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -30)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 60, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: -5, dy: 0)) == [.sendScroll(x: 1920, y: 1080, deltaX: 10, deltaY: 0, buttons: [])])
     }
 
     @Test func subClickTravelAccumulates() {
         var e = makeEngine()
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -0.3)).isEmpty)   // 0.6 click
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -0.3)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 1, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -0.15)).isEmpty)   // 0.6 click
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -0.15)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 1, buttons: [])])
     }
 
     @Test func traditionalScrolling() {
         var e = makeEngine(PointerEngineConfiguration(naturalScrolling: false))
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -12)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: -24, buttons: [])])
-        #expect(e.scrollChanged(by: CGVector(dx: 12, dy: 0)) == [.sendScroll(x: 1920, y: 1080, deltaX: 24, deltaY: 0, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -12)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: -48, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 12, dy: 0)) == [.sendScroll(x: 1920, y: 1080, deltaX: 48, deltaY: 0, buttons: [])])
     }
 
     @Test func horizontalMatchesVertical() {
         var e = makeEngine()
         _ = e.scrollBegan()
         // Fingers left → content left → wheel RIGHT, same rate as vertical.
-        #expect(e.scrollChanged(by: CGVector(dx: -18, dy: 0)) == [.sendScroll(x: 1920, y: 1080, deltaX: 36, deltaY: 0, buttons: [])])
-        #expect(e.scrollChanged(by: CGVector(dx: 3, dy: -3)) == [.sendScroll(x: 1920, y: 1080, deltaX: -6, deltaY: 6, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: -18, dy: 0)) == [.sendScroll(x: 1920, y: 1080, deltaX: 72, deltaY: 0, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 3, dy: -3)) == [.sendScroll(x: 1920, y: 1080, deltaX: -12, deltaY: 12, buttons: [])])
     }
 
     @Test func zoomedInSendsProportionallyFewerClicks() {
@@ -606,28 +614,29 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
         _ = e.toggleZoom()
         #expect(abs(e.viewport.scale - 1) < 1e-9)
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -30)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 15, buttons: [])])
+        // 30 pt = 30 px, ×2 = 60 px → 30 clicks (a quarter of the 120 at fit).
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -30)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 30, buttons: [])])
     }
 
     @Test func remotePixelsPerStepIsConfigurable() {
         var e = makeEngine(PointerEngineConfiguration(scrollRemotePixelsPerStep: 1))
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -10)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 40, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -10)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 80, buttons: [])])
     }
 
     @Test func clicksBeyondTheCapAreCarriedNotDropped() {
         var e = makeEngine()
         _ = e.scrollBegan()
-        // 100 pt = 200 clicks: 100 now, the rest with the next update.
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -100)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 100, buttons: [])])
+        // 50 pt = 200 clicks: 100 now, the rest with the next update.
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -50)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 100, buttons: [])])
         #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -1)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 100, buttons: [])])
-        #expect(e.scrollEnded() == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 2, buttons: [])])
+        #expect(e.scrollEnded() == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 4, buttons: [])])
     }
 
     @Test func endFlushesTheBacklogInChunks() {
         var e = makeEngine()
         _ = e.scrollBegan()
-        _ = e.scrollChanged(by: CGVector(dx: 60, dy: -160))   // fingers right → wheel LEFT 120; up → DOWN 320
+        _ = e.scrollChanged(by: CGVector(dx: 30, dy: -80))   // fingers right → wheel LEFT 120; up → DOWN 320
         let rest = e.scrollEnded()
         var total = (x: 0, y: 0)
         for a in rest {
@@ -647,31 +656,40 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
         for _ in 0..<59 { actions += e.scrollChanged(by: CGVector(dx: 0, dy: -8)) }
         actions += e.scrollChanged(by: CGVector(dx: 0, dy: -3))
         actions += e.scrollEnded()
-        let clicks = actions.reduce(0) { if case .sendScroll(_, _, _, let dy, _) = $1 { return $0 + dy } else { return $0 } }
-        // 475 pt / (669/3840 pt per px) = 2726 px = 1363 clicks of 2 px.
-        #expect(clicks == 1363)
+        var clicks = 0
+        for case .sendScroll(_, _, _, let dy, _) in actions {
+            #expect(dy <= 100)
+            clicks += dy
+        }
+        // 475 pt / (669/3840 pt per px) = 2726 px, ×2 = 5453 px = 2726 clicks of 2 px.
+        #expect(clicks == 2726)
     }
 
     @Test func remainderDiscardedOnEnd() {
         var e = makeEngine()
         _ = e.scrollBegan()
-        _ = e.scrollChanged(by: CGVector(dx: 0, dy: -0.4))
+        _ = e.scrollChanged(by: CGVector(dx: 0, dy: -0.2))
         #expect(e.scrollEnded().isEmpty)
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -0.4)).isEmpty)
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -0.2)).isEmpty)
     }
 
     @Test func scrollAtCursorAfterMove() {
         var e = makeEngine()
         slide(&e, by: CGVector(dx: -20, dy: -20))
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -1)) == [.sendScroll(x: 1900, y: 1060, deltaX: 0, deltaY: 2, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -1)) == [.sendScroll(x: 1900, y: 1060, deltaX: 0, deltaY: 4, buttons: [])])
     }
 
     @Test func badConfigOrInput() {
         var e = makeEngine(PointerEngineConfiguration(scrollRemotePixelsPerStep: 0))
         _ = e.scrollBegan()
         #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -100)).isEmpty)
+        for gain in [0, -1, CGFloat.nan] {
+            var z = makeEngine(PointerEngineConfiguration(scrollGain: gain))
+            _ = z.scrollBegan()
+            #expect(z.scrollChanged(by: CGVector(dx: 0, dy: -100)).isEmpty)
+        }
         var f = makeEngine()
         _ = f.scrollBegan()
         #expect(f.scrollChanged(by: CGVector(dx: CGFloat.nan, dy: -100)).isEmpty)
@@ -680,7 +698,7 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
         var g = makeEngine()
         _ = g.scrollBegan()
         _ = g.scrollChanged(by: CGVector(dx: 0, dy: -1e12))
-        #expect(g.scrollEnded().count <= 50)
+        #expect(g.scrollEnded().count <= 200)
     }
 
     @Test func scrollDoesNotMoveCursor() {

@@ -82,6 +82,9 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
     /// Sharing scrolls one point per click, two pixels on a Retina desktop
     /// (`docs/macos-screen-sharing-notes.md`).
     public var scrollRemotePixelsPerStep: CGFloat
+    /// Multiplier on two-finger scrolling: the content moves `scrollGain` times as far as the fingers
+    /// (1 = it follows the fingers exactly). Applies at every zoom level and on both axes. Default 2.
+    public var scrollGain: CGFloat
     /// Upper bound of wheel clicks emitted per axis for one gesture update. Clicks beyond it are not
     /// dropped: they are sent with the following updates and at the end of the gesture. Keep it at or
     /// below `RFBClient`'s per-call limit (100). Default 100.
@@ -97,7 +100,7 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
     public init(slowGain: CGFloat = 0.25, fastGain: CGFloat = 2.5, slowSpeed: CGFloat = 50, fastSpeed: CGFloat = 1000,
                 tapSlop: CGFloat = 8, tapMaxDuration: TimeInterval = 0.35,
                 tapDragInterval: TimeInterval = 0.3, tapDragRadius: CGFloat = 50,
-                scrollRemotePixelsPerStep: CGFloat = 2, maxScrollStepsPerUpdate: Int = 100,
+                scrollRemotePixelsPerStep: CGFloat = 2, scrollGain: CGFloat = 2, maxScrollStepsPerUpdate: Int = 100,
                 naturalScrolling: Bool = true, followMargin: CGFloat = 40, toggleZoomLevel: CGFloat = 4.0) {
         self.slowGain = slowGain
         self.fastGain = fastGain
@@ -108,6 +111,7 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
         self.tapDragInterval = tapDragInterval
         self.tapDragRadius = tapDragRadius
         self.scrollRemotePixelsPerStep = scrollRemotePixelsPerStep
+        self.scrollGain = scrollGain
         self.maxScrollStepsPerUpdate = maxScrollStepsPerUpdate
         self.naturalScrolling = naturalScrolling
         self.followMargin = followMargin
@@ -146,7 +150,7 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
 /// - `.tracking` — a finger is down but has not left `tapSlop` yet: nothing sent, no loupe.
 /// - `.moving` — the finger slides: the cursor follows relatively; loupe visible; ends without clicking.
 /// - `.dragging` — tap-and-a-half: left button held while the cursor moves; released on end/cancel.
-/// - `.scrolling` — two-finger drag: wheel clicks at the cursor; the content follows the fingers.
+/// - `.scrolling` — two-finger drag: wheel clicks at the cursor; the content moves `scrollGain` × the finger travel.
 /// - `.pinching` — pinch: zoom around the centroid and pan with centroid movement.
 /// Beginning any gesture or discrete command (tap, click...) first finishes the current one cleanly
 /// (buttons released, loupe hidden), so a lost `ended` event can never leave the engine stuck. `changed`/`ended` events for a gesture that is not the current mode are ignored.
@@ -326,17 +330,19 @@ public struct PointerEngine: Sendable {
     }
 
     /// Two-finger drag moved by `translation` points since the previous call (incremental, not cumulative).
-    /// The content moves as far as the fingers: `translation` is converted to remote pixels at the
-    /// current viewport scale, then to wheel clicks of `scrollRemotePixelsPerStep`. At most
+    /// The content moves `scrollGain` times as far as the fingers: `translation` is converted to remote
+    /// pixels at the current viewport scale, multiplied by `scrollGain`, then divided into wheel clicks
+    /// of `scrollRemotePixelsPerStep`. At most
     /// `maxScrollStepsPerUpdate` clicks per axis go out per call; the rest is carried to later calls.
     public mutating func scrollChanged(by translation: CGVector) -> [PointerAction] {
         guard mode == .scrolling, translation.dx.isFinite, translation.dy.isFinite else { return [] }
         let pixelsPerStep = configuration.scrollRemotePixelsPerStep
+        let gain = configuration.scrollGain
         let s = viewport.scale
-        guard pixelsPerStep.isFinite, pixelsPerStep > 0, s > 0 else { return [] }
+        guard pixelsPerStep.isFinite, pixelsPerStep > 0, gain.isFinite, gain > 0, s > 0 else { return [] }
         // Natural scrolling: fingers up (dy < 0) → wheel down (+). Traditional: fingers up → wheel up (-).
         let sign: CGFloat = configuration.naturalScrolling ? -1 : 1
-        let k = sign / (s * pixelsPerStep)
+        let k = sign * gain / (s * pixelsPerStep)
         scrollRemainder.dx = boundedScrollBacklog(scrollRemainder.dx + translation.dx * k)
         scrollRemainder.dy = boundedScrollBacklog(scrollRemainder.dy + translation.dy * k)
         return takeScrollSteps()
@@ -486,7 +492,7 @@ public struct PointerEngine: Sendable {
         return max(-limit, min(limit, v))
     }
 
-    private static let maxScrollBacklogUpdates = 50
+    private static let maxScrollBacklogUpdates = 200
 
     private mutating func sendPointerForced() -> PointerAction {
         let px = pixel(cursor)
