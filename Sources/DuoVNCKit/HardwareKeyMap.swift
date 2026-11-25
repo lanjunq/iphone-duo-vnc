@@ -51,4 +51,63 @@ public enum HardwareKeyMap {
         }
         return KeyMapper.keysyms(for: ch)
     }
+
+    // MARK: - Routing
+
+    /// One hardware key press as UIKit reports it (`UIKey`).
+    public struct Press: Equatable, Sendable {
+        public var usage: Int
+        public var characters: String
+        public var charactersIgnoringModifiers: String
+        public var command: Bool
+        public var control: Bool
+        public var option: Bool
+
+        public init(usage: Int, characters: String = "", charactersIgnoringModifiers: String = "",
+                    command: Bool = false, control: Bool = false, option: Bool = false) {
+            self.usage = usage
+            self.characters = characters
+            self.charactersIgnoringModifiers = charactersIgnoringModifiers
+            self.command = command
+            self.control = control
+            self.option = option
+        }
+    }
+
+    /// HID usages of keys that never produce text (Esc, F1...F12, Insert, Home, Page Up, Forward
+    /// Delete, End, Page Down, the arrows).
+    static let nonTextUsages: Set<Int> = {
+        var s: Set<Int> = [0x29, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52]
+        for u in 0x3A...0x45 { s.insert(u) }
+        return s
+    }()
+
+    /// The two halves of the hardware keyboard while the soft keyboard is up, so no key is sent twice
+    /// and none is lost. The soft-keyboard responder gets every press first: text arrives through
+    /// `insertText` by itself, and this says which other keys it sends (keys that never produce text,
+    /// except while an input method is composing, when arrows, Esc and the like pick candidates).
+    /// Returns the keysym to send, or nil to leave the press to UIKit and the responder chain.
+    public static func softKeyboardKeysym(for press: Press, composing: Bool) -> UInt32? {
+        guard !composing, nonTextUsages.contains(press.usage) else { return nil }
+        return keysym(forHIDUsage: press.usage)
+    }
+
+    /// What the session screen itself sends for a press that reached it: with the soft keyboard up,
+    /// only the ⌘, ⌃ and ⇧ modifiers and character keys with ⌘ or ⌃ held (those never reach
+    /// `insertText`; ⌥ is left to the text path, which already delivers the composed character).
+    /// Otherwise every key: by `keysym(forHIDUsage:)`, else as a character (`characterKeysyms`).
+    /// Empty = not sent; the press goes on to UIKit.
+    public static func sessionKeysyms(for press: Press, softKeyboardUp: Bool) -> [UInt32] {
+        if softKeyboardUp {
+            switch press.usage {
+            case 0xE0, 0xE4, 0xE1, 0xE5, 0xE3, 0xE7:
+                break
+            default:
+                if isModifier(usage: press.usage) || !(press.command || press.control) { return [] }
+            }
+        }
+        if let special = keysym(forHIDUsage: press.usage) { return [special] }
+        return characterKeysyms(characters: press.characters, charactersIgnoringModifiers: press.charactersIgnoringModifiers,
+                                commandControlOrOptionHeld: press.command || press.control || press.option)
+    }
 }

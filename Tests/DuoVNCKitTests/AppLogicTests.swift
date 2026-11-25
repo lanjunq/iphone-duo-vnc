@@ -305,6 +305,60 @@ import Testing
         #expect(HardwareKeyMap.characterKeysyms(characters: "", charactersIgnoringModifiers: "", commandControlOrOptionHeld: false).isEmpty)
         #expect(HardwareKeyMap.characterKeysyms(characters: "中", charactersIgnoringModifiers: "中", commandControlOrOptionHeld: false) == [0x0100_4E2D])
     }
+
+    // Routing: with the soft keyboard up, the soft-keyboard responder and the session screen split the
+    // hardware keyboard between them; every key goes out once.
+    private typealias Press = HardwareKeyMap.Press
+
+    @Test func softKeyboardResponderSendsOnlyNonTextKeys() {
+        #expect(HardwareKeyMap.softKeyboardKeysym(for: Press(usage: 0x50), composing: false) == 0xff51)  // left
+        #expect(HardwareKeyMap.softKeyboardKeysym(for: Press(usage: 0x29), composing: false) == 0xff1b)  // Esc
+        #expect(HardwareKeyMap.softKeyboardKeysym(for: Press(usage: 0x3A), composing: false) == 0xffbe)  // F1
+        #expect(HardwareKeyMap.softKeyboardKeysym(for: Press(usage: 0x04), composing: false) == nil)     // "a": insertText
+        #expect(HardwareKeyMap.softKeyboardKeysym(for: Press(usage: 0x28), composing: false) == nil)     // Return: insertText
+        #expect(HardwareKeyMap.softKeyboardKeysym(for: Press(usage: 0x2A), composing: false) == nil)     // Backspace: deleteBackward
+        #expect(HardwareKeyMap.softKeyboardKeysym(for: Press(usage: 0xE3), composing: false) == nil)     // ⌘: the session screen
+    }
+
+    @Test func composingLeavesArrowsAndEscToTheInputMethod() {
+        for usage in [0x29, 0x4F, 0x50, 0x51, 0x52] {
+            #expect(HardwareKeyMap.softKeyboardKeysym(for: Press(usage: usage), composing: true) == nil)
+        }
+    }
+
+    @Test func sessionScreenTakesCommandControlShiftWhileTyping() {
+        for usage in [0xE0, 0xE4, 0xE1, 0xE5, 0xE3, 0xE7] {
+            #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: usage), softKeyboardUp: true).count == 1)
+        }
+        // ⌥ is left to the text path, which delivers the composed character.
+        #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: 0xE2), softKeyboardUp: true).isEmpty)
+        #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: 0xE6), softKeyboardUp: true).isEmpty)
+    }
+
+    @Test func sessionScreenTakesShortcutsButNotPlainTextWhileTyping() {
+        let commandC = Press(usage: 0x06, characters: "c", charactersIgnoringModifiers: "c", command: true)
+        #expect(HardwareKeyMap.sessionKeysyms(for: commandC, softKeyboardUp: true) == [0x63])
+        let controlA = Press(usage: 0x04, characters: "\u{1}", charactersIgnoringModifiers: "a", control: true)
+        #expect(HardwareKeyMap.sessionKeysyms(for: controlA, softKeyboardUp: true) == [0x61])
+        // Plain and ⌥ characters arrive through insertText; sending them here would type them twice.
+        #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: 0x04, characters: "a", charactersIgnoringModifiers: "a"),
+                                              softKeyboardUp: true).isEmpty)
+        let optionC = Press(usage: 0x06, characters: "ç", charactersIgnoringModifiers: "c", option: true)
+        #expect(HardwareKeyMap.sessionKeysyms(for: optionC, softKeyboardUp: true).isEmpty)
+        // Non-text keys belong to the soft-keyboard responder (it sees them first).
+        #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: 0x50), softKeyboardUp: true).isEmpty)
+    }
+
+    @Test func sessionScreenTakesEveryKeyWithoutTheSoftKeyboard() {
+        #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: 0x04, characters: "A", charactersIgnoringModifiers: "a"),
+                                              softKeyboardUp: false) == [0x41])
+        let optionC = Press(usage: 0x06, characters: "ç", charactersIgnoringModifiers: "c", option: true)
+        #expect(HardwareKeyMap.sessionKeysyms(for: optionC, softKeyboardUp: false) == [0x63])
+        #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: 0x50), softKeyboardUp: false) == [0xff51])
+        #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: 0xE2), softKeyboardUp: false) == [0xffe7])
+        #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: 0x28), softKeyboardUp: false) == [0xff0d])
+        #expect(HardwareKeyMap.sessionKeysyms(for: Press(usage: 0x39), softKeyboardUp: false).isEmpty)   // Caps Lock
+    }
 }
 
 @Suite struct CursorImageTests {

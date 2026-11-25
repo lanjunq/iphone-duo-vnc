@@ -47,12 +47,11 @@ final class KeyInputView: UIView, UITextInput {
     /// Selection inside `marked`, as the input method set it.
     private var markedSelection: NSRange = NSRange(location: 0, length: 0)
 
-    /// HID usages of keys that never produce text.
-    private static let nonTextUsages: Set<Int> = {
-        var s: Set<Int> = [0x29, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x51, 0x52]
-        for u in 0x3A...0x45 { s.insert(u) }
-        return s
-    }()
+    /// No system editing gestures while this view is first responder (the soft keyboard is up): three
+    /// fingers are the trackpad's multi-finger swipes, and the only text here is unfinished
+    /// composition. The session view controller says the same for when it is first responder; this
+    /// one does not rely on UIKit walking the responder chain up to it.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -255,10 +254,10 @@ final class KeyInputView: UIView, UITextInput {
             }
             let usage: Int = key.keyCode.rawValue
             if down {
-                // While composing, arrows, Esc and the like pick candidates or cancel: they belong to
-                // the input method.
-                if marked.length == 0, KeyInputView.nonTextUsages.contains(usage),
-                   let keysym = HardwareKeyMap.keysym(forHIDUsage: usage) {
+                // Which keys this view sends, and which it leaves to the input method or to the
+                // session screen: `HardwareKeyMap.softKeyboardKeysym`.
+                if let keysym = HardwareKeyMap.softKeyboardKeysym(for: HardwareKeyMap.Press(usage: usage),
+                                                                  composing: marked.length > 0) {
                     onHardwareKeyDown?(usage, keysym)
                 } else {
                     unhandled.insert(press)

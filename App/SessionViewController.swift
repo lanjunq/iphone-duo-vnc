@@ -608,27 +608,15 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             let usage: Int = key.keyCode.rawValue
             if down {
                 // While the soft-keyboard responder is active, text keys already arrive through
-                // `insertText` (and non-text keys through KeyInputView). Forwarding them here as well
-                // would type every character twice, so only ⌘/⌃/⇧ and ⌘/⌃ shortcuts are taken here.
-                if keyInput.isFirstResponder && !takesWhileTyping(key: key, usage: usage) {
-                    unhandled.insert(press)
-                    continue
-                }
-                guard session.state.isConnected, !session.isInputLocked else {
-                    unhandled.insert(press)
-                    continue
-                }
-                var keysyms: [UInt32] = []
-                if let special = HardwareKeyMap.keysym(forHIDUsage: usage) {
-                    keysyms = [special]
-                } else {
-                    let flags: UIKeyModifierFlags = key.modifierFlags
-                    let held: Bool = flags.contains(.command) || flags.contains(.control) || flags.contains(.alternate)
-                    keysyms = HardwareKeyMap.characterKeysyms(characters: key.characters,
-                                                              charactersIgnoringModifiers: key.charactersIgnoringModifiers,
-                                                              commandControlOrOptionHeld: held)
-                }
-                if keysyms.isEmpty {
+                // `insertText` (and non-text keys through KeyInputView); the split is
+                // `HardwareKeyMap.sessionKeysyms`.
+                let flags: UIKeyModifierFlags = key.modifierFlags
+                let hardware = HardwareKeyMap.Press(usage: usage, characters: key.characters,
+                                                    charactersIgnoringModifiers: key.charactersIgnoringModifiers,
+                                                    command: flags.contains(.command), control: flags.contains(.control),
+                                                    option: flags.contains(.alternate))
+                let keysyms: [UInt32] = HardwareKeyMap.sessionKeysyms(for: hardware, softKeyboardUp: keyInput.isFirstResponder)
+                guard !keysyms.isEmpty, session.state.isConnected, !session.isInputLocked else {
                     unhandled.insert(press)
                     continue
                 }
@@ -638,20 +626,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             }
         }
         return unhandled
-    }
-
-    /// Hardware presses the view controller forwards while `keyInput` is first responder: the ⌘, ⌃ and
-    /// ⇧ modifiers themselves, and character keys with ⌘ or ⌃ held (those never reach `insertText`).
-    /// ⌥ is left to the text path, which already delivers the composed character.
-    private func takesWhileTyping(key: UIKey, usage: Int) -> Bool {
-        switch usage {
-        case 0xE0, 0xE4, 0xE1, 0xE5, 0xE3, 0xE7:
-            return true
-        default:
-            if HardwareKeyMap.isModifier(usage: usage) { return false }
-            let flags: UIKeyModifierFlags = key.modifierFlags
-            return flags.contains(.command) || flags.contains(.control)
-        }
     }
 
     // MARK: - Notifications
