@@ -27,20 +27,20 @@ final class GlassKey: UIButton {
         case .prominent, .prominentDestructive:
             config = UIButton.Configuration.prominentGlass()
         }
-        switch style {
-        case .glassAccentLabel: config.baseForegroundColor = .tintColor
-        case .prominentDestructive: config.baseBackgroundColor = .systemRed
-        case .glass, .prominent: break
-        }
+        if style == .prominentDestructive { config.baseBackgroundColor = .systemRed }
+        // Glass configurations keep their own label color, so the one-shot accent goes on the label itself.
+        let accent: UIColor? = style == .glassAccentLabel ? .systemBlue : nil
         config.cornerStyle = .capsule
         config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
         if let symbol = label.symbol {
-            config.image = UIImage(systemName: symbol)
+            let image: UIImage? = UIImage(systemName: symbol)
+            config.image = accent.flatMap { image?.withTintColor($0, renderingMode: .alwaysOriginal) } ?? image
             config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .body, scale: .large)
         }
         if let text = label.text {
             var attributes: AttributeContainer = AttributeContainer()
             attributes.font = UIFont.preferredFont(forTextStyle: label.symbol == nil ? .body : .caption2)
+            if let accent { attributes.foregroundColor = accent }
             config.attributedTitle = AttributedString(text, attributes: attributes)
             config.imagePlacement = .top
             config.imagePadding = 1

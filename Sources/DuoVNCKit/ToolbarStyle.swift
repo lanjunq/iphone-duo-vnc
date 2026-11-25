@@ -40,9 +40,9 @@ public enum ToolbarStyle {
     public enum ButtonStyle: Equatable, Sendable {
         /// `UIButton.Configuration.glass()`.
         case glass
-        /// `glass()` with the label in the accent color: a modifier applying to the next key only.
+        /// `glass()` with the label in system blue: a modifier applying to the next key only.
         case glassAccentLabel
-        /// `UIButton.Configuration.prominentGlass()` in the accent color: on / selected / locked.
+        /// `UIButton.Configuration.prominentGlass()` (system blue): on / selected / locked.
         case prominent
         /// `prominentGlass()` in system red: 断开 only.
         case prominentDestructive

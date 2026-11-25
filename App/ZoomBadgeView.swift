@@ -8,9 +8,13 @@ final class ZoomBadgeView: UIVisualEffectView {
     private var generation: Int = 0
 
     init() {
-        super.init(effect: UIGlassEffect(style: .regular))
+        let glass: UIGlassEffect = UIGlassEffect(style: .regular)
+        // A dark tint keeps the light label readable over a white window.
+        glass.tintColor = UIColor.black.withAlphaComponent(0.4)
+        super.init(effect: glass)
         label.font = UIFont.monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .headline).pointSize, weight: .semibold)
         label.textAlignment = .center
+        label.textColor = .white
         contentView.addSubview(label)
         isUserInteractionEnabled = false
         alpha = 0

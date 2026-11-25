@@ -21,7 +21,7 @@ final class KeyStripView: UIView {
         backgroundColor = .clear
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.alwaysBounceHorizontal = true
-        scrollView.clipsToBounds = false
+        scrollView.clipsToBounds = true
         scrolling.setActions(KeyStripContent.scrolling)
         pinned.setActions(KeyStripContent.pinned)
         scrollView.addSubview(scrolling)

@@ -640,9 +640,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         loupeShown && LoupeGeometry.isShown(screenSize: view.bounds.size, viewportScale: engine.viewport.scale)
     }
 
-    /// The zoom level, briefly, at the top of the fitted screen.
+    /// The zoom level, briefly, at the top of the fit area (below a camera).
     private func showZoomBadge() {
-        let top: CGFloat = (currentLayout.map { $0.fitRect.minY - $0.displayRect.minY } ?? 0) + 12
+        let top: CGFloat = (currentLayout.map { $0.fitArea.minY - $0.displayRect.minY } ?? 0) + 12
         zoomBadge.show(engine.viewport.zoomRelativeToFit, top: CGPoint(x: desktopView.bounds.midX, y: top))
     }
 
