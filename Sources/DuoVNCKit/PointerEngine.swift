@@ -92,14 +92,17 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
     /// Natural (iOS-style) scrolling: moving the fingers up scrolls the content up, i.e. wheel down.
     /// Default true.
     public var naturalScrolling: Bool
-    /// `ensureVisible` margin: the viewport follows the cursor so it stays this far inside the edges. Default 40.
-    public var followMargin: CGFloat
+    /// Viewport follow (`Viewport.followMargins`): when zoomed, the cursor moves freely in the middle
+    /// of the view; once it enters the outer ring (`followFraction` of the view on each side, at least
+    /// `followMinimum` points) it pushes the view along. Defaults 0.2 / 40.
+    public var followFraction: CGFloat
+    public var followMinimum: CGFloat
 
     public init(slowGain: CGFloat = 0.25, fastGain: CGFloat = 2.5, slowSpeed: CGFloat = 50, fastSpeed: CGFloat = 1000,
                 tapSlop: CGFloat = 8, tapMaxDuration: TimeInterval = 0.35,
                 tapDragInterval: TimeInterval = 0.3, tapDragRadius: CGFloat = 50,
                 scrollRemotePixelsPerStep: CGFloat = 2, scrollGain: CGFloat = 2, maxScrollStepsPerUpdate: Int = 100,
-                naturalScrolling: Bool = true, followMargin: CGFloat = 40) {
+                naturalScrolling: Bool = true, followFraction: CGFloat = 0.2, followMinimum: CGFloat = 40) {
         self.slowGain = slowGain
         self.fastGain = fastGain
         self.slowSpeed = slowSpeed
@@ -112,7 +115,8 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
         self.scrollGain = scrollGain
         self.maxScrollStepsPerUpdate = maxScrollStepsPerUpdate
         self.naturalScrolling = naturalScrolling
-        self.followMargin = followMargin
+        self.followFraction = followFraction
+        self.followMinimum = followMinimum
     }
 
     /// View points of cursor travel per point of finger travel at `speed` points per second.
@@ -194,6 +198,11 @@ public struct PointerEngine: Sendable {
         self.cursor = clamped(cursor)
     }
 
+    /// The current follow margins (see `PointerEngineConfiguration.followFraction`).
+    public var followMargins: CGSize {
+        viewport.followMargins(fraction: configuration.followFraction, minimum: configuration.followMinimum)
+    }
+
     /// Integer remote pixel of the cursor (what is sent on the wire).
     public var cursorPixel: (x: Int, y: Int) { pixel(cursor) }
 
@@ -214,7 +223,7 @@ public struct PointerEngine: Sendable {
         var out: [PointerAction] = []
         let changed = viewport.viewSize != before.viewSize || viewport.fitArea != before.fitArea
         if changed && viewport.zoomRelativeToFit > 1 + 1e-9 {
-            viewport.ensureVisible(remotePoint: cursor, margin: configuration.followMargin)
+            viewport.ensureVisible(remotePoint: cursor, margins: followMargins)
         }
         if viewport != before { out.append(.viewportChanged(viewport)) }
         return out
@@ -268,7 +277,7 @@ public struct PointerEngine: Sendable {
             viewport.fit()
         } else {
             viewport.setZoomRelativeToFit(zoom, around: cursorViewPoint)
-            viewport.ensureVisible(remotePoint: cursor, margin: configuration.followMargin)
+            viewport.ensureVisible(remotePoint: cursor, margins: followMargins)
         }
         if viewport != before { out.append(.viewportChanged(viewport)) }
         return out
@@ -414,11 +423,22 @@ public struct PointerEngine: Sendable {
         return viewport != before ? [.viewportChanged(viewport)] : []
     }
 
-    /// Pinch ended.
-    public mutating func pinchEnded() -> [PointerAction] {
+    /// Pinch ended. With `recallCursor`, a cursor the pinch left outside the view is brought back:
+    /// to the nearest point of the view, then in to the follow margins. Only the cursor moves (one
+    /// pointer event, no button); the view stays where the pinch put it.
+    public mutating func pinchEnded(recallCursor: Bool = true) -> [PointerAction] {
         guard mode == .pinching else { return [] }
         mode = .idle
-        return []
+        guard recallCursor, viewport.isValid else { return [] }
+        let v = cursorViewPoint
+        let size = viewport.viewSize
+        guard v.x < 0 || v.y < 0 || v.x > size.width || v.y > size.height else { return [] }
+        let m = followMargins
+        func inside(_ value: CGFloat, _ extent: CGFloat, _ margin: CGFloat) -> CGFloat {
+            margin * 2 >= extent ? extent / 2 : min(max(value, margin), extent - margin)
+        }
+        let target = CGPoint(x: inside(v.x, size.width, m.width), y: inside(v.y, size.height, m.height))
+        return moveCursor(to: viewport.remotePoint(forView: target))
     }
 
     // MARK: - Toolbar / discrete commands
@@ -489,7 +509,7 @@ public struct PointerEngine: Sendable {
         guard finite(p) else { return [] }
         cursor = clamped(p)
         var out: [PointerAction] = []
-        if viewport.ensureVisible(remotePoint: cursor, margin: configuration.followMargin) {
+        if viewport.ensureVisible(remotePoint: cursor, margins: followMargins) {
             out.append(.viewportChanged(viewport))
         }
         let px = pixel(cursor)

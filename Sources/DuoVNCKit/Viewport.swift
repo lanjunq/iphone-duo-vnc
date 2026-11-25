@@ -192,14 +192,29 @@ public struct Viewport: Equatable, Sendable {
     /// Returns true if the offset changed.
     @discardableResult
     public mutating func ensureVisible(remotePoint p: CGPoint, margin: CGFloat) -> Bool {
+        ensureVisible(remotePoint: p, margins: CGSize(width: margin, height: margin))
+    }
+
+    /// `ensureVisible` with a margin per axis (`width` left and right, `height` top and bottom).
+    @discardableResult
+    public mutating func ensureVisible(remotePoint p: CGPoint, margins: CGSize) -> Bool {
         guard isValid, p.x.isFinite, p.y.isFinite else { return false }
-        let m = margin.isFinite ? max(0, margin) : 0
+        let mx = margins.width.isFinite ? max(0, margins.width) : 0
+        let my = margins.height.isFinite ? max(0, margins.height) : 0
         let before = offset
         let v = viewPoint(forRemote: p)
-        offset.x += Viewport.correction(v.x, extent: viewSize.width, margin: m)
-        offset.y += Viewport.correction(v.y, extent: viewSize.height, margin: m)
+        offset.x += Viewport.correction(v.x, extent: viewSize.width, margin: mx)
+        offset.y += Viewport.correction(v.y, extent: viewSize.height, margin: my)
         clampOffset()
         return offset != before
+    }
+
+    /// The follow margins: on each axis `fraction` of the view's extent, at least `minimum` points.
+    /// The cursor moves freely in the middle; in the outer ring it pushes the view along.
+    public func followMargins(fraction: CGFloat, minimum: CGFloat) -> CGSize {
+        let f: CGFloat = fraction.isFinite ? max(0, fraction) : 0
+        let m: CGFloat = minimum.isFinite ? max(0, minimum) : 0
+        return CGSize(width: max(m, viewSize.width * f), height: max(m, viewSize.height * f))
     }
 
     private static func correction(_ v: CGFloat, extent: CGFloat, margin: CGFloat) -> CGFloat {

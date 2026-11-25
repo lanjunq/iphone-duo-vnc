@@ -51,4 +51,18 @@ public enum LoupeGeometry {
         let y = (cursorView.y < top + s + margin) ? bottom : top
         return CGRect(x: x, y: y, width: s, height: s)
     }
+
+    /// Screens whose shorter side is at least this many points (the Duo's inner screen in every
+    /// posture) show the desktop large enough that the loupe only hides it.
+    public static let largeScreenShortSide: CGFloat = 600
+    /// From this many view points per remote pixel on, single pixels are visible as they are.
+    public static let directlyVisibleScale: CGFloat = 0.5
+
+    /// Whether the loupe shows while the cursor moves: only on small screens (the outer screen, an
+    /// ordinary iPhone), and only while the picture is below `directlyVisibleScale`.
+    public static func isShown(screenSize: CGSize, viewportScale: CGFloat) -> Bool {
+        let shortSide: CGFloat = min(screenSize.width, screenSize.height)
+        guard shortSide.isFinite, viewportScale.isFinite else { return false }
+        return shortSide < largeScreenShortSide && viewportScale < directlyVisibleScale
+    }
 }

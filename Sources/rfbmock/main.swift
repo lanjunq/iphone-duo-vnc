@@ -31,10 +31,11 @@ usage: rfbmock serve [--port N] [--events PATH] [--bind ADDR]
        rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
        rfbmock gestures expand SCENARIOS
        rfbmock gestures check SCENARIOS EVENTS [--verbose]
-serve listens on 127.0.0.1:5999 by default; set RFBMOCK_VNC_PASSWORD to require that VNC password.
+serve listens on 127.0.0.1:5999 by default (--port 0: a free port, printed in the "serving" line);
+set RFBMOCK_VNC_PASSWORD to require that VNC password.
 checks: moves-only, no-buttons, no-keys, clicks [N] [left|middle|right], right-click, drag,
         continuous [PX], press-interval MS, scroll-only DIR, nothing, released, no-drag,
-        presses N [BUTTON], moved, key-tap KEYSYM
+        presses N [BUTTON], moved, key-tap KEYSYM, key-sequence KEYSYM+|KEYSYM- ...
 """
 
 func fail(_ message: String, code: Int32 = 2) -> Never {
@@ -85,7 +86,7 @@ func loadScenarios(_ path: String) -> GestureScenarioFile {
 switch command {
 case "serve":
     let portText: String = takeOption("--port") ?? "5999"
-    guard let port = UInt16(portText), port > 0 else { fail("--port needs a port number") }
+    guard let port = UInt16(portText) else { fail("--port needs a port number (0 = any free port)") }
     let bind: String = takeOption("--bind") ?? "127.0.0.1"
     let eventsPath: String? = takeOption("--events")
     func stall(_ name: String) -> TimeInterval {

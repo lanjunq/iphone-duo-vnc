@@ -39,6 +39,13 @@ public struct GestureRouter: Equatable, Sendable {
         self.inputLocked = inputLocked
     }
 
+    /// Whether a pinch that began in `region` brings an out-of-view cursor back when it ends
+    /// (`PointerEngine.pinchEnded(recallCursor:)`): only on the trackpad and unlocked, since that sends
+    /// a pointer move; the laptop posture's upper half and view-only mode never move the cursor.
+    public func recallsCursorAfterPinch(startedIn region: TouchRegion) -> Bool {
+        region == .pointer && !inputLocked
+    }
+
     public func route(_ gesture: SessionGesture, in region: TouchRegion) -> GestureRoute {
         switch region {
         case .none:

@@ -256,16 +256,68 @@ func presses(_ actions: [PointerAction]) -> Int {
     }
 
     @Test func viewportFollowsCursorWhenZoomed() {
-        var e = makeEngine(PointerEngineConfiguration(followMargin: 40))
-        _ = e.zoom(to: 4)   // zoom 4 around cursor (1920,1080) → scale 1
+        var e = makeEngine()
+        _ = e.zoom(to: 4)   // zoom 4 around cursor (1920,1080) → scale 1, cursor at the view center
         let vp0 = e.viewport
-        // Slow 1880 pt stroke = 470 view pt right, beyond the 40 pt margin of a 960 pt view.
-        let a = slide(&e, by: CGVector(dx: 1880, dy: 0))
+        #expect(e.followMargins == CGSize(width: 192, height: 108))   // 20% of 960 × 540
+        // Slow 1000 pt stroke = 250 view pt right: the cursor stays in the free middle (480+250 < 768).
+        var a = slide(&e, by: CGVector(dx: 1000, dy: 0))
+        #expect(!hasViewportChange(a))
+        // Further right it enters the outer ring and pushes the view along, staying on the ring's edge.
+        a = slide(&e, by: CGVector(dx: 1000, dy: 0))
         #expect(hasViewportChange(a))
         #expect(e.viewport.offset.x < vp0.offset.x)
         let cv = e.viewport.viewPoint(forRemote: e.cursor)
-        #expect(approx(cv.x, 960 - 40, 1e-6))
+        #expect(approx(cv.x, 960 - 192, 1e-6))
         checkInvariants(e.viewport)
+    }
+
+    @Test func followMarginsHaveAFloor() {
+        let v = Viewport(remoteSize: CGSize(width: 3840, height: 2160), viewSize: CGSize(width: 150, height: 100))
+        #expect(v.followMargins(fraction: 0.2, minimum: 40) == CGSize(width: 40, height: 40))
+    }
+
+    @Test func pinchEndBringsAnOutOfViewCursorBackWithoutClicking() {
+        var e = makeEngine()
+        slide(&e, by: CGVector(dx: -1520, dy: -680), speed: 40)   // cursor (400,400): view (100,100)
+        _ = e.pinchBegan(centroid: CGPoint(x: 900, y: 500))
+        _ = e.pinchChanged(scale: 4, centroid: CGPoint(x: 900, y: 500))
+        let before = e.cursorViewPoint
+        #expect(before.x < 0 || before.y < 0)
+        let a = e.pinchEnded()
+        #expect(pointerEvents(a).count == 1)
+        #expect(lastPointer(a)!.2 == [])
+        #expect(!hasViewportChange(a))
+        let v = e.cursorViewPoint
+        let m = e.followMargins
+        #expect(v.x >= m.width - 1 && v.y >= m.height - 1 && v.x <= 960 - m.width + 1 && v.y <= 540 - m.height + 1)
+        // A cursor still in view stays; without recall nothing moves.
+        _ = e.pinchBegan(centroid: CGPoint(x: 480, y: 270))
+        #expect(e.pinchEnded().isEmpty)
+        var f = makeEngine()
+        slide(&f, by: CGVector(dx: -1520, dy: -680), speed: 40)
+        _ = f.pinchBegan(centroid: CGPoint(x: 900, y: 500))
+        _ = f.pinchChanged(scale: 4, centroid: CGPoint(x: 900, y: 500))
+        #expect(f.pinchEnded(recallCursor: false).isEmpty)
+        #expect(f.cursorPixel == (400, 400))
+    }
+
+    @Test func onlyAnUnlockedTrackpadPinchRecallsTheCursor() {
+        #expect(GestureRouter().recallsCursorAfterPinch(startedIn: .pointer))
+        #expect(!GestureRouter().recallsCursorAfterPinch(startedIn: .view))
+        #expect(!GestureRouter(inputLocked: true).recallsCursorAfterPinch(startedIn: .pointer))
+    }
+
+    @Test func loupeShowsOnlyOnSmallScreensBelowHalfAPointPerPixel() {
+        let outer = CGSize(width: 466, height: 678), inner = CGSize(width: 951, height: 669)
+        let iPhone = CGSize(width: 874, height: 402), laptop = CGSize(width: 669, height: 951)
+        #expect(LoupeGeometry.isShown(screenSize: outer, viewportScale: 0.12))
+        #expect(LoupeGeometry.isShown(screenSize: iPhone, viewportScale: 0.2))
+        #expect(!LoupeGeometry.isShown(screenSize: inner, viewportScale: 0.12))
+        #expect(!LoupeGeometry.isShown(screenSize: laptop, viewportScale: 0.12))
+        // Zoomed until a remote pixel is half a point (outer screen, 4K Mac: about 4.1x).
+        #expect(!LoupeGeometry.isShown(screenSize: outer, viewportScale: 0.5))
+        #expect(!LoupeGeometry.isShown(screenSize: outer, viewportScale: .nan))
     }
 
     @Test func pointerEventPrecedesViewportChange() {
@@ -504,7 +556,7 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
         let a = slide(&e, from: CGPoint(x: 300, y: 200), by: CGVector(dx: 1880, dy: 0), t0: 100.2, lift: false)
         #expect(hasViewportChange(a))
         #expect(e.buttons == [.left])
-        #expect(approx(e.viewport.viewPoint(forRemote: e.cursor).x, 960 - 40, 1e-6))
+        #expect(approx(e.viewport.viewPoint(forRemote: e.cursor).x, 960 - 192, 1e-6))
     }
 }
 

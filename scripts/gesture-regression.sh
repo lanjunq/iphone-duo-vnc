@@ -60,12 +60,16 @@ DATA=$(xcrun simctl get_app_container "$UDID" $BUNDLE data) || die "no app data 
 mkdir -p "$DATA/tmp"
 cp $STATE/playback.json "$DATA/tmp/gesture-playback.json"
 
-PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+# rfbmock picks a free port itself and prints it. (Picking one here and handing it over raced with the
+# simulator's own connections, which could take the port in between: the listener then waited forever
+# and the script reported "rfbmock did not start".)
 PASS=$(openssl rand -hex 4)
-RFBMOCK_VNC_PASSWORD=$PASS "$RFBMOCK" serve --port "$PORT" --events $EVENTS > $STATE/rfbmock.log 2>&1 &
+RFBMOCK_VNC_PASSWORD=$PASS "$RFBMOCK" serve --port 0 --events $EVENTS > $STATE/rfbmock.log 2>&1 &
 SERVER_PID=$!
 for i in {1..300}; do grep -q serving $STATE/rfbmock.log 2> /dev/null && break; sleep 0.1; done
 grep -q serving $STATE/rfbmock.log || { cat $STATE/rfbmock.log; die "rfbmock did not start"; }
+PORT=$(sed -nE 's/.* on 127\.0\.0\.1:([0-9]+) .*/\1/p' $STATE/rfbmock.log | head -1)
+[ -n "$PORT" ] || { cat $STATE/rfbmock.log; die "cannot read rfbmock's port"; }
 
 # Natural scrolling on, portrait: what the scenarios expect.
 SIMCTL_CHILD_DUOVNC_AUTO_HOST=127.0.0.1 SIMCTL_CHILD_DUOVNC_AUTO_PORT=$PORT SIMCTL_CHILD_DUOVNC_AUTO_VNC_PASS=$PASS \

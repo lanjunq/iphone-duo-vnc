@@ -44,7 +44,8 @@ public final class MockRFBListener: @unchecked Sendable {
                 switch state {
                 case .ready:
                     if once.claim() { c.resume(returning: l.port?.rawValue ?? 0) }
-                case .failed(let e):
+                case .failed(let e), .waiting(let e):
+                    // `.waiting` (e.g. the port is taken) would otherwise wait for good, silently.
                     if once.claim() { c.resume(throwing: RFBError.connectionFailed("listener: \(e)")) }
                 case .cancelled:
                     if once.claim() { c.resume(throwing: RFBError.connectionClosed) }

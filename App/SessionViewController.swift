@@ -46,6 +46,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private let categoryRow: GlassKeyContainer = GlassKeyContainer()
     private let keyStrip: KeyStripView = KeyStripView(frame: .zero)
     private var controls: ToolbarState = ToolbarState()
+    private let zoomBadge: ZoomBadgeView = ZoomBadgeView()
+    /// The region the current pinch began in (whether its end may bring the cursor back).
+    private var pinchRegion: TouchRegion = .none
     private let hud: ConnectionHUDView = ConnectionHUDView(card: true)
     /// The loading screen until the first picture is drawn (see `SessionOverlay`).
     private let cover: ConnectionCoverView
@@ -196,6 +199,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         toastLabel.alpha = 0
         toastLabel.isUserInteractionEnabled = false
         desktopView.addSubview(toastLabel)
+        desktopView.addSubview(zoomBadge)
 
         let perform: (ControlAction) -> Void = { [weak self] (action: ControlAction) in
             self?.perform(action)
@@ -557,12 +561,16 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
                                         y: min(max(raw.y, bounds.minY), bounds.maxY))
         switch recognizer.state {
         case .began:
+            pinchRegion = currentLayout?.region(at: recognizer.location(in: rootView)) ?? .none
             apply(engine.pinchBegan(centroid: location))
         case .changed:
             guard recognizer.numberOfTouches >= 2 else { return }
+            let before: CGFloat = engine.viewport.zoomRelativeToFit
             apply(engine.pinchChanged(scale: recognizer.scale, centroid: location))
+            if engine.viewport.zoomRelativeToFit != before { showZoomBadge() }
         case .ended, .cancelled, .failed:
-            apply(engine.pinchEnded())
+            apply(engine.pinchEnded(recallCursor: router.recallsCursorAfterPinch(startedIn: pinchRegion)))
+            pinchRegion = .none
         default:
             break
         }
@@ -576,7 +584,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             switch action {
             case .loupe(let visible):
                 loupeShown = visible
-                loupeView.isHidden = !visible
             case .feedback(let kind):
                 giveFeedback(kind)
             case .sendPointer, .sendScroll, .viewportChanged:
@@ -622,9 +629,21 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             controls.canZoomOut = engine.canZoomOut
             refreshControls()
         }
-        if loupeShown {
+        loupeView.isHidden = !loupeVisible
+        if loupeVisible {
             updateLoupe()
         }
+    }
+
+    /// The engine wants the loupe and this screen and zoom show it (`LoupeGeometry.isShown`).
+    private var loupeVisible: Bool {
+        loupeShown && LoupeGeometry.isShown(screenSize: view.bounds.size, viewportScale: engine.viewport.scale)
+    }
+
+    /// The zoom level, briefly, at the top of the fitted screen.
+    private func showZoomBadge() {
+        let top: CGFloat = (currentLayout.map { $0.fitRect.minY - $0.displayRect.minY } ?? 0) + 12
+        zoomBadge.show(engine.viewport.zoomRelativeToFit, top: CGPoint(x: desktopView.bounds.midX, y: top))
     }
 
     private func updateLoupe() {
@@ -671,6 +690,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             presentSecureEntry()
         case .zoomOut, .zoomIn:
             apply(engine.zoomStep(in: action == .zoomIn))
+            showZoomBadge()
         case .toggleLock:
             setInputLocked(!session.isInputLocked)
         case .disconnect:
@@ -1013,7 +1033,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
                 self?.pictureDrawn(serial: serial)
             }
         }
-        if loupeShown {
+        if loupeVisible {
             updateLoupe()
         }
     }
