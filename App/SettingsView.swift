@@ -1,0 +1,139 @@
+import SwiftUI
+
+/// Settings, pushed from the home screen: the two switches, demo mode, how-to and about.
+struct SettingsView: View {
+    let startDemo: () -> Void
+
+    @AppStorage(AppSettings.autoConnectKey) private var autoConnect: Bool = true
+    @AppStorage(SessionSettings.naturalScrollingKey) private var naturalScrolling: Bool = true
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("打开时连接上次的 Mac", isOn: $autoConnect)
+            } footer: {
+                Text("密码已保存、连接时不需要再确认任何提示，才会自动连接。")
+            }
+
+            Section("触控板") {
+                Toggle("自然滚动", isOn: $naturalScrolling)
+            }
+
+            Section {
+                Button("演示模式") { startDemo() }
+                NavigationLink("使用方法", value: HomeRoute.help)
+            }
+
+            Section {
+                NavigationLink(value: HomeRoute.about) {
+                    LabeledContent("关于", value: AboutView.version)
+                }
+            }
+        }
+        .navigationTitle("设置")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Short gesture and toolbar guide for the trackpad mode (see spec/pointer-and-gestures.md).
+struct HelpView: View {
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("单指滑动", value: "移动光标")
+                LabeledContent("轻点", value: "单击")
+                LabeledContent("快速点两下", value: "双击")
+                LabeledContent("点一下再按住滑动", value: "拖拽")
+                LabeledContent("双指轻点", value: "右键")
+                LabeledContent("双指滑动", value: "滚动")
+                LabeledContent("双指捏合", value: "放大画面")
+            } header: {
+                Text("触控板")
+            } footer: {
+                Text("整个画面就是触控板，在光标所在处点击，和手指在哪里无关。工具栏旁的空白处也能当触控板用。")
+            }
+
+            Section {
+                LabeledContent("键盘", value: "打字")
+                LabeledContent("密码", value: "安全输入密码")
+                LabeledContent("⌘ ⌥ ⌃ ⇧", value: "作用于下一个键")
+                LabeledContent("断开", value: "回到首页")
+            } header: {
+                Text("工具栏")
+            } footer: {
+                Text("修饰键点一次只作用于下一个键，点两次锁定，再点一次松开。")
+            }
+        }
+        .navigationTitle("使用方法")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Version, source code and open-source licenses.
+struct AboutView: View {
+    static var version: String {
+        let info: [String: Any] = Bundle.main.infoDictionary ?? [:]
+        let short: String = info["CFBundleShortVersionString"] as? String ?? "?"
+        let build: String = info["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
+    }
+
+    private static let sourceURL: URL = URL(string: "https://github.com/lanjunq/iphone-duo-vnc")!
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("名称", value: "Unfold: Remote Desktop")
+                LabeledContent("版本", value: AboutView.version)
+            }
+            Section {
+                Link("源代码", destination: AboutView.sourceURL)
+                NavigationLink("开源许可", value: HomeRoute.licenses)
+            }
+        }
+        .navigationTitle("关于")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// `LICENSE` and `THIRD_PARTY_NOTICES.md`, bundled as resources.
+struct LicensesView: View {
+    var body: some View {
+        Form {
+            Section("Unfold") {
+                Text(LicensesView.load("LICENSE"))
+                    .font(.footnote)
+            }
+            Section("第三方代码") {
+                Text(LicensesView.load("THIRD_PARTY_NOTICES.md"))
+                    .font(.footnote)
+            }
+        }
+        .navigationTitle("开源许可")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Plain text of a bundled file: Markdown headings and code fences stripped, hard-wrapped paragraphs
+    /// joined so the text reflows to the screen width.
+    static func load(_ name: String) -> String {
+        guard let url = Bundle.main.url(forResource: name, withExtension: nil),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return "（找不到 \(name)）" }
+        var paragraphs: [String] = []
+        var current: [String] = []
+        for raw in text.components(separatedBy: "\n") {
+            if raw.hasPrefix("```") { continue }
+            var line: String = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#") {
+                line = line.drop(while: { (c: Character) -> Bool in c == "#" }).trimmingCharacters(in: .whitespaces)
+            }
+            if line.isEmpty {
+                if !current.isEmpty { paragraphs.append(current.joined(separator: " ")) }
+                current = []
+            } else {
+                current.append(line)
+            }
+        }
+        if !current.isEmpty { paragraphs.append(current.joined(separator: " ")) }
+        return paragraphs.joined(separator: "\n\n")
+    }
+}

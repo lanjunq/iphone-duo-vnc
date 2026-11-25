@@ -29,7 +29,7 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 - `keyboard-and-toolbar.md`：打字、密码、修饰键、工具栏按钮、剪贴板。`KeyMapper`、`HardwareKeyMap`、`ModifierLatch`、`ToolbarCommand`、`App/KeyInputView`、`App/SecureEntryViewController`、`App/SessionToolbarView`。
 - `layout-and-viewport.md`：屏幕分区、折叠姿态、视口几何。`LayoutEngine`、`FoldLayout`、`ToolbarLayout`、`Viewport`、`App/DuoHardware`。
 - `rendering.md`：画面和光标的绘制。`App/FramebufferMetalView`、`App/CursorOverlayView`、`CursorImage`。
-- `hosts-and-settings.md`：主机列表、密码保存、设置项。`HostStore`、`SecretStore`、`App/AppModel`、`App/HostListView`、`App/HostEditView`。
+- `hosts-and-settings.md`：首页、主机列表、添加和编辑、自动连接、密码保存、设置页。`HostStore`、`SecretStore`、`HomeLogic`、`App/AppModel`、`App/HostListView`、`App/HostEditView`、`App/SettingsView`。
 - `demo-and-tools.md`：演示模式、测试和调试工具、构建配置。`RFBMockServer`、`rfbprobe`、`tools/`、`scripts/`。
 
 ## 每份模块文档的结构

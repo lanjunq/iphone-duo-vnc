@@ -1,12 +1,18 @@
 import SwiftUI
 import DuoVNCKit
 
-/// Add / edit one saved host. The password goes to the Keychain, never into the JSON file.
+/// Add / edit one saved host, pushed onto the home screen's navigation stack. The password goes to the
+/// Keychain, never into the JSON file.
 struct HostEditView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
-    let request: HostEditRequest
+    let host: SavedHost
+    let isNew: Bool
+    /// Why the page opened by itself (e.g. "请先填写密码"); nil when the user opened it.
+    let reason: String?
+    /// Saved and the user wants to connect now; the caller pops this page and connects.
+    let onConnect: (SavedHost) -> Void
 
     @State private var name: String
     @State private var address: String
@@ -15,144 +21,206 @@ struct HostEditView: View {
     @State private var password: String = ""
     @State private var authKind: HostAuthKind
     @State private var clearPinnedKey: Bool = false
+    @State private var confirmDelete: Bool = false
+    @FocusState private var addressFocused: Bool
 
-    init(request: HostEditRequest) {
-        self.request = request
-        _name = State(initialValue: request.host.displayName)
-        _address = State(initialValue: request.host.host)
-        _portText = State(initialValue: String(request.host.port))
-        _username = State(initialValue: request.host.username ?? "")
-        _authKind = State(initialValue: request.host.authKind)
+    init(host: SavedHost, isNew: Bool, reason: String?, onConnect: @escaping (SavedHost) -> Void) {
+        self.host = host
+        self.isNew = isNew
+        self.reason = reason
+        self.onConnect = onConnect
+        _name = State(initialValue: host.displayName == host.host ? "" : host.displayName)
+        _address = State(initialValue: host.host)
+        _portText = State(initialValue: String(host.port))
+        _username = State(initialValue: host.username ?? "")
+        _authKind = State(initialValue: host.authKind)
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if let reason = request.reason {
-                    Section {
-                        Text(reason).foregroundStyle(.orange)
-                    }
-                }
-                Section {
-                    TextField("名称，例如 家里的 Mac mini", text: $name)
-                    TextField("地址：Tailscale IP 或主机名", text: $address)
+        Form {
+            Section {
+                LabeledContent("地址") {
+                    TextField("地址", text: $address, prompt: Text("100.x.x.x 或主机名"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled(true)
                         .keyboardType(.URL)
-                    TextField("端口", text: $portText)
-                        .keyboardType(.numberPad)
-                    if let note = policy.note, !address.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Label(note, systemImage: policyIcon)
-                            .font(.footnote)
-                            .foregroundStyle(policyColor)
-                    }
-                } header: {
-                    Text("主机")
+                        .textContentType(.URL)
+                        .focused($addressFocused)
                 }
+            } footer: {
+                addressFooter
+            }
 
-                Section {
-                    Picker("登录方式", selection: $authKind) {
-                        Text("Mac 账号").tag(HostAuthKind.macAccount)
-                        Text("VNC 密码").tag(HostAuthKind.vncPassword)
-                    }
-                    .pickerStyle(.segmented)
-                    if authKind == .macAccount {
-                        TextField("Mac 用户名（短名）", text: $username)
+            Section {
+                LabeledContent("名称") {
+                    TextField("名称", text: $name, prompt: Text(trimmedAddress.isEmpty ? "可选" : trimmedAddress))
+                }
+            }
+
+            Section {
+                Picker("登录方式", selection: $authKind) {
+                    Text("Mac 账号").tag(HostAuthKind.macAccount)
+                    Text("VNC 密码").tag(HostAuthKind.vncPassword)
+                }
+                if authKind == .macAccount {
+                    LabeledContent("用户名") {
+                        TextField("用户名", text: $username, prompt: Text("Mac 上的用户名"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled(true)
                             .textContentType(.username)
                     }
-                    SecureField(passwordPlaceholder, text: $password)
-                        .textContentType(.password)
-                } header: {
-                    Text("登录")
-                } footer: {
-                    Text(authKind == .macAccount
-                         ? "用 Mac 上的账号密码登录（加密的 Apple 登录方式）。这个账号要在 Mac 的「屏幕共享」里有权限。"
-                         : "用屏幕共享里设置的「VNC 显示器密码」登录，最多 8 位。密码只存在本机钥匙串里。")
                 }
-
-                if let pinned = request.host.knownHostKeySHA256, !request.isNew {
-                    Section {
-                        Text(HostKeyTrust.formatted(pinned))
-                            .strikethrough(clearPinnedKey)
-                            .font(.system(.footnote, design: .monospaced))
-                            .foregroundStyle(clearPinnedKey ? HierarchicalShapeStyle.secondary : HierarchicalShapeStyle.primary)
-                        Toggle("保存时清除已记住的指纹", isOn: $clearPinnedKey)
-                    } header: {
-                        Text("主机指纹")
-                    } footer: {
-                        Text("第一次连接时记住的 Mac 密钥指纹。只有在确认 Mac 重装过系统、指纹确实变了时才清除。")
-                    }
+                LabeledContent("密码") {
+                    SecureField("密码", text: $password, prompt: Text(hasSavedPassword ? "已保存" : "必填"))
+                        .textContentType(.password)
+                }
+            } footer: {
+                if let reason = reason {
+                    Text(reason).foregroundStyle(.orange)
+                } else if authKind == .vncPassword {
+                    Text("屏幕共享里设置的 VNC 密码，最多 8 位。")
                 }
             }
-            .navigationTitle(request.isNew ? "添加主机" : "编辑主机")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+
+            Section {
+                LabeledContent("端口") {
+                    TextField("端口", text: $portText, prompt: Text("5900"))
+                        .keyboardType(.numberPad)
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { save() }
+            }
+
+            if let pinned = host.knownHostKeySHA256, !isNew {
+                Section {
+                    Text(HostKeyTrust.formatted(pinned))
+                        .strikethrough(clearPinnedKey)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(clearPinnedKey ? HierarchicalShapeStyle.secondary : HierarchicalShapeStyle.primary)
+                    Toggle("保存时清除指纹", isOn: $clearPinnedKey)
+                } header: {
+                    Text("Mac 的密钥指纹")
+                } footer: {
+                    Text("只有确认 Mac 重装过系统、指纹确实变了时才清除。")
+                }
+            }
+
+            if isNew {
+                Section {
+                    Button("添加并连接") { save(connect: true) }
+                        .fontWeight(.semibold)
                         .disabled(!canSave)
+                    Button("只保存") { save(connect: false) }
+                        .disabled(!canSave)
+                }
+            } else {
+                Section {
+                    if reason != nil {
+                        Button("保存并连接") { save(connect: true) }
+                            .fontWeight(.semibold)
+                            .disabled(!canSave)
+                    } else {
+                        Button("保存") { save(connect: false) }
+                            .fontWeight(.semibold)
+                            .disabled(!canSave)
+                    }
+                }
+                Section {
+                    Button("删除这台 Mac", role: .destructive) { confirmDelete = true }
                 }
             }
         }
+        .navigationTitle(isNew ? "添加 Mac" : "编辑 Mac")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            if isNew && address.isEmpty { addressFocused = true }
+        }
+        .confirmationDialog("删除“\(host.displayName.isEmpty ? host.host : host.displayName)”？",
+                            isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                dismiss()
+                // After the pop, so this page never shows a host that no longer exists.
+                let appModel: AppModel = model
+                let doomed: SavedHost = host
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    appModel.delete(doomed)
+                }
+            }
+            Button("取消", role: .cancel) { }
+        } message: {
+            Text("保存的密码也会从钥匙串删除。")
+        }
+    }
+
+    /// The network check for the typed address, from `HostPolicy`.
+    @ViewBuilder
+    private var addressFooter: some View {
+        if trimmedAddress.isEmpty {
+            Text("Mac 的 Tailscale 地址或机器名。")
+        } else {
+            let c: HostPolicy.Classification = policy
+            switch c.decision {
+            case .allow:
+                Label(allowText(c), systemImage: "checkmark.shield")
+            case .warn:
+                Label(c.note ?? "画面和键盘内容可能未加密", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            case .block:
+                Label(c.note ?? "不允许连接这个地址", systemImage: "xmark.octagon")
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func allowText(_ c: HostPolicy.Classification) -> String {
+        switch c.kind {
+        case .tailscale: return "Tailscale 地址，经加密隧道连接"
+        case .loopback: return "本机地址"
+        default: return c.note ?? "可以连接"
+        }
+    }
+
+    private var trimmedAddress: String {
+        address.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var policy: HostPolicy.Classification {
         HostPolicy.classify(address)
     }
 
-    private var policyIcon: String {
-        switch policy.decision {
-        case .allow: return "checkmark.shield"
-        case .warn: return "exclamationmark.triangle"
-        case .block: return "xmark.octagon"
-        }
-    }
-
-    private var policyColor: Color {
-        switch policy.decision {
-        case .allow: return .secondary
-        case .warn: return .orange
-        case .block: return .red
-        }
-    }
-
     private var hasSavedPassword: Bool {
-        !request.isNew && model.hasPassword(request.host)
-    }
-
-    private var passwordPlaceholder: String {
-        hasSavedPassword ? "密码（已保存，留空不修改）" : "密码"
+        !isNew && model.hasPassword(host)
     }
 
     private var port: UInt16? {
-        guard let v = Int(portText.trimmingCharacters(in: .whitespaces)), v >= 1, v <= 65535 else { return nil }
+        let text: String = portText.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty { return 5900 }
+        guard let v = Int(text), v >= 1, v <= 65535 else { return nil }
         return UInt16(v)
     }
 
     private var canSave: Bool {
-        let a: String = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !a.isEmpty, port != nil, policy.decision != .block else { return false }
+        guard !trimmedAddress.isEmpty, port != nil, policy.decision != .block else { return false }
         if authKind == .macAccount && username.trimmingCharacters(in: .whitespaces).isEmpty { return false }
+        if !hasSavedPassword && password.isEmpty { return false }
         return true
     }
 
-    private func save() {
+    private func save(connect: Bool) {
         guard let port = port else { return }
-        var host: SavedHost = request.host
-        let a: String = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        var saved: SavedHost = host
+        let a: String = trimmedAddress
         let n: String = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        host.displayName = n.isEmpty ? a : n
-        host.host = a
-        host.port = port
-        host.authKind = authKind
-        host.username = authKind == .macAccount ? username.trimmingCharacters(in: .whitespaces) : nil
-        if clearPinnedKey { host.knownHostKeySHA256 = nil }
-        model.save(host, password: password)
+        saved.displayName = n.isEmpty ? a : n
+        saved.host = a
+        saved.port = port
+        saved.authKind = authKind
+        saved.username = authKind == .macAccount ? username.trimmingCharacters(in: .whitespaces) : nil
+        if clearPinnedKey { saved.knownHostKeySHA256 = nil }
+        model.save(saved, password: password)
         password = ""
-        dismiss()
+        if connect {
+            onConnect(saved)
+        } else {
+            dismiss()
+        }
     }
 }

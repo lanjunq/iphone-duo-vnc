@@ -6,6 +6,8 @@ import DuoVNCSession
 /// SwiftUI wrapper around the UIKit session screen.
 struct SessionScreen: UIViewControllerRepresentable {
     let launch: SessionLaunch
+    /// The session reached the connected state for the first time.
+    let onConnected: () -> Void
     let onClose: () -> Void
     @EnvironmentObject var model: AppModel
 
@@ -17,6 +19,7 @@ struct SessionScreen: UIViewControllerRepresentable {
         controller.onClose = {
             close()
         }
+        controller.onConnected = onConnected
         controller.onPinHost = { [weak appModel] (host: SavedHost) in
             appModel?.pin(host)
         }

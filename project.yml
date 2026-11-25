@@ -1,4 +1,4 @@
-# XcodeGen spec for the Duo VNC iOS app. Generate the project with `xcodegen generate` at the repo root
+# XcodeGen spec for the Unfold iOS app (project and target still named DuoVNC). Generate the project with `xcodegen generate` at the repo root
 # (DuoVNC.xcodeproj is gitignored). Build/sign/install steps: App/README.md.
 name: DuoVNC
 options:
@@ -36,6 +36,11 @@ targets:
           - "*.xcconfig"
           - "Signing.xcconfig.example"
           - "Info.plist"
+      # Shown in the app under 设置 > 关于 > 开源许可.
+      - path: LICENSE
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     dependencies:
       - package: DuoVNCPackage
         product: RFBCore
@@ -48,13 +53,13 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Duo VNC
+        CFBundleDisplayName: Unfold
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleDevelopmentRegion: zh-Hans
         LSRequiresIPhoneOS: true
         ITSAppUsesNonExemptEncryption: false
-        NSLocalNetworkUsageDescription: Duo VNC 需要访问本地网络，才能连接家里或局域网里 Mac 的屏幕共享。
+        NSLocalNetworkUsageDescription: Unfold 需要访问本地网络，才能连接家里或局域网里 Mac 的屏幕共享。
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
         UIApplicationSupportsIndirectInputEvents: true

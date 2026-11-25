@@ -19,9 +19,12 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var authKind: HostAuthKind
     /// Lowercase hex SHA-256 of the server's public key, pinned on first use (TOFU). nil = not pinned yet.
     public var knownHostKeySHA256: String?
+    /// When a session to this host last reached the connected state. nil = never.
+    public var lastConnectedAt: Date?
 
     public init(id: UUID = UUID(), displayName: String, host: String, port: UInt16 = 5900,
-                username: String? = nil, authKind: HostAuthKind = .macAccount, knownHostKeySHA256: String? = nil) {
+                username: String? = nil, authKind: HostAuthKind = .macAccount, knownHostKeySHA256: String? = nil,
+                lastConnectedAt: Date? = nil) {
         self.id = id
         self.displayName = displayName
         self.host = host
@@ -29,13 +32,14 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
         self.username = username
         self.authKind = authKind
         self.knownHostKeySHA256 = knownHostKeySHA256
+        self.lastConnectedAt = lastConnectedAt
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, displayName, host, port, username, authKind, knownHostKeySHA256
+        case id, displayName, host, port, username, authKind, knownHostKeySHA256, lastConnectedAt
     }
 
-    /// Lenient decoding: missing optional fields get defaults (port 5900, macAccount).
+    /// Lenient decoding: missing optional fields get defaults (port 5900, macAccount, never connected).
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -45,6 +49,8 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
         username = try c.decodeIfPresent(String.self, forKey: .username)
         authKind = (try? c.decodeIfPresent(HostAuthKind.self, forKey: .authKind)) ?? .macAccount
         knownHostKeySHA256 = try c.decodeIfPresent(String.self, forKey: .knownHostKeySHA256)
+        // An unreadable timestamp only loses the ordering hint, never the host.
+        lastConnectedAt = (try? c.decodeIfPresent(Date.self, forKey: .lastConnectedAt)) ?? nil
     }
 
     /// Key under which this host's secret lives in a `SecretStore`.

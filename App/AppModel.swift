@@ -6,49 +6,85 @@ import RFBCore
 
 /// User settings that affect a session (UserDefaults keys shared with `@AppStorage`).
 struct SessionSettings {
-    var explicitShift: Bool
     var naturalScrolling: Bool
-    /// Zoom (relative to fit) the toolbar's 缩放 button zooms in to.
-    var zoomButtonLevel: CGFloat
 
-    static let explicitShiftKey: String = "explicitShift"
     static let naturalScrollingKey: String = "naturalScrolling"
-    static let zoomButtonLevelKey: String = "zoomButtonLevel"
 
     static func current() -> SessionSettings {
         let d: UserDefaults = UserDefaults.standard
-        let explicitShift: Bool = d.bool(forKey: explicitShiftKey)
         let natural: Bool = d.object(forKey: naturalScrollingKey) == nil ? true : d.bool(forKey: naturalScrollingKey)
-        let zoomValue: Double = d.object(forKey: zoomButtonLevelKey) == nil ? 4.0 : d.double(forKey: zoomButtonLevelKey)
-        let zoom: CGFloat = CGFloat(zoomValue >= 1.0 && zoomValue <= 16.0 ? zoomValue : 4.0)
-        return SessionSettings(explicitShift: explicitShift, naturalScrolling: natural, zoomButtonLevel: zoom)
+        return SessionSettings(naturalScrolling: natural)
+    }
+}
+
+/// App-level settings outside a session.
+enum AppSettings {
+    /// "打开时连接上次的 Mac"; on unless the user turned it off.
+    static let autoConnectKey: String = "autoConnectLastHost"
+    /// Keys of settings that no longer exist; removed at launch so nothing stale is left behind.
+    static let retiredKeys: [String] = ["explicitShift", "zoomButtonLevel"]
+
+    static var autoConnectEnabled: Bool {
+        let d: UserDefaults = UserDefaults.standard
+        return d.object(forKey: autoConnectKey) == nil ? true : d.bool(forKey: autoConnectKey)
     }
 }
 
 /// Saved hosts (JSON in Application Support) and their passwords (Keychain, this device only).
 @MainActor
 final class AppModel: ObservableObject {
+    /// Most recently connected first (see `HostOrdering`).
     @Published private(set) var hosts: [SavedHost] = []
     @Published var errorMessage: String?
+
+    /// The launch-time automatic connection is decided once per process.
+    var autoConnectOnce: AutoConnect.Once = AutoConnect.Once()
 
     private let store: HostStore
     private let secrets: SecretStore
 
     init() {
+        for key in AppSettings.retiredKeys {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         let fm: FileManager = FileManager.default
         let base: URL = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         let file: URL = base.appendingPathComponent("DuoVNC", isDirectory: true).appendingPathComponent("hosts.json")
+        #if DEBUG || TESTHOOKS
+        if let sample = DebugLaunch.sampleHostCount {
+            // Screenshots: example hosts in a scratch file and an in-memory keychain; real data is untouched.
+            let scratch: URL = fm.temporaryDirectory.appendingPathComponent("DuoVNC-sample", isDirectory: true)
+                .appendingPathComponent("hosts.json")
+            store = HostStore(fileURL: scratch)
+            let memory: InMemorySecretStore = InMemorySecretStore()
+            secrets = memory
+            let hosts: [SavedHost] = DebugLaunch.sampleHosts(count: sample)
+            try? store.save(hosts)
+            for h in hosts {
+                try? memory.setSecret("example-password", for: h.secretAccount)
+            }
+            reload()
+            return
+        }
+        #endif
         store = HostStore(fileURL: file)
         secrets = KeychainStore()
+        #if DEBUG || TESTHOOKS
+        DebugLaunch.seedTestHost(store: store, secrets: secrets)
+        #endif
         reload()
     }
 
     func reload() {
         do {
-            hosts = try store.load()
+            hosts = HostOrdering.byRecentConnection(try store.load())
         } catch {
             errorMessage = "读取已保存的主机失败：\(String(describing: error))"
         }
+    }
+
+    func host(id: UUID) -> SavedHost? {
+        hosts.first(where: { (h: SavedHost) -> Bool in h.id == id })
     }
 
     /// Saves a host. `password` nil or empty = keep the stored one.
@@ -78,8 +114,15 @@ final class AppModel: ObservableObject {
 
     /// Persists a newly pinned host key (called by the session after the user trusted it).
     func pin(_ host: SavedHost) {
-        guard var stored = hosts.first(where: { $0.id == host.id }) else { return }
+        guard var stored = self.host(id: host.id) else { return }
         stored.knownHostKeySHA256 = host.knownHostKeySHA256
+        save(stored, password: nil)
+    }
+
+    /// Records that a session to this host reached the connected state.
+    func markConnected(_ hostID: UUID, at date: Date = Date()) {
+        guard var stored = host(id: hostID) else { return }
+        stored.lastConnectedAt = date
         save(stored, password: nil)
     }
 

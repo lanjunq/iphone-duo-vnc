@@ -1,6 +1,6 @@
 # Third-party notices
 
-Duo VNC contains code ported from the following MIT-licensed projects. Only RFBSecurity uses ported code;
+Unfold (this repository) contains code ported from the following MIT-licensed projects. Only RFBSecurity uses ported code;
 RFBDecoders, RFBClient, RFBMockServer, DuoVNCKit, RFBCore and rfbprobe were written from RFC 6143 / rfbproto.
 
 

@@ -11,8 +11,11 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | File | What |
 |---|---|
 | `DuoVNCApp.swift` | `@main` SwiftUI app |
-| `AppModel.swift` | saved hosts (`HostStore` JSON in Application Support) + passwords (`KeychainStore`), `SessionSettings` |
-| `HostListView.swift`, `HostEditView.swift` | host list, 演示模式, settings, add/edit sheet, `HostPolicy` warn/block alerts |
+| `AppModel.swift` | saved hosts (`HostStore` JSON in Application Support) + passwords (`KeychainStore`), `SessionSettings`, `AppSettings` |
+| `HostListView.swift` | home screen (title Unfold): saved Macs, the navigation stack every pre-session page is pushed onto, connect + `HostPolicy` warn/block alerts, launch-time auto-connect (`AutoConnect`) |
+| `HostEditView.swift` | add / edit a Mac (pushed form) |
+| `SettingsView.swift` | settings, 使用方法, 关于, 开源许可 (bundled `LICENSE` and `THIRD_PARTY_NOTICES.md`) |
+| `DebugLaunch.swift` | Debug only: sample hosts, open-a-page and seed-a-test-host launch hooks for screenshots |
 | `SessionScreen.swift` | `UIViewControllerRepresentable` wrapper |
 | `SessionViewController.swift` | session screen: layout, gestures → `PointerEngine` → `SessionController`, toolbar, hardware keyboard, TOFU alert |
 | `OneFingerTouchRecognizer.swift` | forwards the raw one-finger touch stream (location + timestamp) to `PointerEngine`, which classifies it |
@@ -83,6 +86,15 @@ to stdout, which `simctl launch --stdout=<file>` captures. Debug and Profile bui
 line to the unified log, so a run started by the iOS Simulator control tool (which passes no launch
 arguments) can be read back with `xcrun simctl spawn <simulator> log show --last 5m --predicate
 'eventMessage CONTAINS "DuoVNC layout"'`.
+
+Screenshots of the pages before a session (Debug and Profile builds only): `-DuoVNCSampleHosts 0|1|3`
+shows example hosts from a scratch file and an in-memory keychain (real data untouched), `-DuoVNCPage
+home|settings|add|edit|help|about|licenses` opens that page, and `-DuoVNCPageAddress <address>` prefills the
+address on `add`. To try the launch-time auto-connect against `rfbmock`, launch once with
+`DUOVNC_SEED_HOST`, `DUOVNC_SEED_PORT` and `DUOVNC_SEED_VNC_PASS` (with the `SIMCTL_CHILD_` prefix): it replaces
+the saved hosts with that one test host and stores its password; later cold launches connect by themselves
+while 设置 > 打开时连接上次的 Mac is on. These hooks, `-DuoVNCDemo`, `-DuoVNCPerfTaps`, `DUOVNC_AUTO_*` and
+`DUOVNC_GESTURE_SCRIPT` keep the auto-connect out of the way.
 
 Debug and Profile builds can also connect straight to a server without touching the screen, which is useful in the
 simulator: launch with the environment variables `DUOVNC_AUTO_HOST`, `DUOVNC_AUTO_USER`,
@@ -158,7 +170,7 @@ check the tooling. Measure on the phone.
 2. On the Duo: Tailscale connected. Add a host with the Mac's Tailscale address (or
    its MagicDNS name), login method "Mac 账号" with the macOS short user name and password.
 3. First connection shows the Mac's key fingerprint (type 33). Check it and accept. A different key later
-   blocks the connection; clear the pinned fingerprint in the host's edit sheet only if you know why
+   blocks the connection; clear the pinned fingerprint on the host's edit page only if you know why
    it changed.
 4. Gestures: the picture works as a trackpad. Slide one finger to move the cursor (loupe shows the
    exact pixel), tap to click at the cursor, tap twice to double-click, tap then touch again and slide

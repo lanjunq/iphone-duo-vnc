@@ -27,6 +27,7 @@ final class SessionRootView: UIView {
 /// (`LayoutEngine`, `ToolbarLayout`, `LoupeGeometry`); this class only wires UIKit to them.
 final class SessionViewController: UIViewController, SessionControllerDelegate, UIGestureRecognizerDelegate {
     var onClose: (() -> Void)?
+    var onConnected: (() -> Void)?
     var onPinHost: ((SavedHost) -> Void)?
 
     private let session: SessionController
@@ -94,11 +95,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         self.cover = ConnectionCoverView(hostName: title)
         var configuration: PointerEngineConfiguration = PointerEngineConfiguration()
         configuration.naturalScrolling = settings.naturalScrolling
-        configuration.toggleZoomLevel = settings.zoomButtonLevel
         let initial: Viewport = Viewport(remoteSize: CGSize(width: 1920, height: 1080), viewSize: CGSize(width: 1, height: 1))
         self.engine = PointerEngine(viewport: initial, configuration: configuration)
         super.init(nibName: nil, bundle: nil)
-        session.shiftStrategy = settings.explicitShift ? ShiftStrategy.explicitShift : ShiftStrategy.keysymOnly
         session.delegate = self
     }
 
@@ -961,6 +960,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
         if case .connected = state, !hasConnectedOnce {
             hasConnectedOnce = true
+            // `.connected` = the server accepted the login (ServerInit received); the first frame may
+            // still be on its way. That is when the host counts as connected for "上次连接".
+            onConnected?()
             #if DEBUG || TESTHOOKS
             if session.endpoint.isDemo && ProcessInfo.processInfo.arguments.contains("-DuoVNCSelfTest") {
                 runDemoSelfTest()
