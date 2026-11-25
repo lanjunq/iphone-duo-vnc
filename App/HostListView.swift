@@ -206,12 +206,11 @@ struct HostListView: View {
         launch = SessionLaunch(endpoint: SessionEndpoint.demo, title: "演示模式", hostID: nil)
     }
 
-    /// The add / edit page pops itself first; the session opens once the home screen is back.
+    /// The add / edit page has popped itself (it calls back once it is off screen); the session opens
+    /// from the home screen.
     private func connectAfterPop(_ host: SavedHost) {
         path.removeAll()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-            connect(model.host(id: host.id) ?? host)
-        }
+        connect(model.host(id: host.id) ?? host)
     }
 
     /// Applies `HostPolicy` before connecting.

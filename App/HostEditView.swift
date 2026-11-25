@@ -11,7 +11,8 @@ struct HostEditView: View {
     let isNew: Bool
     /// Why the page opened by itself (e.g. "请先填写密码"); nil when the user opened it.
     let reason: String?
-    /// Saved and the user wants to connect now; the caller pops this page and connects.
+    /// Saved and the user wants to connect now; called once this page has been popped (so the
+    /// session never opens over the pop animation).
     let onConnect: (SavedHost) -> Void
 
     @State private var name: String
@@ -22,6 +23,9 @@ struct HostEditView: View {
     @State private var authKind: HostAuthKind
     @State private var clearPinnedKey: Bool = false
     @State private var confirmDelete: Bool = false
+    /// What to do once the page is off screen: after its pop animation has finished (`onDisappear`),
+    /// not after a guessed delay.
+    @State private var afterLeaving: AfterLeaving? = nil
     @FocusState private var addressFocused: Bool
 
     init(host: SavedHost, isNew: Bool, reason: String?, onConnect: @escaping (SavedHost) -> Void) {
@@ -133,16 +137,21 @@ struct HostEditView: View {
         .onAppear {
             if isNew && address.isEmpty { addressFocused = true }
         }
+        .onDisappear {
+            let next: AfterLeaving? = afterLeaving
+            afterLeaving = nil
+            switch next {
+            case .connect(let saved): onConnect(saved)
+            // After the pop, so this page never shows a host that no longer exists.
+            case .delete: model.delete(host)
+            case nil: break
+            }
+        }
         .confirmationDialog("删除“\(host.displayName.isEmpty ? host.host : host.displayName)”？",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除", role: .destructive) {
+                afterLeaving = .delete
                 dismiss()
-                // After the pop, so this page never shows a host that no longer exists.
-                let appModel: AppModel = model
-                let doomed: SavedHost = host
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                    appModel.delete(doomed)
-                }
             }
             Button("取消", role: .cancel) { }
         } message: {
@@ -217,10 +226,12 @@ struct HostEditView: View {
         if clearPinnedKey { saved.knownHostKeySHA256 = nil }
         model.save(saved, password: password)
         password = ""
-        if connect {
-            onConnect(saved)
-        } else {
-            dismiss()
-        }
+        if connect { afterLeaving = .connect(saved) }
+        dismiss()
+    }
+
+    private enum AfterLeaving {
+        case connect(SavedHost)
+        case delete
     }
 }
