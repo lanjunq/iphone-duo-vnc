@@ -25,13 +25,10 @@
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-BUNDLE=com.lanjunq.duovnc
-APP=build/DerivedData/Build/Products/Debug-iphonesimulator/DuoVNC.app
+source scripts/lib.sh
 BASE=out/screenshots
 ORIENTATIONS=(${=DUOVNC_SHOT_ORIENTATIONS:-portrait landscape})
 SCREENS=(${=DUOVNC_SHOT_SCREENS:-hosts session})
-
-udid() { zsh scripts/sim.sh udid; }
 
 # Launch arguments per screen. Debug-only hooks, see App/README.md.
 screen_args() {
@@ -61,17 +58,18 @@ shoot_still() {
   echo "warning: $out never settled" >&2
 }
 
+# The simulator stays booted between steps; each step only refuses to run beside another run of this
+# worktree (see sim_claim in scripts/lib.sh).
+case "${1:-}" in prepare|shoot) sim_claim || exit 1; trap sim_release EXIT ;; esac
+
 case "${1:-}" in
   prepare)
     label=${2:-$(date +%Y%m%d-%H%M%S)}
     dir="$BASE/$label"
-    dev=$(zsh scripts/sim.sh boot)
-    if [ -z "${DUOVNC_SHOT_NOBUILD:-}" ]; then
-      xcodegen generate > /dev/null
-      xcodebuild -project DuoVNC.xcodeproj -scheme DuoVNC -configuration Debug -destination "id=$dev" \
-        -derivedDataPath build/DerivedData build | grep -E 'error:|BUILD' || true
-    fi
-    xcrun simctl install "$dev" "$APP"
+    sim_boot || exit 1
+    dev=$UDID
+    [ -n "${DUOVNC_SHOT_NOBUILD:-}" ] || app_build Debug build/screenshots/xcodebuild.log || exit 1
+    app_install Debug || exit 1
     # Comparable shots: fixed clock, full bars and battery, light system appearance.
     xcrun simctl status_bar "$dev" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
       --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
@@ -84,7 +82,7 @@ case "${1:-}" in
   shoot)
     posture=${2:?usage: shoot closed|half_open|open}
     dir=$(current_dir)
-    dev=$(udid)
+    dev=$(zsh scripts/sim.sh udid)
     # The outer screen is "primary" (1398×2034 px), the inner one "primary-1" (2007×2853 px). The outer
     # one is lit only when closed; half open and open light the inner one.
     case "$posture" in

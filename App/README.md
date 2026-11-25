@@ -108,7 +108,7 @@ appends every pointer and key event it receives to a JSONL file; `scripts/oracle
 simulator and checks the log.
 
 ```sh
-zsh scripts/oracle.sh up               # Debug build, simulator "iPhone Duo oracle", rfbmock on 127.0.0.1:5999, app auto-connects
+zsh scripts/oracle.sh up               # Debug build, this worktree's simulator, rfbmock on a free local port, app auto-connects
 N=$(zsh scripts/oracle.sh mark)        # log position before the gesture
 # ...inject a gesture (tap, swipe, two-finger tap)...
 zsh scripts/oracle.sh check --from $N clicks 1   # or: moves-only, no-buttons, no-keys, clicks 2, right-click, drag
@@ -116,8 +116,11 @@ zsh scripts/oracle.sh summary --from $N          # the reduced sequence (moves m
 zsh scripts/oracle.sh down
 ```
 
-`ORACLE_SIM` picks another simulator by name. Standalone server: `swift run rfbmock serve [--port N]
-[--events PATH] [--bind ADDR]` (binds 127.0.0.1 unless told otherwise; set `RFBMOCK_VNC_PASSWORD` to
+`ORACLE_SIM` picks another simulator by name; the port is no longer fixed (`ORACLE_PORT` is gone),
+`up` prints it. From `up` to `down` the worktree's simulator is claimed: `gesture-regression.sh`,
+`perf.sh sim` and `screenshot-matrix.sh` in the same worktree refuse to start until `down` (one run per
+worktree at a time; the shared steps live in `scripts/lib.sh`). Standalone server: `swift run rfbmock
+serve [--port N] [--events PATH] [--bind ADDR]` (binds 127.0.0.1 unless told otherwise; set `RFBMOCK_VNC_PASSWORD` to
 require a VNC password). `--stall-greeting MS`, `--stall-login MS` and `--stall-picture MS` pause every
 connection before the version line, the login result and the first picture, to look at the app's
 loading stages (正在连接, 正在登录, 正在载入画面); Debug and Profile builds log each change of that status as

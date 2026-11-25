@@ -24,10 +24,9 @@
 set -eu
 SELF=${0:A}
 cd "$(dirname "$0")/.."
+source scripts/lib.sh
 OUT=build/perf
-BUNDLE=com.lanjunq.duovnc
 SUBSYSTEM=com.lanjunq.duovnc.perf
-PORT_SIM=${PERF_PORT:-5997}
 mkdir -p $OUT
 
 usage() { sed -n '2,23p' "$SELF" | sed 's/^# \{0,1\}//'; exit 2; }
@@ -212,35 +211,21 @@ case $mode in
   sim)
     TAPS=${TAPS:-10}
     SECS=${SECONDS_ARG:-$(( TAPS + 20 ))}
-    UDID=$(zsh scripts/sim.sh boot)
-    if [ $BUILD = 1 ]; then
-      xcodegen generate > /dev/null
-      xcodebuild -project DuoVNC.xcodeproj -scheme DuoVNC -configuration Profile -destination "id=$UDID" \
-        -derivedDataPath build/DerivedData build > $OUT/xcodebuild.log 2>&1 || { grep -E 'error' $OUT/xcodebuild.log; exit 1; }
-    fi
-    xcrun simctl install "$UDID" build/DerivedData/Build/Products/Profile-iphonesimulator/DuoVNC.app
-    # Optimized, so the server's own drawing and encoding stay a small part of the click latency.
-    swift build -c release --product rfbmock > $OUT/rfbmock-build.log 2>&1 || { cat $OUT/rfbmock-build.log; exit 1; }
-    # A throwaway password per run, shared by server and app through the environment only.
-    PASS=$(openssl rand -hex 4)
-    RFBMOCK_VNC_PASSWORD=$PASS "$(swift build -c release --show-bin-path)/rfbmock" serve --port $PORT_SIM --events $OUT/events.jsonl \
-      > $OUT/rfbmock.log 2>&1 &
-    MOCK=$!
-    cleanup() {
-      kill $MOCK 2> /dev/null || true
-      xcrun simctl terminate "$UDID" $BUNDLE 2> /dev/null || true
-      [ "${PERF_KEEP_BOOTED:-0}" = 1 ] || zsh scripts/sim.sh shutdown
-    }
+    sim_claim || exit 1
     # The trap covers early exits; after recording, cleanup runs explicitly (zsh skips EXIT traps
     # when errexit leaves from inside a function).
-    trap cleanup EXIT
-    for i in {1..50}; do grep -q serving $OUT/rfbmock.log 2> /dev/null && break; sleep 0.1; done
+    trap 'lib_cleanup ${PERF_KEEP_BOOTED:-0}' EXIT
+    sim_boot || exit 1
+    [ $BUILD = 0 ] || app_build Profile $OUT/xcodebuild.log || exit 1
+    app_install Profile || exit 1
+    # Optimized, so the server's own drawing and encoding stay a small part of the click latency.
+    rfbmock_build $OUT release || exit 1
+    rfbmock_start $OUT $OUT/events.jsonl || exit 1
     xcrun simctl terminate "$UDID" $BUNDLE 2> /dev/null || true
-    PID=$(SIMCTL_CHILD_DUOVNC_AUTO_HOST=127.0.0.1 SIMCTL_CHILD_DUOVNC_AUTO_PORT=$PORT_SIM SIMCTL_CHILD_DUOVNC_AUTO_VNC_PASS=$PASS \
-      xcrun simctl launch "$UDID" $BUNDLE -DuoVNCPerfTaps $TAPS | awk '{ print $NF }')
+    PID=$(xcrun simctl launch "$UDID" $BUNDLE -DuoVNCPerfTaps $TAPS | awk '{ print $NF }')
     echo "recording ${SECS}s (app pid $PID, $TAPS taps)"
     if record "$UDID" "$PID" $SECS; then ok=1; else ok=0; fi
-    cleanup; trap - EXIT
+    lib_cleanup ${PERF_KEEP_BOOTED:-0}; trap - EXIT
     [ $ok = 1 ] || exit 1
     report "$TRACE"
     check_taps
