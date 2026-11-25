@@ -76,9 +76,15 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
     /// disables dragging. Defaults 0.3 s / 50 pt.
     public var tapDragInterval: TimeInterval
     public var tapDragRadius: CGFloat
-    /// Finger travel (points) per scroll-wheel click. Default 12.
-    public var scrollPointsPerStep: CGFloat
-    /// Upper bound of wheel clicks emitted per axis for one gesture update (the rest is dropped). Default 10.
+    /// Remote pixels the content moves per scroll-wheel click. Two-finger scrolling converts finger
+    /// travel to remote pixels at the current viewport scale (so the content follows the fingers, and
+    /// zooming in sends proportionally fewer clicks) and divides by this. Default 2: macOS Screen
+    /// Sharing scrolls one point per click, two pixels on a Retina desktop
+    /// (`docs/macos-screen-sharing-notes.md`).
+    public var scrollRemotePixelsPerStep: CGFloat
+    /// Upper bound of wheel clicks emitted per axis for one gesture update. Clicks beyond it are not
+    /// dropped: they are sent with the following updates and at the end of the gesture. Keep it at or
+    /// below `RFBClient`'s per-call limit (100). Default 100.
     public var maxScrollStepsPerUpdate: Int
     /// Natural (iOS-style) scrolling: moving the fingers up scrolls the content up, i.e. wheel down.
     /// Default true.
@@ -91,7 +97,7 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
     public init(slowGain: CGFloat = 0.25, fastGain: CGFloat = 2.5, slowSpeed: CGFloat = 50, fastSpeed: CGFloat = 1000,
                 tapSlop: CGFloat = 8, tapMaxDuration: TimeInterval = 0.35,
                 tapDragInterval: TimeInterval = 0.3, tapDragRadius: CGFloat = 50,
-                scrollPointsPerStep: CGFloat = 12, maxScrollStepsPerUpdate: Int = 10,
+                scrollRemotePixelsPerStep: CGFloat = 2, maxScrollStepsPerUpdate: Int = 100,
                 naturalScrolling: Bool = true, followMargin: CGFloat = 40, toggleZoomLevel: CGFloat = 4.0) {
         self.slowGain = slowGain
         self.fastGain = fastGain
@@ -101,7 +107,7 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
         self.tapMaxDuration = tapMaxDuration
         self.tapDragInterval = tapDragInterval
         self.tapDragRadius = tapDragRadius
-        self.scrollPointsPerStep = scrollPointsPerStep
+        self.scrollRemotePixelsPerStep = scrollRemotePixelsPerStep
         self.maxScrollStepsPerUpdate = maxScrollStepsPerUpdate
         self.naturalScrolling = naturalScrolling
         self.followMargin = followMargin
@@ -140,7 +146,7 @@ public struct PointerEngineConfiguration: Equatable, Sendable {
 /// - `.tracking` — a finger is down but has not left `tapSlop` yet: nothing sent, no loupe.
 /// - `.moving` — the finger slides: the cursor follows relatively; loupe visible; ends without clicking.
 /// - `.dragging` — tap-and-a-half: left button held while the cursor moves; released on end/cancel.
-/// - `.scrolling` — two-finger drag: wheel clicks at the cursor.
+/// - `.scrolling` — two-finger drag: wheel clicks at the cursor; the content follows the fingers.
 /// - `.pinching` — pinch: zoom around the centroid and pan with centroid movement.
 /// Beginning any gesture or discrete command (tap, click...) first finishes the current one cleanly
 /// (buttons released, loupe hidden), so a lost `ended` event can never leave the engine stuck. `changed`/`ended` events for a gesture that is not the current mode are ignored.
@@ -172,6 +178,8 @@ public struct PointerEngine: Sendable {
     private var touchMayDrag: Bool = false
     private var lastTouch: TouchSample = TouchSample(location: .zero, timestamp: 0)
     private var touchSpeed: CGFloat = 0
+    /// Wheel clicks owed by the current two-finger drag (fractional; whole clicks beyond the
+    /// per-update cap wait here for the next update).
     private var scrollRemainder: CGVector = .zero
     private var lastPinchScale: CGFloat = 1
     private var lastPinchCentroid: CGPoint = .zero
@@ -318,32 +326,35 @@ public struct PointerEngine: Sendable {
     }
 
     /// Two-finger drag moved by `translation` points since the previous call (incremental, not cumulative).
+    /// The content moves as far as the fingers: `translation` is converted to remote pixels at the
+    /// current viewport scale, then to wheel clicks of `scrollRemotePixelsPerStep`. At most
+    /// `maxScrollStepsPerUpdate` clicks per axis go out per call; the rest is carried to later calls.
     public mutating func scrollChanged(by translation: CGVector) -> [PointerAction] {
         guard mode == .scrolling, translation.dx.isFinite, translation.dy.isFinite else { return [] }
-        let step = configuration.scrollPointsPerStep
-        guard step.isFinite, step > 0 else { return [] }
+        let pixelsPerStep = configuration.scrollRemotePixelsPerStep
+        let s = viewport.scale
+        guard pixelsPerStep.isFinite, pixelsPerStep > 0, s > 0 else { return [] }
         // Natural scrolling: fingers up (dy < 0) → wheel down (+). Traditional: fingers up → wheel up (-).
         let sign: CGFloat = configuration.naturalScrolling ? -1 : 1
-        scrollRemainder.dx += translation.dx * sign
-        scrollRemainder.dy += translation.dy * sign
-        let sx = (scrollRemainder.dx / step).rounded(.towardZero)
-        let sy = (scrollRemainder.dy / step).rounded(.towardZero)
-        scrollRemainder.dx -= sx * step
-        scrollRemainder.dy -= sy * step
-        let cap = max(0, configuration.maxScrollStepsPerUpdate)
-        let stepsX = Int(max(-CGFloat(cap), min(CGFloat(cap), sx)))
-        let stepsY = Int(max(-CGFloat(cap), min(CGFloat(cap), sy)))
-        guard stepsX != 0 || stepsY != 0 else { return [] }
-        let p = cursorPixel
-        return [.sendScroll(x: p.x, y: p.y, deltaX: stepsX, deltaY: stepsY, buttons: buttons)]
+        let k = sign / (s * pixelsPerStep)
+        scrollRemainder.dx = boundedScrollBacklog(scrollRemainder.dx + translation.dx * k)
+        scrollRemainder.dy = boundedScrollBacklog(scrollRemainder.dy + translation.dy * k)
+        return takeScrollSteps()
     }
 
-    /// Two-finger drag ended; the sub-step remainder is discarded.
+    /// Two-finger drag ended: clicks still owed (held back by the per-update cap) are sent now, in
+    /// chunks of at most `maxScrollStepsPerUpdate`; the sub-click remainder is discarded.
     public mutating func scrollEnded() -> [PointerAction] {
         guard mode == .scrolling else { return [] }
+        var out: [PointerAction] = []
+        while true {
+            let a = takeScrollSteps()
+            if a.isEmpty { break }
+            out += a
+        }
         mode = .idle
         scrollRemainder = .zero
-        return []
+        return out
     }
 
     // MARK: - Pinch
@@ -454,6 +465,28 @@ public struct PointerEngine: Sendable {
         out.insert(sendPointerForced(), at: 0)
         return out
     }
+
+    /// Emits the whole wheel clicks of `scrollRemainder`, at most `maxScrollStepsPerUpdate` per axis,
+    /// and keeps the rest (whole and fractional) for later.
+    private mutating func takeScrollSteps() -> [PointerAction] {
+        let cap = CGFloat(max(0, configuration.maxScrollStepsPerUpdate))
+        let sx = max(-cap, min(cap, scrollRemainder.dx.rounded(.towardZero)))
+        let sy = max(-cap, min(cap, scrollRemainder.dy.rounded(.towardZero)))
+        scrollRemainder.dx -= sx
+        scrollRemainder.dy -= sy
+        guard sx != 0 || sy != 0 else { return [] }
+        let p = cursorPixel
+        return [.sendScroll(x: p.x, y: p.y, deltaX: Int(sx), deltaY: Int(sy), buttons: buttons)]
+    }
+
+    /// Clicks owed are bounded to `maxScrollBacklogUpdates` updates' worth, a guard against absurd
+    /// input; a real gesture never gets near it.
+    private func boundedScrollBacklog(_ v: CGFloat) -> CGFloat {
+        let limit = CGFloat(max(0, configuration.maxScrollStepsPerUpdate)) * CGFloat(Self.maxScrollBacklogUpdates)
+        return max(-limit, min(limit, v))
+    }
+
+    private static let maxScrollBacklogUpdates = 50
 
     private mutating func sendPointerForced() -> PointerAction {
         let px = pixel(cursor)

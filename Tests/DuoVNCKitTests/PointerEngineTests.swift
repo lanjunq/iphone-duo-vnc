@@ -564,66 +564,123 @@ func zoomed(_ e: PointerEngine, to z: CGFloat) -> PointerEngine {
 }
 
 @Suite struct ScrollTests {
-    @Test func naturalScrollingAccumulates() {
-        var e = makeEngine()   // 12 pt per step, natural
+    // makeEngine: 3840x2160 fitted into 960x540 → 0.25 pt per remote pixel, so one finger point is
+    // 4 remote pixels = 2 wheel clicks of 2 pixels.
+
+    @Test func contentFollowsTheFingers() {
+        var e = makeEngine()
         #expect(e.scrollBegan().isEmpty)
         #expect(e.mode == .scrolling)
-        // Fingers up 30 pt → content up → wheel DOWN 2 clicks (remainder 6 pt).
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -30)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 2, buttons: [])])
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -5)).isEmpty)   // remainder 11
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -1)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 1, buttons: [])])
-        // Reversal works through the remainder (0 now): down 12 → wheel up 1.
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: 12)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: -1, buttons: [])])
+        // Fingers up 30 pt = 120 remote px → wheel DOWN 60 clicks, sent as 60 (cap 100).
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -30)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 60, buttons: [])])
+        // Reversal: down 5 pt → wheel up 10.
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: 5)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: -10, buttons: [])])
         #expect(e.scrollEnded().isEmpty)
         #expect(e.mode == .idle)
+    }
+
+    @Test func subClickTravelAccumulates() {
+        var e = makeEngine()
+        _ = e.scrollBegan()
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -0.3)).isEmpty)   // 0.6 click
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -0.3)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 1, buttons: [])])
     }
 
     @Test func traditionalScrolling() {
         var e = makeEngine(PointerEngineConfiguration(naturalScrolling: false))
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -24)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: -2, buttons: [])])
-        #expect(e.scrollChanged(by: CGVector(dx: 25, dy: 0)) == [.sendScroll(x: 1920, y: 1080, deltaX: 2, deltaY: 0, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -12)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: -24, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 12, dy: 0)) == [.sendScroll(x: 1920, y: 1080, deltaX: 24, deltaY: 0, buttons: [])])
     }
 
-    @Test func horizontalNatural() {
+    @Test func horizontalMatchesVertical() {
         var e = makeEngine()
         _ = e.scrollBegan()
-        // Fingers left → content left → wheel RIGHT.
-        #expect(e.scrollChanged(by: CGVector(dx: -36, dy: 0)) == [.sendScroll(x: 1920, y: 1080, deltaX: 3, deltaY: 0, buttons: [])])
+        // Fingers left → content left → wheel RIGHT, same rate as vertical.
+        #expect(e.scrollChanged(by: CGVector(dx: -18, dy: 0)) == [.sendScroll(x: 1920, y: 1080, deltaX: 36, deltaY: 0, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 3, dy: -3)) == [.sendScroll(x: 1920, y: 1080, deltaX: -6, deltaY: 6, buttons: [])])
+    }
+
+    @Test func zoomedInSendsProportionallyFewerClicks() {
+        var e = makeEngine()   // toggleZoomLevel 4 → 1 pt per remote pixel
+        _ = e.toggleZoom()
+        #expect(abs(e.viewport.scale - 1) < 1e-9)
+        _ = e.scrollBegan()
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -30)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 15, buttons: [])])
+    }
+
+    @Test func remotePixelsPerStepIsConfigurable() {
+        var e = makeEngine(PointerEngineConfiguration(scrollRemotePixelsPerStep: 1))
+        _ = e.scrollBegan()
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -10)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 40, buttons: [])])
+    }
+
+    @Test func clicksBeyondTheCapAreCarriedNotDropped() {
+        var e = makeEngine()
+        _ = e.scrollBegan()
+        // 100 pt = 200 clicks: 100 now, the rest with the next update.
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -100)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 100, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -1)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 100, buttons: [])])
+        #expect(e.scrollEnded() == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 2, buttons: [])])
+    }
+
+    @Test func endFlushesTheBacklogInChunks() {
+        var e = makeEngine()
+        _ = e.scrollBegan()
+        _ = e.scrollChanged(by: CGVector(dx: 60, dy: -160))   // fingers right → wheel LEFT 120; up → DOWN 320
+        let rest = e.scrollEnded()
+        var total = (x: 0, y: 0)
+        for a in rest {
+            guard case .sendScroll(_, _, let dx, let dy, _) = a else { Issue.record("unexpected \(a)"); continue }
+            #expect(abs(dx) <= 100 && abs(dy) <= 100)
+            total.x += dx; total.y += dy
+        }
+        #expect(total.x == -20 && total.y == 220)   // 120 - 100 and 320 - 100 still owed
+        #expect(e.mode == .idle)
+    }
+
+    @Test func halfScreenSwipeOnTheInnerDisplay() {
+        // 3840x2160 fitted to a 669 pt wide portrait view; half the height (475 pt) in 8 pt updates.
+        var e = PointerEngine(viewport: Viewport(remoteSize: CGSize(width: 3840, height: 2160), viewSize: CGSize(width: 669, height: 951)))
+        _ = e.scrollBegan()
+        var actions: [PointerAction] = []
+        for _ in 0..<59 { actions += e.scrollChanged(by: CGVector(dx: 0, dy: -8)) }
+        actions += e.scrollChanged(by: CGVector(dx: 0, dy: -3))
+        actions += e.scrollEnded()
+        let clicks = actions.reduce(0) { if case .sendScroll(_, _, _, let dy, _) = $1 { return $0 + dy } else { return $0 } }
+        // 475 pt / (669/3840 pt per px) = 2726 px = 1363 clicks of 2 px.
+        #expect(clicks == 1363)
     }
 
     @Test func remainderDiscardedOnEnd() {
         var e = makeEngine()
         _ = e.scrollBegan()
-        _ = e.scrollChanged(by: CGVector(dx: 0, dy: -11))
-        _ = e.scrollEnded()
+        _ = e.scrollChanged(by: CGVector(dx: 0, dy: -0.4))
+        #expect(e.scrollEnded().isEmpty)
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -11)).isEmpty)
-    }
-
-    @Test func capPerUpdate() {
-        var e = makeEngine()
-        _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -1200)) == [.sendScroll(x: 1920, y: 1080, deltaX: 0, deltaY: 10, buttons: [])])
-        // The excess was dropped, not queued.
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -1)).isEmpty)
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -0.4)).isEmpty)
     }
 
     @Test func scrollAtCursorAfterMove() {
         var e = makeEngine()
         slide(&e, by: CGVector(dx: -20, dy: -20))
         _ = e.scrollBegan()
-        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -12)) == [.sendScroll(x: 1900, y: 1060, deltaX: 0, deltaY: 1, buttons: [])])
+        #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -1)) == [.sendScroll(x: 1900, y: 1060, deltaX: 0, deltaY: 2, buttons: [])])
     }
 
     @Test func badConfigOrInput() {
-        var e = makeEngine(PointerEngineConfiguration(scrollPointsPerStep: 0))
+        var e = makeEngine(PointerEngineConfiguration(scrollRemotePixelsPerStep: 0))
         _ = e.scrollBegan()
         #expect(e.scrollChanged(by: CGVector(dx: 0, dy: -100)).isEmpty)
         var f = makeEngine()
         _ = f.scrollBegan()
         #expect(f.scrollChanged(by: CGVector(dx: CGFloat.nan, dy: -100)).isEmpty)
-        #expect(f.scrollChanged(by: CGVector(dx: 0, dy: -12)).count == 1)   // remainder not poisoned
+        #expect(f.scrollChanged(by: CGVector(dx: 0, dy: -1)).count == 1)   // remainder not poisoned
+        // Absurd travel is bounded instead of queueing billions of clicks.
+        var g = makeEngine()
+        _ = g.scrollBegan()
+        _ = g.scrollChanged(by: CGVector(dx: 0, dy: -1e12))
+        #expect(g.scrollEnded().count <= 50)
     }
 
     @Test func scrollDoesNotMoveCursor() {

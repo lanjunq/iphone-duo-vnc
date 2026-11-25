@@ -56,6 +56,14 @@ separate virtual desktop session. To control the desktop someone is logged in to
   have passed.
 - Pointer: "move, 80 ms, press, 60 ms, release" at a new position works reliably after that warm-up.
   This client keeps 80 ms between a button change and the pointer message before it.
+- Scroll wheel: each wheel click (a press and a release of the wheel bit, RFB buttons 4 and 5)
+  scrolls the content under the pointer by **one point**, two pixels on a Retina desktop. Measured in
+  an AppKit scroll view on a 3840x2160 desktop: 1, 3, 20, 50 and 240 clicks moved it 2, 6, 40, 100
+  and 480 pixels, the same whether the clicks arrived in one message or as separate messages 50 ms
+  apart, so there is no wheel acceleration and no coalescing. 1363 clicks sent as 14 messages over
+  0.7 s all arrived (2726 pixels). A small scroll showed up in the next frame (within 150 ms); after a
+  burst of 1000 clicks the picture caught up 0.3 to 0.7 s after the last message. Horizontal wheel
+  clicks (buttons 6 and 7): not tested.
 - Keyboard: the server types **the character of the keysym, literally**. Uppercase letters and shifted
   symbols must be sent as their own keysyms (`A` = 0x41, `!` = 0x21). A held Shift does not change a
   letter keysym: Shift + `a` types `a`. Shift does work with non-character keys (Shift + Left selects).
