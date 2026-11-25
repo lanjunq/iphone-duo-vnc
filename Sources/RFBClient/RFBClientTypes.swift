@@ -72,8 +72,6 @@ public enum RFBEvent: Sendable, Equatable {
 /// How one FramebufferUpdate arrived, for the stats overlay (see `RFBClient.setUpdateObserver`).
 /// Times are `PerfClock` seconds.
 public struct RFBUpdateTiming: Sendable, Equatable {
-    /// When the latest FramebufferUpdateRequest before this update was queued; nil before the first.
-    public var requestedAt: TimeInterval?
     /// When the update's first byte (its message type) had been read.
     public var firstByteAt: TimeInterval
     /// When every rect of the update was decoded into the framebuffer.
@@ -93,10 +91,9 @@ public struct RFBUpdateTiming: Sendable, Equatable {
     /// `.framebufferUpdated` event of the client is the update with sequence n.
     public var sequence: Int
 
-    public init(requestedAt: TimeInterval?, firstByteAt: TimeInterval, decodedAt: TimeInterval,
+    public init(firstByteAt: TimeInterval, decodedAt: TimeInterval,
                 transferTime: TimeInterval, bytes: Int, pixels: Int, encoding: Int32?, sequence: Int = 0) {
         self.sequence = sequence
-        self.requestedAt = requestedAt
         self.firstByteAt = firstByteAt
         self.decodedAt = decodedAt
         self.transferTime = transferTime

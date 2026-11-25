@@ -5,9 +5,9 @@ import RFBCore
 
 /// An update whose first byte arrived at `at`, decoded `transfer + decode` later.
 func timing(at: TimeInterval, transfer: TimeInterval = 0.001, decode: TimeInterval = 0.001,
-            requested: TimeInterval? = nil, pixels: Int = 100, bytes: Int = 1000,
+            pixels: Int = 100, bytes: Int = 1000,
             encoding: Int32? = RFBEncoding.zrle) -> RFBUpdateTiming {
-    RFBUpdateTiming(requestedAt: requested, firstByteAt: at, decodedAt: at + transfer + decode,
+    RFBUpdateTiming(firstByteAt: at, decodedAt: at + transfer + decode,
                     transferTime: transfer, bytes: bytes, pixels: pixels, encoding: pixels > 0 ? encoding : nil)
 }
 
@@ -19,15 +19,13 @@ extension SessionStats {
         record(t, connection: 0)
     }
 
-    /// Records `t`, hands it to the screen and draws it `drawAfter` seconds after it was decoded
-    /// (committed half-way).
+    /// Records `t`, hands it to the screen and draws it `drawAfter` seconds after it was decoded.
     mutating func recordDrawn(_ t: RFBUpdateTiming, drawAfter: TimeInterval = 0.002) {
         var t = t
         if t.sequence == 0 { t.sequence = Int((t.firstByteAt * 1000).rounded()) }
         record(t, connection: 0)
         handedToScreen(UpdateID(connection: 0, sequence: t.sequence))
-        frameDrawn(committedAt: t.decodedAt + drawAfter / 2, completedAt: t.decodedAt + drawAfter, drawDuration: 0.0005,
-                   shown: shown)
+        frameDrawn(completedAt: t.decodedAt + drawAfter, shown: shown)
     }
 
     func summary(at now: TimeInterval) -> Summary { summary(now: now, remoteWidth: 3840, remoteHeight: 2160) }
@@ -37,8 +35,8 @@ extension SessionStats {
     @Test func nothingRecordedIsIdle() {
         let s = SessionStats(startedAt: 0).summary(at: 10)
         #expect(s.verdict == .idle)
-        #expect(s.framesPerSecond == 0 && s.updatesPerSecond == 0 && s.bytesPerSecond == 0)
-        #expect(s.decode == nil && s.inputToFrame == nil && s.encoding == nil)
+        #expect(s.framesPerSecond == 0 && s.bytesPerSecond == 0)
+        #expect(s.data == nil && s.decode == nil && s.draw == nil && s.inputToFrame == nil && s.encoding == nil)
     }
 
     @Test func ratesCoverTheWindowOnly() {
@@ -47,7 +45,6 @@ extension SessionStats {
         for i in 0..<5 { stats.recordDrawn(timing(at: 5 + Double(i) * 0.1)) }
         for i in 0..<10 { stats.recordDrawn(timing(at: 8.5 + Double(i) * 0.1, bytes: 2000)) }
         let s = stats.summary(at: 10)
-        #expect(s.updatesPerSecond == 5)
         #expect(s.framesPerSecond == 5)
         #expect(s.bytesPerSecond == 10_000)
     }
@@ -56,14 +53,14 @@ extension SessionStats {
         var stats = SessionStats(startedAt: 10)
         stats.recordDrawn(timing(at: 10.1))
         stats.recordDrawn(timing(at: 10.2))
-        #expect(stats.summary(at: 10.5).updatesPerSecond == 4)
+        #expect(stats.summary(at: 10.5).bytesPerSecond == 4000)
     }
 
     @Test func cursorOnlyUpdatesCountButDoNotMakeAPicture() {
         var stats = SessionStats(startedAt: 0)
         stats.record(timing(at: 9, pixels: 0))
         let s = stats.summary(at: 10)
-        #expect(s.updatesPerSecond == 0.5)
+        #expect(s.bytesPerSecond == 500)
         #expect(s.verdict == .idle)
         #expect(s.decode == nil)
     }
@@ -75,7 +72,10 @@ extension SessionStats {
         let s = stats.summary(at: 10)
         #expect(s.verdict == .slow(largest: .data))
         #expect(abs((s.inputToFrame ?? 0) - 0.216) < 1e-9)
-        #expect(s.lines.last == "主要耗时：等数据（网络或服务端）")
+        #expect(abs((s.inputAnsweredAt ?? 0) - 9.216) < 1e-9)
+        // Input → first byte (0.2) plus the transfer (0.01).
+        #expect(abs((s.data ?? 0) - 0.21) < 1e-9)
+        #expect(s.rows.last == .init("结论", .text("主要耗时：等数据")))
     }
 
     @Test func slowDecodingWithoutInput() {
@@ -89,23 +89,22 @@ extension SessionStats {
         for i in 0..<3 { stats.recordDrawn(timing(at: 9 + Double(i) * 0.2), drawAfter: 0.08) }
         let s = stats.summary(at: 10)
         #expect(s.verdict == .slow(largest: .draw))
-        #expect(abs((s.decodedToDrawn ?? 0) - 0.08) < 1e-9)
-        #expect(abs((s.gpu ?? 0) - 0.04) < 1e-9)
+        #expect(abs((s.draw ?? 0) - 0.08) < 1e-9)
     }
 
     @Test func quickStagesAreFine() {
         var stats = SessionStats(startedAt: 0)
         stats.recordDrawn(timing(at: 9, transfer: 0.003, decode: 0.008), drawAfter: 0.01)
         #expect(stats.summary(at: 10).verdict == .fine(largest: .draw))
-        #expect(stats.summary(at: 10).lines.last == "各段都快，最大：绘制")
+        #expect(stats.summary(at: 10).verdict.text == "都快，最大：绘制")
     }
 
     @Test func idleWaitForAnIncrementalUpdateIsNotSlowness() {
         // The request waited a second because nothing changed on the Mac; no input was sent.
         var stats = SessionStats(startedAt: 0)
-        stats.recordDrawn(timing(at: 9.5, requested: 8.5))
+        stats.recordDrawn(timing(at: 9.5, transfer: 0.001))
         let s = stats.summary(at: 10)
-        #expect(abs((s.requestToUpdate ?? 0) - 1) < 1e-9)
+        #expect(abs((s.data ?? 0) - 0.001) < 1e-9)
         #expect(s.verdict == .fine(largest: .draw))
     }
 
@@ -158,16 +157,14 @@ extension SessionStats {
         stats.record(t, connection: 3)
         // The main thread was busy: a frame (of update 1) is committed after update 2 was decoded but
         // before it reached the screen. It does not draw update 2.
-        stats.frameDrawn(committedAt: t.decodedAt + 0.005, completedAt: t.decodedAt + 0.008, drawDuration: 0.001,
-                         shown: stats.shown)
-        #expect(abs((stats.summary(at: 10).decodedToDrawn ?? 0) - 0.108) < 1e-9)   // update 1 only
+        stats.frameDrawn(completedAt: t.decodedAt + 0.008, shown: stats.shown)
+        #expect(abs((stats.summary(at: 10).draw ?? 0) - 0.108) < 1e-9)   // update 1 only
         stats.handedToScreen(.init(connection: 3, sequence: 2))
-        stats.frameDrawn(committedAt: t.decodedAt + 0.01, completedAt: t.decodedAt + 0.02, drawDuration: 0.001,
-                         shown: stats.shown)
+        stats.frameDrawn(completedAt: t.decodedAt + 0.02, shown: stats.shown)
         let s = stats.summary(at: 10)
         #expect(s.framesPerSecond == 1)
         // Update 1: decoded at 8.902, drawn at 9.010; update 2: decoded at 9.002, drawn at 9.022.
-        #expect(abs((s.decodedToDrawn ?? 0) - (0.108 + 0.020) / 2) < 1e-9)
+        #expect(abs((s.draw ?? 0) - (0.108 + 0.020) / 2) < 1e-9)
     }
 
     @Test func aFrameOfAnotherConnectionDrawsNothingOfThisOne() {
@@ -177,40 +174,47 @@ extension SessionStats {
         stats.record(t, connection: 2)
         // Still showing the previous connection's update 5.
         stats.handedToScreen(.init(connection: 1, sequence: 5))
-        stats.frameDrawn(committedAt: t.decodedAt + 0.01, completedAt: t.decodedAt + 0.02, drawDuration: 0.001,
-                         shown: stats.shown)
-        #expect(stats.summary(at: 10).decodedToDrawn == nil)
+        stats.frameDrawn(completedAt: t.decodedAt + 0.02, shown: stats.shown)
+        #expect(stats.summary(at: 10).draw == nil)
         // Before anything reached the screen, a frame shows nothing.
-        stats.frameDrawn(committedAt: t.decodedAt + 0.03, completedAt: t.decodedAt + 0.04, drawDuration: 0.001, shown: nil)
-        #expect(stats.summary(at: 10).decodedToDrawn == nil)
+        stats.frameDrawn(completedAt: t.decodedAt + 0.04, shown: nil)
+        #expect(stats.summary(at: 10).draw == nil)
     }
 
-    @Test func linesShowEveryNumber() {
+    @Test func rowsShowOneNumberEach() {
         var stats = SessionStats(startedAt: 0)
         stats.inputSent(.pointer(x: 1, y: 1, buttons: 1), at: 9.0)
-        stats.uploaded(at: 9.05, duration: 0.0012)
-        stats.recordDrawn(timing(at: 9.04, transfer: 0.0031, decode: 0.0042, requested: 9.0, bytes: 2_400_000), drawAfter: 0.006)
-        let lines = stats.summary(now: 10, remoteWidth: 3840, remoteHeight: 2160).lines
-        #expect(lines == [
-            "0 fps · 更新 0/s · 1.2 MB/s",
-            "请求→更新 40 · 传输 3.1 · 解码 4.2 ms",
-            "上传 1.2 · 绘制 0.5 · GPU 3.0 ms",
-            "解码→画出 6.0 · 输入→画面 53 ms",
-            "3840×2160 · ZRLE",
-            "主要耗时：等数据（网络或服务端）",
+        stats.recordDrawn(timing(at: 9.04, transfer: 0.0031, decode: 0.0042, bytes: 2_400_000), drawAfter: 0.006)
+        let rows = stats.summary(now: 10, remoteWidth: 3840, remoteHeight: 2160).rows
+        #expect(rows == [
+            .init("帧率", .number("0", unit: "fps", trend: .framesPerSecond)),
+            .init("输入→画面", .number("53", unit: "ms", trend: .inputToFrame)),
+            .init("等数据", .number("43", unit: "ms", trend: .data)),
+            .init("解码", .number("4.2", unit: "ms", trend: nil)),
+            .init("绘制", .number("6.0", unit: "ms", trend: nil)),
+            .init("流量", .number("1.20", unit: "MB/s", trend: .bytesPerSecond)),
+            .init("画面", .text("3840×2160 ZRLE")),
+            .init("结论", .text("主要耗时：等数据")),
         ])
     }
 
     @Test func missingNumbersShowADash() {
-        let lines = SessionStats(startedAt: 0).summary(now: 10, remoteWidth: 0, remoteHeight: 0).lines
-        #expect(lines == [
-            "0 fps · 更新 0/s · 0 KB/s",
-            "请求→更新 — · 传输 — · 解码 — ms",
-            "上传 — · 绘制 — · GPU — ms",
-            "解码→画出 — · 输入→画面 — ms",
-            "— · —",
-            "画面没有变化",
+        let rows = SessionStats(startedAt: 0).summary(now: 10, remoteWidth: 0, remoteHeight: 0).rows
+        #expect(rows.map(\.value) == [
+            .number("0", unit: "fps", trend: .framesPerSecond),
+            .number("—", unit: "ms", trend: .inputToFrame),
+            .number("—", unit: "ms", trend: .data),
+            .number("—", unit: "ms", trend: nil),
+            .number("—", unit: "ms", trend: nil),
+            .number("0.00", unit: "MB/s", trend: .bytesPerSecond),
+            .text("— —"),
+            .text("画面没有变化"),
         ])
+    }
+
+    @Test func trafficKeepsMegabytes() {
+        #expect(SessionStats.Summary.megabytes(40_000) == "0.04")
+        #expect(SessionStats.Summary.megabytes(12_345_678) == "12.3")
     }
 
     @Test func medianOfOddAndEvenCounts() {

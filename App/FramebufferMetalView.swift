@@ -68,7 +68,7 @@ final class FramebufferMetalView: UIView {
         metalView?.setNeedsDisplay()
     }
 
-    /// Receives upload and frame timings for the stats overlay; nil (the default) measures nothing.
+    /// Receives finished frames for the stats overlay; nil (the default) measures nothing.
     var stats: SessionStatsRecorder? {
         get { renderer?.stats }
         set { renderer?.stats = newValue }
@@ -216,15 +216,7 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
         let signposter: OSSignposter = PerfSignposts.render
         let signpost: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.upload, id: signposter.makeSignpostID())
         var pixels: Int = 0
-        let stats: SessionStatsRecorder? = self.stats
-        let started: TimeInterval = stats == nil ? 0 : PerfClock.now()
-        defer {
-            signposter.endInterval(PerfSignposts.upload, signpost, "rects=\(rects.count) pixels=\(pixels)")
-            if let stats {
-                let now: TimeInterval = PerfClock.now()
-                stats.uploaded(at: now, duration: now - started)
-            }
-        }
+        defer { signposter.endInterval(PerfSignposts.upload, signpost, "rects=\(rects.count) pixels=\(pixels)") }
         let switched: Bool = source !== framebuffer
         source = framebuffer
         if let inFlight = lastCommandBuffer {
@@ -274,8 +266,6 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
         let fresh: Int = mipmapsDirty ? 1 : 0
         let signpost: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.draw, id: signposter.makeSignpostID())
         defer { signposter.endInterval(PerfSignposts.draw, signpost, "fresh=\(fresh)") }
-        let stats: SessionStatsRecorder? = self.stats
-        let started: TimeInterval = stats == nil ? 0 : PerfClock.now()
         guard let passDescriptor = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
               let commandBuffer = queue.makeCommandBuffer() else { return }
@@ -332,13 +322,11 @@ final class FramebufferRenderer: NSObject, MTKViewDelegate {
         }
         commandBuffer.present(drawable)
         let gpu: OSSignpostIntervalState = signposter.beginInterval(PerfSignposts.gpu, id: signposter.makeSignpostID())
-        if let stats {
-            let committed: TimeInterval = PerfClock.now()
+        if let stats = self.stats {
             let shown: SessionStats.UpdateID? = stats.shown
             commandBuffer.addCompletedHandler { (buffer: MTLCommandBuffer) in
                 guard buffer.status == .completed else { return }
-                stats.frameDrawn(committedAt: committed, completedAt: PerfClock.now(), drawDuration: committed - started,
-                                 shown: shown)
+                stats.frameDrawn(completedAt: PerfClock.now(), shown: shown)
             }
         }
         commandBuffer.addCompletedHandler { (_: MTLCommandBuffer) in

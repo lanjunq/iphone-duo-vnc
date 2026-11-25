@@ -41,8 +41,6 @@ public final class RFBClient: @unchecked Sendable {
     private let writerStopped = Signal()
     private var connectTask: Task<NWByteStream, Error>?
     private var stats = RFBStatistics()
-    /// When the latest FramebufferUpdateRequest was queued (`PerfClock`).
-    private var lastRequestAt: TimeInterval?
     private var updateObserver: (@Sendable (RFBUpdateTiming) -> Void)?
 
     private let eventLock = NSLock()
@@ -233,7 +231,6 @@ public final class RFBClient: @unchecked Sendable {
             outCont.yield(ClientMessages.setPixelFormat(.bgrx8888))
             outCont.yield(ClientMessages.setEncodings(encodings))
             outCont.yield(ClientMessages.updateRequest(incremental: false, x: 0, y: 0, width: info.width, height: info.height))
-            lastRequestAt = PerfClock.now()
             return true
         }
         guard started else {
@@ -440,8 +437,6 @@ public final class RFBClient: @unchecked Sendable {
     func requestUpdate(incremental: Bool) {
         let (w, h) = framebuffer.size
         enqueue(ClientMessages.updateRequest(incremental: incremental, x: 0, y: 0, width: w, height: h))
-        let now = PerfClock.now()
-        lock.withLock { lastRequestAt = now }
     }
 
     func recordRect(encoding: Int32) {
@@ -451,16 +446,14 @@ public final class RFBClient: @unchecked Sendable {
         }
     }
 
-    /// Counts the update and hands its timing (completed with the latest request time) to the observer.
+    /// Counts the update and hands its timing to the observer.
     func recordUpdate(_ timing: RFBUpdateTiming) {
-        let (observer, completed) = lock.withLock { () -> ((@Sendable (RFBUpdateTiming) -> Void)?, RFBUpdateTiming) in
+        let observer = lock.withLock { () -> (@Sendable (RFBUpdateTiming) -> Void)? in
             stats.updates += 1
             if stats.firstUpdateAt == nil { stats.firstUpdateAt = Date() }
-            var t = timing
-            if let requested = lastRequestAt, requested <= t.firstByteAt { t.requestedAt = requested }
-            return (updateObserver, t)
+            return updateObserver
         }
-        observer?(completed)
+        observer?(timing)
     }
 
     /// Ends the session exactly once: closes the transport (failing any pending read), stops the
@@ -609,7 +602,7 @@ private final class ReceiveLoop: @unchecked Sendable {
         let after = stream.receiveCounters
         let dominant = pixelsByEncoding.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }?.key
         updates += 1
-        client.recordUpdate(RFBUpdateTiming(requestedAt: nil, firstByteAt: firstByteAt, decodedAt: decodedAt,
+        client.recordUpdate(RFBUpdateTiming(firstByteAt: firstByteAt, decodedAt: decodedAt,
                                             transferTime: after.readWait - readWaitBefore,
                                             bytes: after.bytes - bytesBefore, pixels: pixels, encoding: dominant,
                                             sequence: updates))
