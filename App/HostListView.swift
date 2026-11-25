@@ -126,7 +126,7 @@ struct HostListView: View {
                         Button {
                             connect(host)
                         } label: {
-                            HostRow(host: host)
+                            HostRow(host: host, showsPreview: model.previewsEnabled, preview: model.previews[host.id])
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
@@ -290,8 +290,20 @@ struct HostListView: View {
 
 private struct HostRow: View {
     let host: SavedHost
+    /// Previews are on: the row starts with the preview, or its placeholder while there is none.
+    let showsPreview: Bool
+    let preview: UIImage?
 
     var body: some View {
+        HStack(spacing: 12) {
+            if showsPreview {
+                DesktopThumbnail(image: preview)
+            }
+            titles
+        }
+    }
+
+    private var titles: some View {
         VStack(alignment: .leading, spacing: 2) {
             // Fixed colors: inside a list button, hierarchical styles would take the accent tint.
             Text(host.displayName.isEmpty ? host.host : host.displayName)
@@ -302,6 +314,31 @@ private struct HostRow: View {
                     .foregroundStyle(Color.secondary)
             }
         }
+    }
+}
+
+/// The desktop preview at the start of a host row, or a placeholder with the system Mac symbol until
+/// one is stored. 16:10 like most Mac screens; other shapes are cropped to fill.
+private struct DesktopThumbnail: View {
+    let image: UIImage?
+
+    var body: some View {
+        let shape: RoundedRectangle = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        ZStack {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color(uiColor: .tertiarySystemFill)
+                Image(systemName: "desktopcomputer")
+                    .font(.title3)
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .frame(width: 72, height: 45)
+        .clipShape(shape)
+        .accessibilityHidden(true)
     }
 }
 

@@ -23,6 +23,11 @@ struct SessionScreen: UIViewControllerRepresentable {
         controller.onPinHost = { [weak appModel] (host: SavedHost) in
             appModel?.pin(host)
         }
+        if let hostID = launch.hostID, model.previewsEnabled {
+            controller.onPreview = { [weak appModel] (preview: DesktopPreview) in
+                appModel?.savePreview(preview, for: hostID)
+            }
+        }
         return controller
     }
 

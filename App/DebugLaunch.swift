@@ -3,10 +3,12 @@ import Foundation
 import DuoVNCKit
 import DuoVNCSession
 import RFBCore
+import RFBMockServer
 
 /// Launch hooks of Debug and Profile (TESTHOOKS) builds for screenshots and simulator checks (see App/README.md):
 ///
-/// - `-DuoVNCSampleHosts 0|1|3`: example hosts in a scratch file and an in-memory keychain.
+/// - `-DuoVNCSampleHosts 0|1|3`: example hosts in a scratch file and an in-memory keychain;
+///   `-DuoVNCSamplePreviews N` gives the first N of them a desktop preview of the demo desktop.
 /// - `-DuoVNCPage home|settings|add|edit|help|about|licenses`: open that page on launch;
 ///   `-DuoVNCPageAddress <address>` prefills the address on `add`.
 /// - Environment `DUOVNC_SEED_HOST`, `DUOVNC_SEED_VNC_PASS`, optional `DUOVNC_SEED_PORT`: replace the
@@ -113,6 +115,20 @@ enum DebugLaunch {
                       host: "100.64.0.12", authKind: .vncPassword),
         ]
         return Array(all.prefix(count))
+    }
+
+    /// `-DuoVNCSamplePreviews N`: the first N sample hosts get a preview of the demo desktop (rendered
+    /// at a MacBook's 1440 x 900 points); the others have none.
+    static func seedSamplePreviews(store: PreviewStore, hosts: [SavedHost]) {
+        try? store.removeAll()
+        let count: Int = UserDefaults.standard.integer(forKey: "DuoVNCSamplePreviews")
+        guard count > 0 else { return }
+        let framebuffer: Framebuffer = Framebuffer(width: 2880, height: 1800)
+        DemoDesktopScene(width: 2880, height: 1800, pointScale: 2).render(into: framebuffer)
+        guard let preview = DesktopPreview(framebuffer: framebuffer) else { return }
+        for host in hosts.prefix(count) {
+            try? store.save(preview, for: host.id)
+        }
     }
 
     static func seedTestHost(store: HostStore, secrets: SecretStore) {

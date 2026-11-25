@@ -28,12 +28,16 @@ public protocol SessionControllerDelegate: AnyObject {
     func session(_ session: SessionController, didChangeConnectStep step: ConnectStep)
     /// What the current connection has delivered of the picture changed (see `PictureStatus`). Optional.
     func session(_ session: SessionController, didChangePicture picture: PictureStatus)
+    /// A connection that showed a real picture is ending (closed, suspended for the background, or
+    /// lost): its last picture, shrunk. Only while `capturesPreview` is on. Optional.
+    func session(_ session: SessionController, didCapturePreview preview: DesktopPreview)
 }
 
 public extension SessionControllerDelegate {
     func session(_ session: SessionController, didChangeInputReady ready: Bool) {}
     func session(_ session: SessionController, didChangeConnectStep step: ConnectStep) {}
     func session(_ session: SessionController, didChangePicture picture: PictureStatus) {}
+    func session(_ session: SessionController, didCapturePreview preview: DesktopPreview) {}
 }
 
 /// One remote-desktop session: connection lifecycle, automatic reconnect, host-key trust, and input.
@@ -73,6 +77,8 @@ public final class SessionController {
     /// How long after ServerInit a connection may go without a usable picture (no pixels, or only
     /// black ones) before a whole picture is requested again and `picture` turns `.overdue`.
     public var pictureDeadline: TimeInterval = 5
+    /// Whether an ending connection hands its last picture to the delegate as a `DesktopPreview`.
+    public var capturesPreview: Bool = false
     public var shiftStrategy: ShiftStrategy = .keysymOnly
     public private(set) var modifiers = ModifierLatch() {
         didSet {
@@ -207,10 +213,20 @@ public final class SessionController {
         pictureTask?.cancel()
         pictureTask = nil
         if let client {
+            capturePreview(of: client)
             closeReleasingHeld(client)
         }
         client = nil
         closeInputGate()
+    }
+
+    /// Hands the ending connection's picture to the delegate when previews are wanted and the
+    /// connection showed a real picture: `picture` is `.shown` and the screen is not black right now
+    /// (a display that went to sleep since).
+    private func capturePreview(of client: RFBClient) {
+        guard capturesPreview, picture == .shown, !client.framebuffer.looksBlack(),
+              let preview = DesktopPreview(framebuffer: client.framebuffer) else { return }
+        delegate?.session(self, didCapturePreview: preview)
     }
 
     /// Closes `client`, first letting go of what it holds down on the Mac (a dragging button, keys).
@@ -447,6 +463,7 @@ public final class SessionController {
 
     private func connectionEnded(_ error: RFBError, generation gen: Int) {
         guard gen == generation else { return }
+        if let client { capturePreview(of: client) }
         client?.disconnect()
         client = nil
         connectTask = nil

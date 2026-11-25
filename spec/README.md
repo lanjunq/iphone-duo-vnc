@@ -32,6 +32,7 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 - `layout-and-viewport.md`：屏幕分区、折叠姿态、视口几何。`LayoutEngine`、`FoldLayout`、`SessionLayout`、`ToolbarLayout`、`CategoryRowLayout`、`Viewport`、`App/DuoHardware`。
 - `rendering.md`：画面和光标的绘制。`App/FramebufferMetalView`、`App/CursorOverlayView`、`CursorImage`。
 - `hosts-and-settings.md`：首页、主机列表、添加和编辑、自动连接、密码保存、设置页。`HostStore`、`SecretStore`、`HomeLogic`、`App/AppModel`、`App/HostListView`、`App/HostEditView`、`App/SettingsView`。
+- `home-preview.md`：首页的桌面预览：存哪一帧、存在哪、怎么保护、何时删除。`DesktopPreview`、`PreviewStore`、`SessionController`（捕获）、`App/AppModel`、`App/HostListView`。
 - `performance-overlay.md`：会话里的性能数据窗口：指标的量法、结论规则、入口。`SessionStats`、`RFBUpdateTiming`、`App/StatsOverlayView`。
 - `demo-and-tools.md`：演示模式、测试和调试工具、构建配置。`RFBMockServer`、`RFBMockOracle`、`rfbmock`、`rfbprobe`、`App/DebugLaunch`、`App/GestureScriptPlayer`、`tools/`、`scripts/`。
 

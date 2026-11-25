@@ -11,7 +11,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | File | What |
 |---|---|
 | `DuoVNCApp.swift` | `@main` SwiftUI app |
-| `AppModel.swift` | saved hosts (`HostStore` JSON in Application Support) + passwords (`KeychainStore`), `SessionSettings`, `AppSettings` |
+| `AppModel.swift` | saved hosts (`HostStore` JSON in Application Support) + passwords (`KeychainStore`) + desktop previews (`PreviewStore` in Caches, spec/home-preview.md), `SessionSettings`, `AppSettings` |
 | `HostListView.swift` | home screen (title Unfold): saved Macs, the navigation stack every pre-session page is pushed onto, connect + `HostPolicy` warn/block alerts, launch-time auto-connect (`AutoConnect`) |
 | `HostEditView.swift` | add / edit a Mac (pushed form) |
 | `SettingsView.swift` | settings, 使用方法, 关于, 开源许可 (bundled `LICENSE` and `THIRD_PARTY_NOTICES.md`) |
@@ -92,7 +92,8 @@ arguments) can be read back with `xcrun simctl spawn <simulator> log show --last
 'eventMessage CONTAINS "DuoVNC layout"'`.
 
 Screenshots of the pages before a session (Debug and Profile builds only): `-DuoVNCSampleHosts 0|1|3`
-shows example hosts from a scratch file and an in-memory keychain (real data untouched), `-DuoVNCPage
+shows example hosts from a scratch file and an in-memory keychain (real data untouched), `-DuoVNCSamplePreviews N`
+gives the first N of them a desktop preview of the demo desktop, `-DuoVNCPage
 home|settings|add|edit|help|about|licenses` opens that page, and `-DuoVNCPageAddress <address>` prefills the
 address on `add`. To try the launch-time auto-connect against `rfbmock`, launch once with
 `DUOVNC_SEED_HOST`, `DUOVNC_SEED_PORT` and `DUOVNC_SEED_VNC_PASS` (with the `SIMCTL_CHILD_` prefix): it replaces

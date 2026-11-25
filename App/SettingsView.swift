@@ -4,6 +4,8 @@ import SwiftUI
 struct SettingsView: View {
     let startDemo: () -> Void
 
+    @EnvironmentObject private var model: AppModel
+
     @AppStorage(AppSettings.autoConnectKey) private var autoConnect: Bool = true
     @AppStorage(SessionSettings.naturalScrollingKey) private var naturalScrolling: Bool = true
     @AppStorage(SessionSettings.showsStatsKey) private var showsStats: Bool = false
@@ -14,6 +16,13 @@ struct SettingsView: View {
                 Toggle("打开时连接上次的 Mac", isOn: $autoConnect)
             } footer: {
                 Text("密码已保存、连接时不需要再确认任何提示，才会自动连接。")
+            }
+
+            Section {
+                Toggle("在首页显示桌面预览", isOn: Binding<Bool>(get: { model.previewsEnabled },
+                                                          set: { (on: Bool) in model.setPreviewsEnabled(on) }))
+            } footer: {
+                Text("断开或切到后台时，把最后的画面缩成看不清文字的小图，只存在这台手机上，不进备份。关掉会删除已存的预览。")
             }
 
             Section("触控板") {

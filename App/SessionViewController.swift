@@ -40,6 +40,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     var onClose: (() -> Void)?
     var onConnected: (() -> Void)?
     var onPinHost: ((SavedHost) -> Void)?
+    /// Receives the last picture of each connection that ends (see `SessionController.capturesPreview`);
+    /// nil = no preview is made.
+    var onPreview: ((DesktopPreview) -> Void)? {
+        didSet { session.capturesPreview = onPreview != nil }
+    }
 
     private let session: SessionController
     private let sessionTitle: String
@@ -814,6 +819,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
 
     func session(_ session: SessionController, didChangePicture picture: PictureStatus) {
         refreshOverlay()
+    }
+
+    func session(_ session: SessionController, didCapturePreview preview: DesktopPreview) {
+        onPreview?(preview)
     }
 
     func session(_ session: SessionController, didResizeToWidth width: Int, height: Int) {

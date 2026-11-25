@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import Combine
 import DuoVNCKit
 import RFBCore
@@ -31,20 +32,34 @@ enum AppSettings {
         let d: UserDefaults = UserDefaults.standard
         return d.object(forKey: autoConnectKey) == nil ? true : d.bool(forKey: autoConnectKey)
     }
+
+    /// "在首页显示桌面预览"; on unless the user turned it off. Changed only through
+    /// `AppModel.setPreviewsEnabled`, which also deletes the stored previews.
+    static let previewsKey: String = "showsDesktopPreviews"
+
+    static var previewsEnabled: Bool {
+        let d: UserDefaults = UserDefaults.standard
+        return d.object(forKey: previewsKey) == nil ? true : d.bool(forKey: previewsKey)
+    }
 }
 
-/// Saved hosts (JSON in Application Support) and their passwords (Keychain, this device only).
+/// Saved hosts (JSON in Application Support), their passwords (Keychain, this device only) and their
+/// desktop previews (`PreviewStore` in Caches: not backed up, unreadable while the device is locked).
 @MainActor
 final class AppModel: ObservableObject {
     /// Most recently connected first (see `HostOrdering`).
     @Published private(set) var hosts: [SavedHost] = []
     @Published var errorMessage: String?
+    /// The stored desktop preview of each host that has one (empty while previews are off).
+    @Published private(set) var previews: [UUID: UIImage] = [:]
+    @Published private(set) var previewsEnabled: Bool = AppSettings.previewsEnabled
 
     /// The launch-time automatic connection is decided once per process.
     var autoConnectOnce: AutoConnect.Once = AutoConnect.Once()
 
     private let store: HostStore
     private let secrets: SecretStore
+    private let previewStore: PreviewStore
 
     init() {
         for key in AppSettings.retiredKeys {
@@ -53,12 +68,15 @@ final class AppModel: ObservableObject {
         let fm: FileManager = FileManager.default
         let base: URL = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         let file: URL = base.appendingPathComponent("DuoVNC", isDirectory: true).appendingPathComponent("hosts.json")
+        let caches: URL = fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        let previewDirectory: URL = caches.appendingPathComponent("DuoVNC", isDirectory: true)
+            .appendingPathComponent("previews", isDirectory: true)
         #if DEBUG || TESTHOOKS
         if let sample = DebugLaunch.sampleHostCount {
             // Screenshots: example hosts in a scratch file and an in-memory keychain; real data is untouched.
             let scratch: URL = fm.temporaryDirectory.appendingPathComponent("DuoVNC-sample", isDirectory: true)
-                .appendingPathComponent("hosts.json")
-            store = HostStore(fileURL: scratch)
+            store = HostStore(fileURL: scratch.appendingPathComponent("hosts.json"))
+            previewStore = PreviewStore(directory: scratch.appendingPathComponent("previews", isDirectory: true))
             let memory: InMemorySecretStore = InMemorySecretStore()
             secrets = memory
             let hosts: [SavedHost] = DebugLaunch.sampleHosts(count: sample)
@@ -66,12 +84,14 @@ final class AppModel: ObservableObject {
             for h in hosts {
                 try? memory.setSecret("example-password", for: h.secretAccount)
             }
+            DebugLaunch.seedSamplePreviews(store: previewStore, hosts: hosts)
             reload()
             return
         }
         #endif
         store = HostStore(fileURL: file)
         secrets = KeychainStore()
+        previewStore = PreviewStore(directory: previewDirectory)
         #if DEBUG || TESTHOOKS
         DebugLaunch.seedTestHost(store: store, secrets: secrets)
         #endif
@@ -83,7 +103,38 @@ final class AppModel: ObservableObject {
             hosts = HostOrdering.byRecentConnection(try store.load())
         } catch {
             errorMessage = "读取已保存的主机失败：\(String(describing: error))"
+            return
         }
+        reloadPreviews()
+    }
+
+    /// Reads the previews of the saved hosts and deletes any other preview file (a host removed
+    /// without its preview, or previews left while the setting is off).
+    private func reloadPreviews() {
+        let ids: Set<UUID> = previewsEnabled ? Set(hosts.map { (h: SavedHost) -> UUID in h.id }) : []
+        try? previewStore.removeAll(except: ids)
+        var loaded: [UUID: UIImage] = [:]
+        for id in ids {
+            if let data = previewStore.data(for: id), let image = UIImage(data: data) {
+                loaded[id] = image
+            }
+        }
+        previews = loaded
+    }
+
+    /// Stores the last picture of a session to `hostID` (called by the session as a connection ends).
+    func savePreview(_ preview: DesktopPreview, for hostID: UUID) {
+        guard previewsEnabled, host(id: hostID) != nil else { return }
+        // Fails while the device is locked (complete file protection); the old preview then stays.
+        try? previewStore.save(preview, for: hostID)
+        reloadPreviews()
+    }
+
+    /// 设置 > 在首页显示桌面预览. Turning it off deletes every stored preview.
+    func setPreviewsEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: AppSettings.previewsKey)
+        previewsEnabled = enabled
+        reloadPreviews()
     }
 
     func host(id: UUID) -> SavedHost? {
@@ -93,6 +144,9 @@ final class AppModel: ObservableObject {
     /// Saves a host. `password` nil or empty = keep the stored one.
     func save(_ host: SavedHost, password: String?) {
         do {
+            if let old = self.host(id: host.id), !PreviewStore.keepsPreview(from: old, to: host) {
+                try? previewStore.remove(id: host.id)
+            }
             try store.upsert(host)
             if let password = password, !password.isEmpty {
                 try secrets.setSecret(password, for: host.secretAccount)
@@ -106,6 +160,7 @@ final class AppModel: ObservableObject {
 
     func delete(_ host: SavedHost) {
         do {
+            // `reload` also deletes the host's preview.
             try store.remove(id: host.id)
             reload()
             try secrets.deleteSecret(for: host.secretAccount)
