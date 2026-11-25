@@ -320,8 +320,8 @@ private struct HostRow: View {
 }
 
 /// Keeps the host list off the iPhone Duo fold while the device is partly folded: the list moves to
-/// the side of the fold that `LayoutEngine.foldFreeRect` picks and the other side stays empty. Without
-/// a fold nothing changes.
+/// the side of the fold that `LayoutEngine.foldFreeRect` picks (laptop posture: the lower half) and the
+/// other side stays empty. Without a fold, or with the book posture's vertical fold, nothing changes.
 private struct FoldAvoiding: ViewModifier {
     @State private var insets: EdgeInsets = EdgeInsets()
 

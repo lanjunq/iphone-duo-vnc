@@ -6,7 +6,7 @@ public enum ToolbarCommand: String, CaseIterable, Sendable {
     case escape, tab, returnKey
     case command, option, control, shift
     case left, up, down, right
-    case zoom, more, disconnect
+    case zoom, more, lock, disconnect
 
     /// Button title (Simplified Chinese or the key symbol).
     public var title: String {
@@ -29,6 +29,7 @@ public enum ToolbarCommand: String, CaseIterable, Sendable {
         case .right: return "→"
         case .zoom: return "缩放"
         case .more: return "更多"
+        case .lock: return "锁定"
         case .disconnect: return "断开"
         }
     }
@@ -36,6 +37,7 @@ public enum ToolbarCommand: String, CaseIterable, Sendable {
     /// Lower = more important (hidden last).
     public var priority: Int {
         switch self {
+        case .lock: return -1
         case .click: return 0
         case .rightClick: return 1
         case .keyboard: return 2
@@ -57,6 +59,10 @@ public enum ToolbarCommand: String, CaseIterable, Sendable {
         case .down: return 18
         }
     }
+
+    /// Whether the button can be used while input is locked (view-only mode): only 锁定 itself (to
+    /// unlock) and 断开.
+    public var isAvailableWhileLocked: Bool { self == .lock || self == .disconnect }
 
     /// The click button is twice as long as the others.
     public var weight: Int { self == .click ? 2 : 1 }

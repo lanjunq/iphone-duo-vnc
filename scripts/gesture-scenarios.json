@@ -101,13 +101,13 @@
     },
     {
       "name": "touchpad-slide",
-      "about": "the same slide on the touchpad outside the desktop",
+      "about": "the same slide on the display area's blank part outside the fitted screen",
       "gesture": [{ "op": "swipe", "at": "touchpad", "offset": [20, 0], "by": [-40, 0], "duration": 0.8 }],
       "expect": [["moves-only"], ["continuous", "24"]]
     },
     {
       "name": "touchpad-tap",
-      "about": "the same tap on the touchpad outside the desktop",
+      "about": "the same tap on the display area's blank part outside the fitted screen",
       "gesture": [{ "op": "tap", "at": "touchpad", "offset": [-30, 10] }],
       "expect": [["clicks", "1"]]
     },
@@ -116,6 +116,32 @@
       "about": "tapping the Esc button sends only Esc, no pointer click",
       "gesture": [{ "op": "tap", "at": "button:escape" }],
       "expect": [["key-tap", "0xff1b"]]
+    },
+    {
+      "name": "locked-input",
+      "about": "after 锁定: a slide, a tap, a two-finger tap, a two-finger scroll and the Esc button send nothing",
+      "setup": [{ "op": "tap", "at": "button:lock" }],
+      "gesture": [
+        { "op": "swipe", "at": "desktop", "by": [60, 0], "duration": 0.5 },
+        { "op": "wait", "duration": 0.5 },
+        { "op": "tap", "at": "desktop" },
+        { "op": "wait", "duration": 0.5 },
+        { "op": "two-finger-tap", "at": "desktop" },
+        { "op": "two-finger-swipe", "at": "desktop", "by": [0, -60], "duration": 0.4 },
+        { "op": "tap", "at": "button:escape" }
+      ],
+      "expect": [["nothing"]]
+    },
+    {
+      "name": "unlocked-input",
+      "about": "tapping 锁定 again unlocks: a tap clicks and the Esc button presses Esc",
+      "setup": [{ "op": "tap", "at": "button:lock" }],
+      "gesture": [
+        { "op": "tap", "at": "desktop" },
+        { "op": "wait", "duration": 0.5 },
+        { "op": "tap", "at": "button:escape" }
+      ],
+      "expect": [["presses", "1"], ["released"]]
     }
   ]
 }

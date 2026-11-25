@@ -58,6 +58,16 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private var connectionSerial: Int = 0
     private let keyInput: KeyInputView = KeyInputView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
     private let toastLabel: UILabel = UILabel(frame: .zero)
+    /// Thin line around the remote screen's edge, following zoom and pan.
+    private let screenBorderView: UIView = UIView(frame: .zero)
+    /// Small lock mark shown while input is locked (view-only mode).
+    private let lockBadge: UIImageView = UIImageView(image: UIImage(systemName: "lock.fill"))
+    /// Decides what each gesture does from where it began and the lock (`GestureRouter`).
+    private var router: GestureRouter = GestureRouter()
+    /// The route of the gestures in progress, fixed when each began.
+    private var oneFingerRoute: GestureRoute = .ignore
+    private var scrollRoute: GestureRoute = .ignore
+    private var lastViewPanLocation: CGPoint = .zero
     private let networkMonitor: NetworkMonitor = NetworkMonitor()
     private var hingeInteraction: AnyObject?
     /// Current layout (desktop, buttons, touchpad pieces), from `SessionLayout`.
@@ -87,6 +97,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private let notificationFeedback: UINotificationFeedbackGenerator = UINotificationFeedbackGenerator()
 
     private static let loupeSize: CGFloat = 150
+    private static let screenBorderWidth: CGFloat = 1
+    private static let lockBadgeSide: CGFloat = 28
 
     init(endpoint: SessionEndpoint, title: String, settings: SessionSettings) {
         self.session = SessionController(endpoint: endpoint)
@@ -125,12 +137,28 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         rootView.isMultipleTouchEnabled = true
         toolbar.isMultipleTouchEnabled = true
         desktopView.addSubview(framebufferView)
+        screenBorderView.isUserInteractionEnabled = false
+        screenBorderView.backgroundColor = .clear
+        screenBorderView.layer.borderWidth = SessionViewController.screenBorderWidth
+        screenBorderView.layer.borderColor = UIColor(white: 1, alpha: 0.35).cgColor
+        screenBorderView.layer.cornerRadius = 2
+        desktopView.addSubview(screenBorderView)
         desktopView.addSubview(cursorView)
         loupeView.isHidden = true
         desktopView.addSubview(loupeView)
         rootView.addSubview(desktopView)
         rootView.addSubview(toolbar)
         rootView.addSubview(keyInput)
+        lockBadge.contentMode = .center
+        lockBadge.tintColor = UIColor(white: 0.9, alpha: 1)
+        lockBadge.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        lockBadge.backgroundColor = UIColor(white: 0.2, alpha: 0.75)
+        lockBadge.layer.cornerRadius = SessionViewController.lockBadgeSide / 2
+        lockBadge.clipsToBounds = true
+        lockBadge.isUserInteractionEnabled = false
+        lockBadge.isHidden = true
+        lockBadge.accessibilityLabel = "已锁定，只看不操作"
+        rootView.addSubview(lockBadge)
 
         hud.translatesAutoresizingMaskIntoConstraints = false
         hud.isHidden = true
@@ -285,16 +313,20 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         currentLayout = layout
         let output: LayoutEngine.Output = layout.screen
 
-        desktopView.frame = output.desktopFrame
+        // The desktop view covers the whole display area; the fitted screen is centered in the fit area.
+        let display: CGRect = layout.displayRect
+        desktopView.frame = display
         framebufferView.frame = desktopView.bounds
         cursorView.frame = desktopView.bounds
         toolbar.frame = output.toolbarFrame
         toolbar.apply(layout.buttons)
         layoutTouchpadViews(layout.touchpadRects)
         cover.frame = view.bounds
-        cover.contentFrame = output.desktopFrame
+        cover.contentFrame = layout.fitRect
         layoutPreparingHint()
-        apply(engine.setViewSize(desktopView.bounds.size))
+        lockBadge.frame = layout.lockBadgeFrame(side: SessionViewController.lockBadgeSide)
+        apply(engine.setViewSize(display.size, fitArea: layout.fitArea.offsetBy(dx: -display.minX, dy: -display.minY),
+                                 edgeMargin: SessionLayout.desktopBorderInset))
         layoutToast()
         #if DEBUG || TESTHOOKS
         logLayout(insets: insets, regions: regions, output: output)
@@ -332,7 +364,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             + " safe=\(Int(insets.top)),\(Int(insets.left)),\(Int(insets.bottom)),\(Int(insets.right))"
             + " divisions=[\(regions.divisions.map(r).joined(separator: "; "))]"
             + " occlusions=[\(regions.occlusions.map(r).joined(separator: "; "))]"
-            + " axis=\(output.axis) desktop=\(r(output.desktopFrame)) toolbar=\(r(output.toolbarFrame))"
+            + " axis=\(output.axis) display=\(r(currentLayout?.displayRect ?? .zero))"
+            + " fit=\(r(currentLayout?.fitRect ?? .zero)) toolbar=\(r(output.toolbarFrame))"
+            + " laptop=\(currentLayout?.isLaptopPosture ?? false)"
             + " touchpad=[\((currentLayout?.touchpadRects ?? []).map(r).joined(separator: "; "))]"
             + " hidden=\(currentLayout?.buttons.hidden.count ?? 0)"
         guard line != lastLayoutLog else { return }
@@ -406,11 +440,47 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     @objc private func handleOneFinger(_ recognizer: OneFingerTouchRecognizer) {
         let sample: TouchSample = TouchSample(location: recognizer.trackedLocation(in: desktopView),
                                               timestamp: recognizer.timestamp)
-        deliverOneFinger(recognizer.state, sample)
+        deliverOneFinger(recognizer.state, sample, rootPoint: recognizer.trackedLocation(in: rootView))
     }
 
-    /// The one-finger touch stream into the engine.
-    private func deliverOneFinger(_ state: UIGestureRecognizer.State, _ sample: TouchSample) {
+    /// What `gesture` starting at `rootPoint` (root view coordinates) does.
+    private func route(_ gesture: SessionGesture, at rootPoint: CGPoint) -> GestureRoute {
+        guard let layout = currentLayout else { return .ignore }
+        return router.route(gesture, in: layout.region(at: rootPoint))
+    }
+
+    /// The one-finger touch stream: into the engine on the trackpad, as a view pan in the laptop
+    /// posture's upper half, nowhere while locked.
+    private func deliverOneFinger(_ state: UIGestureRecognizer.State, _ sample: TouchSample, rootPoint: CGPoint) {
+        if state == .began {
+            oneFingerRoute = route(.oneFinger, at: rootPoint)
+        }
+        switch oneFingerRoute {
+        case .trackpad:
+            deliverTrackpadOneFinger(state, sample)
+        case .panView:
+            switch state {
+            case .began:
+                apply(engine.cancel())
+                lastViewPanLocation = sample.location
+            case .changed, .ended:
+                let delta: CGVector = CGVector(dx: sample.location.x - lastViewPanLocation.x,
+                                               dy: sample.location.y - lastViewPanLocation.y)
+                lastViewPanLocation = sample.location
+                apply(engine.panViewport(by: delta))
+            default:
+                break
+            }
+        case .ignore, .zoomView:
+            break
+        }
+        if state == .ended || state == .cancelled || state == .failed {
+            oneFingerRoute = .ignore
+        }
+    }
+
+    /// The one-finger touch stream into the engine (trackpad).
+    private func deliverTrackpadOneFinger(_ state: UIGestureRecognizer.State, _ sample: TouchSample) {
         switch state {
         case .began:
             apply(engine.oneFingerBegan(sample))
@@ -427,20 +497,33 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
 
     @objc private func handleTwoFingerTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
+        guard route(.twoFingerTap, at: recognizer.location(in: rootView)) == .trackpad else { return }
         apply(engine.twoFingerTap())
     }
 
     @objc private func handleScroll(_ recognizer: UIPanGestureRecognizer) {
+        if recognizer.state == .began {
+            scrollRoute = route(.twoFingerPan, at: recognizer.location(in: rootView))
+        }
         switch recognizer.state {
         case .began:
-            apply(engine.scrollBegan())
+            switch scrollRoute {
+            case .trackpad: apply(engine.scrollBegan())
+            case .panView: apply(engine.cancel())
+            case .ignore, .zoomView: break
+            }
             recognizer.setTranslation(CGPoint.zero, in: desktopView)
         case .changed:
             let t: CGPoint = recognizer.translation(in: desktopView)
             recognizer.setTranslation(CGPoint.zero, in: desktopView)
-            apply(engine.scrollChanged(by: CGVector(dx: t.x, dy: t.y)))
+            switch scrollRoute {
+            case .trackpad: apply(engine.scrollChanged(by: CGVector(dx: t.x, dy: t.y)))
+            case .panView: apply(engine.panViewport(by: CGVector(dx: t.x, dy: t.y)))
+            case .ignore, .zoomView: break
+            }
         case .ended, .cancelled, .failed:
-            apply(engine.scrollEnded())
+            if scrollRoute == .trackpad { apply(engine.scrollEnded()) }
+            scrollRoute = .ignore
         default:
             break
         }
@@ -512,6 +595,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private func syncViewport() {
         let viewport: Viewport = engine.viewport
         framebufferView.setViewport(viewport)
+        screenBorderView.frame = viewport.borderFrame(lineWidth: SessionViewController.screenBorderWidth)
         cursorView.place(at: engine.cursorViewPoint, viewportScale: viewport.scale)
         toolbar.setZoomedIn(viewport.isValid && !viewport.isFitted)
         if loupeShown {
@@ -542,6 +626,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     // MARK: - Toolbar
 
     private func perform(_ command: ToolbarCommand) {
+        if session.isInputLocked && !command.isAvailableWhileLocked { return }
         switch command {
         case .click:
             apply(engine.click())
@@ -557,6 +642,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             apply(engine.toggleZoom())
         case .more:
             break
+        case .lock:
+            setInputLocked(!session.isInputLocked)
         case .disconnect:
             closeTapped()
         case .escape, .tab, .returnKey, .left, .up, .down, .right:
@@ -568,6 +655,28 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
                 session.tapModifier(modifier)
             }
         }
+    }
+
+    /// View-only mode on or off. Locking first lets go of everything held (a drag, hardware keys,
+    /// latched modifiers; `SessionController.setInputLocked` releases the rest) and closes the soft
+    /// keyboard; the gate itself is in `SessionController`.
+    private func setInputLocked(_ locked: Bool) {
+        if locked {
+            releaseHardwareKeys()
+            apply(engine.cancel())
+            if keyInput.isFirstResponder {
+                keyInput.resignFirstResponder()
+                _ = becomeFirstResponder()
+            }
+            toolbar.setKeyboardShown(false)
+            // Gestures already under way stop here.
+            if oneFingerRoute == .trackpad { oneFingerRoute = .ignore }
+            if scrollRoute == .trackpad { scrollRoute = .ignore }
+        }
+        session.setInputLocked(locked)
+        router.inputLocked = locked
+        toolbar.setLocked(locked)
+        lockBadge.isHidden = !locked
     }
 
     private func toggleKeyboard() {
@@ -706,6 +815,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     // MARK: - Secure entry
 
     private func presentSecureEntry() {
+        guard !session.isInputLocked else { return }
         let keyboardWasShown: Bool = keyInput.isFirstResponder
         let entry: SecureEntryViewController = SecureEntryViewController()
         entry.onSend = { [weak self] (text: String, pressReturn: Bool) -> Bool in
@@ -770,7 +880,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
                     unhandled.insert(press)
                     continue
                 }
-                guard session.state.isConnected else {
+                guard session.state.isConnected, !session.isInputLocked else {
                     unhandled.insert(press)
                     continue
                 }
@@ -938,7 +1048,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         let fitted: CGSize = toastLabel.sizeThatFits(CGSize(width: maxWidth - 24, height: CGFloat.greatestFiniteMagnitude))
         let width: CGFloat = min(maxWidth, fitted.width + 24)
         let height: CGFloat = fitted.height + 14
-        toastLabel.frame = CGRect(x: (desktopView.bounds.width - width) / 2, y: 12, width: width, height: height)
+        // At the top of the fitted screen (below a camera), not at the top of the display area.
+        let top: CGFloat = (currentLayout.map { $0.fitRect.minY - $0.displayRect.minY } ?? 0) + 12
+        toastLabel.frame = CGRect(x: (desktopView.bounds.width - width) / 2, y: top, width: width, height: height)
     }
 
     // MARK: - SessionControllerDelegate
@@ -1157,10 +1269,21 @@ extension SessionViewController: GestureScriptHost {
         guard let layout = currentLayout else { return nil }
         func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
         if name == "desktop" {
-            return layout.screen.desktopFrame.isEmpty ? nil : center(layout.screen.desktopFrame)
+            return layout.fitRect.isEmpty ? nil : center(layout.fitRect)
         }
         if name == "touchpad" {
-            return layout.touchpadRects.max { $0.width * $0.height < $1.width * $1.height }.map(center)
+            // The touchpad panel (laptop posture), or else the largest blank part of the display area
+            // outside the fitted screen (it takes the same trackpad gestures).
+            var pieces: [CGRect] = layout.touchpadRects
+            if pieces.isEmpty {
+                pieces = [layout.displayRect]
+                for hole in [layout.fitRect.insetBy(dx: -8, dy: -8)] + layout.blockedRects {
+                    pieces = SessionLayout.subtract(hole, from: pieces)
+                }
+                pieces = SessionLayout.merge(pieces)
+            }
+            return pieces.filter { $0.width >= 44 && $0.height >= 44 }
+                .max { $0.width * $0.height < $1.width * $1.height }.map(center)
         }
         if name.hasPrefix("button:"), let frame = layout.buttons.frames[String(name.dropFirst(7))] {
             let origin: CGPoint = layout.screen.toolbarFrame.origin
@@ -1174,12 +1297,19 @@ extension SessionViewController: GestureScriptHost {
     }
 
     func scriptOneFinger(_ state: UIGestureRecognizer.State, at point: CGPoint, timestamp: TimeInterval) {
-        deliverOneFinger(state, TouchSample(location: rootView.convert(point, to: desktopView), timestamp: timestamp))
+        deliverOneFinger(state, TouchSample(location: rootView.convert(point, to: desktopView), timestamp: timestamp),
+                         rootPoint: point)
     }
 
     func scriptTwoFingerTap(_ recognizer: UITapGestureRecognizer) { handleTwoFingerTap(recognizer) }
     func scriptScroll(_ recognizer: UIPanGestureRecognizer) { handleScroll(recognizer) }
     func scriptPinch(_ recognizer: UIPinchGestureRecognizer) { handlePinch(recognizer) }
-    func scriptMarker(_ text: String) { session.sendClipboard(text) }
+    func scriptMarker(_ text: String) {
+        // Markers delimit scenarios on the wire, so they pass a lock (the UI stays locked).
+        let locked: Bool = session.isInputLocked
+        if locked { session.setInputLocked(false) }
+        session.sendClipboard(text)
+        if locked { session.setInputLocked(true) }
+    }
 }
 #endif

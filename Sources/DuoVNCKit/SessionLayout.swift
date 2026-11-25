@@ -1,24 +1,53 @@
 import Foundation
 import CoreGraphics
 
-/// The whole session screen: desktop and toolbar (`LayoutEngine`), the buttons (`ToolbarLayout`), and
-/// the touchpad area outside the desktop.
+/// What a touch at a point of the session screen does (see `GestureRouter`).
+public enum TouchRegion: Equatable, Sendable {
+    /// Buttons, the fold, cameras, the bezel strips: session gestures ignore it.
+    case none
+    /// Trackpad: the display area in every posture but the laptop one, and the touchpad panel below
+    /// the fold in the laptop posture.
+    case pointer
+    /// The upright upper half in the laptop posture: gestures control the local view (pan, zoom).
+    case view
+}
+
+/// The whole session screen: the display area, the toolbar's buttons (`LayoutEngine`,
+/// `ToolbarLayout`), and in the laptop posture the touchpad panel below the fold.
 ///
-/// Touchpad: every part of the available area that is not the desktop, not the button lanes and not
-/// an obstruction or fold, at least `minimumTouchpadSide` in both directions. Touches there drive the
-/// pointer exactly like touches on the desktop. Pieces keep `touchpadGap` away from the desktop and
-/// the lanes so that a touch at a button's edge is never taken for the touchpad.
+/// Display area (`displayRect`): everything except the button lanes (kept `touchpadGap` away) up to
+/// the screen edges, safe area and camera corners included; in the laptop posture the whole part above
+/// the fold. The desktop view covers it; zoomed content may fill all of it. The fitted remote screen
+/// is centered in `fitArea`: the largest part of the display area its aspect-fitted picture can take
+/// without covering an obstruction (camera) or leaving the layout's available rect (so without a
+/// reported camera it keeps to the safe area), inset by `desktopBorderInset` so the screen border fits.
+///
+/// Touchpad panel (`touchpadRects`, laptop posture only): the part below the fold that is not the
+/// button lanes and not an obstruction, at least `minimumTouchpadSide` in both directions. In every
+/// other posture the display area's blank parts take trackpad gestures and nothing is drawn for them.
 public struct SessionLayout: Equatable, Sendable {
     public static let minimumTouchpadSide: CGFloat = 44
     public static let touchpadGap: CGFloat = 6
+    /// Room kept around the fitted screen, and at the view edges when zoomed, for the 1 pt screen border.
+    public static let desktopBorderInset: CGFloat = 2
 
     public var screen: LayoutEngine.Output
     /// Button frames, in toolbar-local coordinates (origin at `screen.toolbarFrame.origin`).
     public var buttons: ToolbarLayout.Placement
     /// Toolbar keep-out rects in toolbar-local coordinates.
     public var toolbarKeepOut: [CGRect]
-    /// Touchpad pieces outside the desktop, in container coordinates.
+    /// The visible touchpad panel below the fold (laptop posture), in container coordinates; empty otherwise.
     public var touchpadRects: [CGRect]
+    /// Where the desktop view goes, in container coordinates.
+    public var displayRect: CGRect = .zero
+    /// The part of the display area the fitted screen is centered in, in container coordinates.
+    public var fitArea: CGRect = .zero
+    /// The fitted remote screen, in container coordinates.
+    public var fitRect: CGRect = .zero
+    /// True in the laptop posture (inner screen upright, partly folded, fold across it).
+    public var isLaptopPosture: Bool = false
+    /// Obstructions and folds, in container coordinates: touches there do nothing.
+    public var blockedRects: [CGRect] = []
 
     public static func make(_ input: LayoutEngine.Input, divisions: [CGRect] = [],
                             items: [ToolbarLayout.Item]) -> SessionLayout {
@@ -29,27 +58,86 @@ public struct SessionLayout: Equatable, Sendable {
         let buttons = ToolbarLayout.layout(items: items, in: local, axis: screen.axis, keepOut: keepOut)
 
         let gap = touchpadGap
-        var holes: [CGRect] = []
-        if !screen.desktopFrame.isEmpty { holes.append(screen.desktopFrame.insetBy(dx: -gap, dy: -gap)) }
-        if !buttons.band.isEmpty {
-            holes.append(buttons.band.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -gap, dy: -gap))
+        let band = buttons.band.isEmpty ? CGRect.null : buttons.band.offsetBy(dx: origin.x, dy: origin.y)
+        let obstructions = LayoutEngine.validRects(input.obstructedRects)
+        let folds = LayoutEngine.layoutDivisions(divisions, in: screen.availableRect)
+        // The screen, with the bottom raised to the keyboard.
+        var base = input.bounds.standardized
+        if !(base.origin.x.isFinite && base.origin.y.isFinite && base.width.isFinite && base.height.isFinite) {
+            base = .zero
         }
-        holes += LayoutEngine.validRects(input.obstructedRects)
-        holes += LayoutEngine.activeDivisions(divisions, in: screen.availableRect)
-        var pieces: [CGRect] = screen.availableRect.isEmpty ? [] : [screen.availableRect]
-        for hole in holes { pieces = subtract(hole, from: pieces) }
-        let touchpad = merge(pieces).filter { $0.width >= minimumTouchpadSide && $0.height >= minimumTouchpadSide }
-        return SessionLayout(screen: screen, buttons: buttons, toolbarKeepOut: keepOut, touchpadRects: touchpad)
+        let keyboard = input.keyboardHeight.isFinite ? max(0, input.keyboardHeight) : 0
+        base.size.height = max(0, base.height - keyboard)
+
+        var display = base
+        var touchpad: [CGRect] = []
+        let laptopFold = LayoutEngine.laptopFold(input, divisions: divisions)
+        if let fold = laptopFold {
+            display.size.height = max(0, fold.minY - base.minY)
+            let lower = CGRect(x: screen.availableRect.minX, y: fold.maxY, width: screen.availableRect.width,
+                               height: max(0, screen.availableRect.maxY - fold.maxY))
+            var pieces: [CGRect] = lower.isEmpty ? [] : [lower]
+            var holes: [CGRect] = obstructions
+            if !band.isNull { holes.append(band.insetBy(dx: -gap, dy: -gap)) }
+            for hole in holes { pieces = subtract(hole, from: pieces) }
+            touchpad = merge(pieces).filter { $0.width >= minimumTouchpadSide && $0.height >= minimumTouchpadSide }
+        } else if !band.isNull {
+            switch screen.axis {
+            case .bottom: display.size.height = max(0, band.minY - gap - base.minY)
+            case .side: display.size.width = max(0, band.minX - gap - base.minX)
+            }
+        }
+        // The fitted screen also keeps to the safe area the layout uses (home indicator; the whole
+        // sensor inset when the system reports no camera position).
+        let fitBase = display.intersection(screen.availableRect)
+        let fit = fitPlacement(in: fitBase.isNull ? .zero : fitBase, obstacles: obstructions + folds,
+                               aspect: LayoutEngine.aspectRatio(input))
+        return SessionLayout(screen: screen, buttons: buttons, toolbarKeepOut: keepOut, touchpadRects: touchpad,
+                             displayRect: display, fitArea: fit.area, fitRect: fit.screen,
+                             isLaptopPosture: laptopFold != nil, blockedRects: obstructions + folds)
     }
 
-    /// Whether `point` (container coordinates) drives the pointer: on the desktop or on the touchpad.
-    public func isPointerArea(_ point: CGPoint) -> Bool {
-        screen.desktopFrame.contains(point) || touchpadRects.contains { $0.contains(point) }
+    /// The fit area and the fitted screen inside `display` (see the type's documentation).
+    static func fitPlacement(in display: CGRect, obstacles: [CGRect], aspect: CGFloat) -> (area: CGRect, screen: CGRect) {
+        let inner = display.insetBy(dx: desktopBorderInset, dy: desktopBorderInset)
+        guard !inner.isNull, inner.width > 0, inner.height > 0 else { return (.zero, .zero) }
+        let p = LayoutEngine.place(in: inner, obstacles: obstacles, aspect: aspect, minToolbar: 0)
+        guard p.content.width > 0, p.content.height > 0 else { return (.zero, .zero) }
+        // `place` puts the picture at the start of the widest free span; the free area runs from there
+        // to the far edge along the other axis.
+        let area: CGRect = p.axis == .bottom
+            ? CGRect(x: p.desktop.minX, y: p.desktop.minY, width: p.desktop.width, height: inner.maxY - p.desktop.minY)
+            : CGRect(x: p.desktop.minX, y: p.desktop.minY, width: inner.maxX - p.desktop.minX, height: p.desktop.height)
+        let fitted = LayoutEngine.aspectFit(aspect, in: area.size)
+        let screen = CGRect(x: area.minX + (area.width - fitted.width) / 2, y: area.minY + (area.height - fitted.height) / 2,
+                            width: fitted.width, height: fitted.height)
+        return (area, screen)
+    }
+
+    /// What a touch at `point` (container coordinates) does.
+    public func region(at point: CGPoint) -> TouchRegion {
+        if blockedRects.contains(where: { $0.contains(point) }) { return .none }
+        if displayRect.contains(point) { return isLaptopPosture ? .view : .pointer }
+        if touchpadRects.contains(where: { $0.contains(point) }) { return .pointer }
+        return .none
+    }
+
+    /// Whether `point` (container coordinates) takes session gestures at all.
+    public func isPointerArea(_ point: CGPoint) -> Bool { region(at: point) != .none }
+
+    /// Where the lock badge (a square of side `side`) goes, in container coordinates: below the fitted
+    /// screen's lower left corner when the display area has room there, otherwise just inside it.
+    public func lockBadgeFrame(side: CGFloat) -> CGRect {
+        let margin: CGFloat = 8
+        guard !fitRect.isEmpty else { return CGRect(x: displayRect.minX + margin, y: displayRect.minY + margin, width: side, height: side) }
+        let below = fitRect.maxY + margin
+        let y = below + side + margin <= displayRect.maxY ? below : fitRect.maxY - margin - side
+        return CGRect(x: fitRect.minX + margin, y: y, width: side, height: side)
     }
 
     /// `rects` minus `hole`, each rect split into at most four non-overlapping pieces (full-width strips
     /// above and below the hole, side pieces level with it).
-    static func subtract(_ hole: CGRect, from rects: [CGRect]) -> [CGRect] {
+    public static func subtract(_ hole: CGRect, from rects: [CGRect]) -> [CGRect] {
         var out: [CGRect] = []
         for r in rects {
             let i = r.intersection(hole)
@@ -69,7 +157,7 @@ public struct SessionLayout: Equatable, Sendable {
     }
 
     /// Joins pieces that share a whole edge, until none do.
-    static func merge(_ rects: [CGRect]) -> [CGRect] {
+    public static func merge(_ rects: [CGRect]) -> [CGRect] {
         var out = rects
         func same(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.01 }
         var changed = true

@@ -6,8 +6,10 @@ import CoreGraphics
 /// Model: `viewPoint = remotePoint * scale + offset`. `scale` is points per remote pixel, `offset` is
 /// the view-space position of the remote origin. All mutating operations keep the invariants:
 /// - `fitScale <= scale <= maxScale` (when both sizes are non-empty);
-/// - on each axis, content smaller than the view is centered; content larger than the view always
-///   covers the view (no empty gap at an edge).
+/// - on each axis, content no larger than the fit area (`fitBounds`, by default the whole view) is
+///   centered in it; content larger than that but smaller than the view stays inside the view, at
+///   least `edgeMargin` from its edges; content larger than the view covers it up to `edgeMargin`
+///   (so the screen's edge shows at the pan limits, but no wider gap).
 ///
 /// A degenerate remote or view size (zero/negative/non-finite) yields `scale == 0`, `offset == .zero`
 /// and conversions that return `.zero`; nothing traps.
@@ -20,6 +22,11 @@ public struct Viewport: Equatable, Sendable {
     public private(set) var scale: CGFloat
     /// View-space position (points) of the remote origin.
     public private(set) var offset: CGPoint
+    /// The part of the view (view coordinates) the fitted screen is scaled to and centered in; nil =
+    /// the whole view. Lets the fitted screen avoid a camera while zoomed content uses the whole view.
+    public private(set) var fitArea: CGRect?
+    /// Points the content may leave free at the view edges once it is larger than the view. Default 0.
+    public private(set) var edgeMargin: CGFloat = 0
     /// Maximum zoom expressed as a multiple of `fitScale` (default 16).
     public var maxZoomRelativeToFit: CGFloat {
         didSet {
@@ -52,7 +59,16 @@ public struct Viewport: Equatable, Sendable {
     /// The scale at which the whole remote screen fits the view (aspect-fit). 0 when invalid.
     public var fitScale: CGFloat {
         guard isValid else { return 0 }
-        return min(viewSize.width / remoteSize.width, viewSize.height / remoteSize.height)
+        let f = fitBounds
+        return min(f.width / remoteSize.width, f.height / remoteSize.height)
+    }
+
+    /// `fitArea` clipped to the view, or the whole view when it is nil or does not overlap the view.
+    public var fitBounds: CGRect {
+        let view = CGRect(origin: .zero, size: viewSize)
+        guard let a = fitArea else { return view }
+        let i = a.standardized.intersection(view)
+        return (i.isNull || i.width <= 0 || i.height <= 0) ? view : i
     }
 
     /// Largest allowed scale: `fitScale * maxZoomRelativeToFit`.
@@ -108,15 +124,23 @@ public struct Viewport: Equatable, Sendable {
         fit()
     }
 
-    /// Changes the view size (rotation, fold, keyboard) while preserving the relative zoom and the
-    /// remote point at the view center. A fitted viewport stays fitted.
-    public mutating func setViewSize(_ size: CGSize) {
+    /// Changes the view size (rotation, fold, keyboard), the fit area and the edge margin while
+    /// preserving the relative zoom and the remote point at the view center. A fitted viewport stays
+    /// fitted. Non-finite fit areas count as nil; non-finite or negative margins as 0.
+    public mutating func setViewSize(_ size: CGSize, fitArea: CGRect? = nil, edgeMargin: CGFloat = 0) {
         let newSize = Viewport.sanitize(size)
-        guard newSize != viewSize else { return }
+        let newArea: CGRect? = fitArea.flatMap { a -> CGRect? in
+            let s = a.standardized
+            return (s.origin.x.isFinite && s.origin.y.isFinite && s.width.isFinite && s.height.isFinite) ? s : nil
+        }
+        let newMargin: CGFloat = edgeMargin.isFinite ? max(0, edgeMargin) : 0
+        guard newSize != viewSize || newArea != self.fitArea || newMargin != self.edgeMargin else { return }
         let wasFitted = isFitted || !isValid
         let relZoom = zoomRelativeToFit
         let center = remotePoint(forView: CGPoint(x: viewSize.width / 2, y: viewSize.height / 2))
         viewSize = newSize
+        self.fitArea = newArea
+        self.edgeMargin = newMargin
         if wasFitted { fit(); return }
         scale = fitScale * relZoom
         clampScale()
@@ -200,13 +224,20 @@ public struct Viewport: Equatable, Sendable {
 
     private mutating func clampOffset() {
         guard isValid, scale > 0 else { offset = .zero; return }
-        offset.x = Viewport.clampAxis(offset.x, content: remoteSize.width * scale, view: viewSize.width)
-        offset.y = Viewport.clampAxis(offset.y, content: remoteSize.height * scale, view: viewSize.height)
+        let f = fitBounds
+        offset.x = Viewport.clampAxis(offset.x, content: remoteSize.width * scale, view: viewSize.width,
+                                      fitStart: f.minX, fitLength: f.width, margin: edgeMargin)
+        offset.y = Viewport.clampAxis(offset.y, content: remoteSize.height * scale, view: viewSize.height,
+                                      fitStart: f.minY, fitLength: f.height, margin: edgeMargin)
     }
 
-    private static func clampAxis(_ o: CGFloat, content: CGFloat, view: CGFloat) -> CGFloat {
-        if content <= view { return (view - content) / 2 }
+    private static func clampAxis(_ o: CGFloat, content: CGFloat, view: CGFloat,
+                                  fitStart: CGFloat, fitLength: CGFloat, margin: CGFloat) -> CGFloat {
+        // A tiny tolerance so that the fitted content (exactly the fit length) counts as fitting.
+        if content <= fitLength + 1e-6 { return fitStart + (fitLength - content) / 2 }
+        let m: CGFloat = view > 2 * margin ? margin : 0
         if !o.isFinite { return (view - content) / 2 }
-        return min(0, max(view - content, o))
+        if content <= view - 2 * m { return min(view - content - m, max(m, o)) }
+        return min(m, max(view - content - m, o))
     }
 }

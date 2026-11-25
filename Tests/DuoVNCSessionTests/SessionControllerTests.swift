@@ -387,3 +387,77 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         #expect(SessionErrorDescription.describe(.unsupportedProtocolVersion("x")).kind == .permanent)
     }
 }
+
+// MARK: - Input lock (view-only mode)
+
+@MainActor
+@Suite(.serialized) struct InputLockTests {
+    func connected() async -> (SessionController, MockRFBServer) {
+        let c = SessionController(endpoint: .inProcess(smallMock(), credential: .none),
+                                  reconnectPolicy: ReconnectPolicy(schedule: [0.05], maxAttempts: 5))
+        let d = RecordingDelegate()
+        c.delegate = d
+        c.start()
+        _ = await waitUntil { d.updates > 0 && c.isInputReady }
+        return (c, c.testInProcessServer!)
+    }
+
+    func pointers(_ s: MockRFBServer) -> [String] {
+        s.receivedEvents.compactMap { e -> String? in
+            if case .pointer(let x, let y, let b) = e { return "\(x),\(y),\(b.rawValue)" }
+            return nil
+        }
+    }
+
+    @Test func nothingLeavesWhileLocked() async {
+        let (c, s) = await connected()
+        c.setInputLocked(true)
+        #expect(c.isInputLocked)
+        c.apply([.sendPointer(x: 1, y: 2, buttons: [.left]), .sendScroll(x: 1, y: 2, deltaX: 0, deltaY: 1, buttons: [])])
+        c.typeText("abc")
+        c.press(.escape)
+        c.sendKeyEvents([KeyEvent(keysym: 0x61, down: true)])
+        #expect(!c.typeSecret("pw", thenReturn: true))
+        c.sendClipboard("x")
+        c.tapModifier(.command)
+        #expect(c.modifiers.state(of: .command) == .off)
+        #expect(c.pacer.pendingCount == 0)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let input = s.receivedEvents.filter { e -> Bool in
+            switch e {
+            case .pointer, .key, .cutText: return true
+            default: return false
+            }
+        }
+        #expect(input.isEmpty)
+        // Unlocked, input flows again.
+        c.setInputLocked(false)
+        c.press(.escape)
+        #expect(await waitUntil { keyEvents(s).count == 2 })
+        c.close()
+    }
+
+    @Test func lockingReleasesWhatIsHeld() async {
+        let (c, s) = await connected()
+        c.tapModifier(.shift)
+        c.apply([.sendPointer(x: 10, y: 20, buttons: [.left])])
+        c.sendKeyEvents([KeyEvent(keysym: 0x61, down: true)])
+        c.setInputLocked(true)
+        #expect(c.modifiers.state(of: .shift) == .off)
+        #expect(await waitUntil { pointers(s).count == 2 && keyEvents(s).count == 2 })
+        #expect(pointers(s) == ["10,20,1", "10,20,0"])
+        #expect(keyEvents(s) == [KeyEvent(keysym: 0x61, down: true), KeyEvent(keysym: 0x61, down: false)])
+        c.close()
+    }
+
+    @Test func lockSurvivesReconnect() async {
+        let (c, _) = await connected()
+        c.setInputLocked(true)
+        c.suspend()
+        c.resume()
+        #expect(c.isInputLocked)
+        c.close()
+        let fresh = SessionController(endpoint: .demo)
+        #expect(!fresh.isInputLocked)
+    }
+}

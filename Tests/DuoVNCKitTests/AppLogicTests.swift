@@ -155,23 +155,15 @@ import Testing
         #expect(o.toolbarFrame == CGRect(x: 0, y: 495, width: 669, height: 422))
     }
 
-    @Test func bookPostureDesktopAndToolbarShareOneSide() {
+    @Test func bookPostureLaysOutAsUnfolded() {
+        // A vertical fold (inner screen sideways, partly folded) splits nothing.
         let fold = CGRect(x: 435, y: 0, width: 20, height: 626)
-        let o = LayoutEngine.layout(.init(bounds: bounds, remoteAspectRatio: aspect), divisions: [fold])
-        #expect(o.axis == .bottom)
-        #expect(o.desktopFrame == CGRect(x: 0, y: 0, width: 435, height: 244))   // floor(435 / 16 * 9)
-        #expect(o.toolbarFrame == CGRect(x: 0, y: 244, width: 435, height: 382))
-        #expect(!o.desktopFrame.intersects(fold) && !o.toolbarFrame.intersects(fold))
-    }
-
-    @Test func bookPostureWithShortSidesFallsBackToTheOtherSide() {
-        // Sides too short for a toolbar under the desktop: the toolbar takes the other side.
-        let wide = CGRect(x: 0, y: 0, width: 890, height: 200)
-        let fold = CGRect(x: 435, y: 0, width: 20, height: 200)
-        let o = LayoutEngine.layout(.init(bounds: wide, remoteAspectRatio: aspect), divisions: [fold])
-        #expect(o.axis == .side)
-        #expect(o.desktopFrame.maxX <= 435)
-        #expect(o.toolbarFrame == CGRect(x: 455, y: 0, width: 435, height: 200))
+        let input = LayoutEngine.Input(bounds: bounds, remoteAspectRatio: aspect)
+        #expect(LayoutEngine.layout(input, divisions: [fold]) == LayoutEngine.layout(input))
+        #expect(LayoutEngine.laptopFold(input, divisions: [fold]) == nil)
+        let wide = LayoutEngine.Input(bounds: CGRect(x: 0, y: 0, width: 890, height: 200), remoteAspectRatio: aspect)
+        let short = CGRect(x: 435, y: 0, width: 20, height: 200)
+        #expect(LayoutEngine.layout(wide, divisions: [short]) == LayoutEngine.layout(wide))
     }
 
     @Test func foldFreeRectKeepsContentOffTheFold() {
@@ -182,11 +174,9 @@ import Testing
         let low = LayoutEngine.foldFreeRect(in: portrait, divisions: [CGRect(x: 0, y: 890, width: 669, height: 20)])
         #expect(low == CGRect(x: 0, y: 0, width: 669, height: 890))
         let landscape = CGRect(x: 0, y: 0, width: 951, height: 635)
+        // Book posture: the whole screen, as unfolded.
         let book = LayoutEngine.foldFreeRect(in: landscape, divisions: [CGRect(x: 456, y: 0, width: 39, height: 669)])
-        #expect(book == CGRect(x: 0, y: 0, width: 456, height: 635))
-        // Larger side wins.
-        let right = LayoutEngine.foldFreeRect(in: landscape, divisions: [CGRect(x: 300, y: 0, width: 39, height: 669)])
-        #expect(right == CGRect(x: 339, y: 0, width: 612, height: 635))
+        #expect(book == landscape)
         #expect(LayoutEngine.foldFreeRect(in: landscape, divisions: []) == landscape)
         #expect(LayoutEngine.foldFreeRect(in: landscape, divisions: [CGRect(x: 2000, y: 0, width: 5, height: 5)]) == landscape)
     }

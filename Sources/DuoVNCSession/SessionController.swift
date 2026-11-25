@@ -91,6 +91,13 @@ public final class SessionController {
     }
     /// True once input is actually being delivered to the server.
     public var isInputReady: Bool { pacer.isOpen }
+    /// View-only mode: while true no pointer, wheel, key or clipboard input leaves the controller;
+    /// frames keep arriving. Survives reconnects; a new controller starts unlocked.
+    public private(set) var isInputLocked: Bool = false
+    /// Last pointer event queued (for releasing a held button when locking) and keys queued down but
+    /// not up yet; both are forgotten with the queue when a connection ends.
+    private var lastQueuedPointer: (x: Int, y: Int, buttons: UInt8)?
+    private var keysDown: [UInt32] = []
 
     public init(endpoint: SessionEndpoint, reconnectPolicy: ReconnectPolicy = ReconnectPolicy()) {
         self.endpoint = endpoint
@@ -190,6 +197,8 @@ public final class SessionController {
         warmupElapsed = false
         let wasOpen = pacer.isOpen
         pacer.reset()
+        lastQueuedPointer = nil
+        keysDown.removeAll()
         if wasOpen { delegate?.session(self, didChangeInputReady: false) }
     }
 
@@ -399,6 +408,39 @@ public final class SessionController {
 
     // MARK: - Input
 
+    /// Locks or unlocks input (view-only mode). Locking first releases whatever is still held: a mouse
+    /// button (pointer event with no buttons at the last position), keys queued down without their
+    /// release, and latched modifiers; those releases are still delivered, nothing queued after them is.
+    public func setInputLocked(_ locked: Bool) {
+        guard locked != isInputLocked else { return }
+        if locked {
+            if let p = lastQueuedPointer, p.buttons != 0 {
+                enqueue(.pointer(x: p.x, y: p.y, buttons: 0))
+            }
+            for keysym in keysDown.reversed() { enqueue(.key(keysym: keysym, down: false)) }
+            resetModifiers()
+        }
+        isInputLocked = locked
+    }
+
+    /// The single gate every input passes on its way to the pacer: nothing gets through while locked.
+    private func enqueue(_ input: PacedInput) {
+        guard !isInputLocked else { return }
+        switch input {
+        case .pointer(let x, let y, let buttons):
+            lastQueuedPointer = (x, y, buttons)
+        case .key(let keysym, let down):
+            if down {
+                keysDown.append(keysym)
+            } else if let i = keysDown.lastIndex(of: keysym) {
+                keysDown.remove(at: i)
+            }
+        case .scroll:
+            break
+        }
+        pacer.enqueue(input)
+    }
+
     /// Sends the network actions (`.sendPointer`, `.sendScroll`) of a `PointerEngine` result; the
     /// UI handles the others. Dropped while not connected; held in order until input is ready.
     public func apply(_ actions: [PointerAction]) {
@@ -406,9 +448,9 @@ public final class SessionController {
         for action in actions {
             switch action {
             case .sendPointer(let x, let y, let buttons):
-                pacer.enqueue(.pointer(x: x, y: y, buttons: buttons.rawValue))
+                enqueue(.pointer(x: x, y: y, buttons: buttons.rawValue))
             case .sendScroll(let x, let y, let dx, let dy, let buttons):
-                pacer.enqueue(.scroll(x: x, y: y, deltaX: dx, deltaY: dy, buttons: buttons.rawValue))
+                enqueue(.scroll(x: x, y: y, deltaX: dx, deltaY: dy, buttons: buttons.rawValue))
             case .viewportChanged, .loupe, .feedback:
                 break
             }
@@ -417,7 +459,7 @@ public final class SessionController {
 
     /// Types text (soft keyboard), one keypress per character, each wrapped with the latched modifiers.
     public func typeText(_ text: String) {
-        guard state.isConnected else { return }
+        guard state.isConnected, !isInputLocked else { return }
         var latch = modifiers
         for group in KeyMapper.keystrokeGroups(for: text, shiftStrategy: shiftStrategy) {
             send(latch.wrap(group))
@@ -429,7 +471,7 @@ public final class SessionController {
     /// Return. Returns false (and sends nothing) when not connected. The text is never logged.
     @discardableResult
     public func typeSecret(_ text: String, thenReturn: Bool) -> Bool {
-        guard state.isConnected, client != nil else { return false }
+        guard state.isConnected, client != nil, !isInputLocked else { return false }
         send(KeyMapper.keystrokes(for: text, shiftStrategy: shiftStrategy))
         if thenReturn { send(KeyMapper.keystroke(for: .returnKey)) }
         return true
@@ -437,7 +479,7 @@ public final class SessionController {
 
     /// Presses a special key, wrapped with the latched modifiers.
     public func press(_ key: SpecialKey) {
-        guard state.isConnected else { return }
+        guard state.isConnected, !isInputLocked else { return }
         var latch = modifiers
         send(latch.wrap(KeyMapper.keystroke(for: key)))
         modifiers = latch
@@ -451,6 +493,7 @@ public final class SessionController {
 
     /// Toolbar modifier tap: off → one-shot → locked → off.
     public func tapModifier(_ key: ModifierKey) {
+        guard !isInputLocked else { return }
         var latch = modifiers
         latch.tap(key)
         modifiers = latch
@@ -464,7 +507,7 @@ public final class SessionController {
 
     /// Puts text on the Mac's clipboard (ClientCutText; Latin-1 only, others become "?").
     public func sendClipboard(_ text: String) {
-        guard state.isConnected else { return }
+        guard state.isConnected, !isInputLocked else { return }
         client?.sendClipboard(text)
     }
 
@@ -475,7 +518,7 @@ public final class SessionController {
 
     private func send(_ events: [KeyEvent]) {
         guard client != nil else { return }
-        for e in events { pacer.enqueue(.key(keysym: e.keysym, down: e.down)) }
+        for e in events { enqueue(.key(keysym: e.keysym, down: e.down)) }
     }
 }
 

@@ -208,12 +208,15 @@ public struct PointerEngine: Sendable {
 
     // MARK: - Viewport management
 
-    /// The desktop area changed size (rotation, fold, keyboard).
-    public mutating func setViewSize(_ size: CGSize) -> [PointerAction] {
+    /// The desktop area changed size (rotation, fold, keyboard), or its fit area or edge margin (see
+    /// `Viewport.setViewSize`). Only an actual change follows the cursor, so that a layout pass does
+    /// not undo a pan the user made with `panViewport(by:)`.
+    public mutating func setViewSize(_ size: CGSize, fitArea: CGRect? = nil, edgeMargin: CGFloat = 0) -> [PointerAction] {
         let before = viewport
-        viewport.setViewSize(size)
+        viewport.setViewSize(size, fitArea: fitArea, edgeMargin: edgeMargin)
         var out: [PointerAction] = []
-        if viewport.zoomRelativeToFit > 1 + 1e-9 {
+        let changed = viewport.viewSize != before.viewSize || viewport.fitArea != before.fitArea
+        if changed && viewport.zoomRelativeToFit > 1 + 1e-9 {
             viewport.ensureVisible(remotePoint: cursor, margin: configuration.followMargin)
         }
         if viewport != before { out.append(.viewportChanged(viewport)) }
@@ -226,6 +229,15 @@ public struct PointerEngine: Sendable {
         cursor = clamped(cursor)
         lastSent = nil
         return [.viewportChanged(viewport)]
+    }
+
+    /// Pans the local picture by `delta` view points (the content follows the finger), clamped.
+    /// Moves neither the cursor nor anything on the remote side, and does not pull the view back to
+    /// the cursor; the next cursor move does (`followMargin`).
+    public mutating func panViewport(by delta: CGVector) -> [PointerAction] {
+        let before = viewport
+        viewport.pan(by: delta)
+        return viewport != before ? [.viewportChanged(viewport)] : []
     }
 
     /// Show the whole screen.

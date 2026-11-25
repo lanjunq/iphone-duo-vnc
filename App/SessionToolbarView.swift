@@ -18,6 +18,7 @@ final class SessionToolbarView: UIView {
     private var latch: ModifierLatch = ModifierLatch()
     private var zoomedIn: Bool = false
     private var keyboardShown: Bool = false
+    private var inputLocked: Bool = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -27,6 +28,7 @@ final class SessionToolbarView: UIView {
             button.setTitle(command.title, for: .normal)
             button.setTitleColor(.white, for: .normal)
             button.setTitleColor(UIColor(white: 1, alpha: 0.5), for: .highlighted)
+            button.setTitleColor(UIColor(white: 1, alpha: 0.3), for: .disabled)
             button.titleLabel?.font = command == .click
                 ? UIFont.systemFont(ofSize: 20, weight: .bold)
                 : UIFont.systemFont(ofSize: 17, weight: .medium)
@@ -78,6 +80,17 @@ final class SessionToolbarView: UIView {
         refreshAppearance()
     }
 
+    /// View-only mode: every button but 锁定 and 断开 is disabled and dimmed; 锁定 shows its on state.
+    func setLocked(_ locked: Bool) {
+        inputLocked = locked
+        for (command, button) in buttons {
+            button.isEnabled = !locked || command.isAvailableWhileLocked
+        }
+        buttons[.lock]?.setTitle(locked ? "已锁定" : ToolbarCommand.lock.title, for: .normal)
+        buttons[.lock]?.accessibilityValue = locked ? "开" : "关"
+        refreshAppearance()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let placement = placement else { return }
@@ -103,6 +116,9 @@ final class SessionToolbarView: UIView {
                 color = UIColor.systemBlue
             } else if command == .disconnect {
                 color = UIColor(red: 0.55, green: 0.12, blue: 0.12, alpha: 1)
+            } else if command == .lock && inputLocked {
+                // On: light gray with dark text, the only light button on the bar.
+                color = UIColor(white: 0.82, alpha: 1)
             } else if command == .keyboard && keyboardShown {
                 color = UIColor.systemTeal
             } else if let modifier = command.modifier {
@@ -116,6 +132,10 @@ final class SessionToolbarView: UIView {
                 }
             }
             button.backgroundColor = color
+            button.alpha = button.isEnabled ? 1 : 0.45
+            if command == .lock {
+                button.setTitleColor(inputLocked ? UIColor(white: 0.1, alpha: 1) : .white, for: .normal)
+            }
             if let modifier = command.modifier {
                 // Locked modifiers get an underline-like border so the two latched states differ by shape too.
                 button.layer.borderWidth = latch.state(of: modifier) == .locked ? 2 : 0
