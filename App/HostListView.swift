@@ -376,7 +376,7 @@ final class FoldProbeView: UIView {
     }
 
     private func report() {
-        let divisions: [CGRect] = DuoHardware.reservedRegions(in: self).divisions
+        let divisions: [CGRect] = DuoHardware.reservedRegions(in: self).activeDivisions
         guard bounds != lastBounds || divisions != lastDivisions else { return }
         lastBounds = bounds
         lastDivisions = divisions

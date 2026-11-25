@@ -6,10 +6,10 @@ import CoreGraphics
 /// Model: `viewPoint = remotePoint * scale + offset`. `scale` is points per remote pixel, `offset` is
 /// the view-space position of the remote origin. All mutating operations keep the invariants:
 /// - `fitScale <= scale <= maxScale` (when both sizes are non-empty);
-/// - on each axis, content no larger than the fit area (`fitBounds`, by default the whole view) is
-///   centered in it; content larger than that but smaller than the view stays inside the view, at
-///   least `edgeMargin` from its edges; content larger than the view covers it up to `edgeMargin`
-///   (so the screen's edge shows at the pan limits, but no wider gap).
+/// - on each axis, content no larger than the visible part of the fit area (`fitBounds`, by default
+///   the whole view) is centered in that part; other content smaller than the view stays inside the
+///   view, at least `edgeMargin` from its edges; content larger than the view covers it up to
+///   `edgeMargin` (so the screen's edge shows at the pan limits, but no wider gap).
 ///
 /// A degenerate remote or view size (zero/negative/non-finite) yields `scale == 0`, `offset == .zero`
 /// and conversions that return `.zero`; nothing traps.
@@ -22,8 +22,10 @@ public struct Viewport: Equatable, Sendable {
     public private(set) var scale: CGFloat
     /// View-space position (points) of the remote origin.
     public private(set) var offset: CGPoint
-    /// The part of the view (view coordinates) the fitted screen is scaled to and centered in; nil =
-    /// the whole view. Lets the fitted screen avoid a camera while zoomed content uses the whole view.
+    /// The area (view coordinates) the fitted screen is scaled to and centered in; nil = the whole view.
+    /// Lets the fitted screen avoid a camera while zoomed content uses the whole view. It may reach
+    /// past the view (the soft keyboard covers part of the screen): the fitted screen keeps that size
+    /// and the view shows part of it.
     public private(set) var fitArea: CGRect?
     /// Points the content may leave free at the view edges once it is larger than the view. Default 0.
     public private(set) var edgeMargin: CGFloat = 0
@@ -63,12 +65,12 @@ public struct Viewport: Equatable, Sendable {
         return min(f.width / remoteSize.width, f.height / remoteSize.height)
     }
 
-    /// `fitArea` clipped to the view, or the whole view when it is nil or does not overlap the view.
+    /// `fitArea`, or the whole view when it is nil or does not overlap the view.
     public var fitBounds: CGRect {
         let view = CGRect(origin: .zero, size: viewSize)
-        guard let a = fitArea else { return view }
-        let i = a.standardized.intersection(view)
-        return (i.isNull || i.width <= 0 || i.height <= 0) ? view : i
+        guard let a = fitArea?.standardized else { return view }
+        let i = a.intersection(view)
+        return (i.isNull || i.width <= 0 || i.height <= 0) ? view : a
     }
 
     /// Largest allowed scale: `fitScale * maxZoomRelativeToFit`.
@@ -248,8 +250,10 @@ public struct Viewport: Equatable, Sendable {
 
     private static func clampAxis(_ o: CGFloat, content: CGFloat, view: CGFloat,
                                   fitStart: CGFloat, fitLength: CGFloat, margin: CGFloat) -> CGFloat {
-        // A tiny tolerance so that the fitted content (exactly the fit length) counts as fitting.
-        if content <= fitLength + 1e-6 { return fitStart + (fitLength - content) / 2 }
+        // The visible part of the fit area; a tiny tolerance so that the fitted content (exactly the
+        // fit length) counts as fitting.
+        let lo = max(fitStart, 0), hi = min(fitStart + fitLength, view)
+        if content <= hi - lo + 1e-6 { return lo + (hi - lo - content) / 2 }
         let m: CGFloat = view > 2 * margin ? margin : 0
         if !o.isFinite { return (view - content) / 2 }
         if content <= view - 2 * m { return min(view - content - m, max(m, o)) }

@@ -13,12 +13,23 @@ final class SessionRootView: UIView {
     override class var requiresConstraintBasedLayout: Bool { true }
 
     override func updateConstraints() {
+        readRegions()
+        super.updateConstraints()
+    }
+
+    /// Also after every layout pass: the system may report the occlusions only after the first
+    /// constraint pass of a launch.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        readRegions()
+    }
+
+    private func readRegions() {
         let current: ReservedLayoutRegions = DuoHardware.reservedRegions(in: self)
         if current != regions {
             regions = current
             onRegionsChanged?()
         }
-        super.updateConstraints()
     }
 }
 
@@ -321,7 +332,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             keyboardHeight: keyboardHeight)
         // With the soft keyboard up the toolbar steps aside; the key strip above the keyboard takes over.
         let keyboardUp: Bool = keyInput.isFirstResponder
-        let layout: SessionLayout = SessionLayout.make(input, divisions: regions.divisions,
+        let layout: SessionLayout = SessionLayout.make(input, divisions: regions.activeDivisions,
                                                        items: keyboardUp ? [] : ToolbarItem.layoutItems)
         currentLayout = layout
         let output: LayoutEngine.Output = layout.screen
@@ -379,7 +390,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         let scale: CGFloat = view.window?.screen.scale ?? 0
         let line: String = "layout bounds=\(Int(view.bounds.width))x\(Int(view.bounds.height)) scale=\(scale)"
             + " safe=\(Int(insets.top)),\(Int(insets.left)),\(Int(insets.bottom)),\(Int(insets.right))"
-            + " divisions=[\(regions.divisions.map(r).joined(separator: "; "))]"
+            + " divisions=\(regions.divisions.map { "[" + $0.map(r).joined(separator: "; ") + "]" } ?? "nofold")"
             + " occlusions=[\(regions.occlusions.map(r).joined(separator: "; "))]"
             + " axis=\(output.axis) display=\(r(currentLayout?.displayRect ?? .zero))"
             + " fit=\(r(currentLayout?.fitRect ?? .zero)) toolbar=\(r(output.toolbarFrame))"

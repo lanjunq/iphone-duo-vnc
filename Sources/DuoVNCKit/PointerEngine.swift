@@ -222,7 +222,9 @@ public struct PointerEngine: Sendable {
         viewport.setViewSize(size, fitArea: fitArea, edgeMargin: edgeMargin)
         var out: [PointerAction] = []
         let changed = viewport.viewSize != before.viewSize || viewport.fitArea != before.fitArea
-        if changed && viewport.zoomRelativeToFit > 1 + 1e-9 {
+        if changed {
+            // Brings the cursor into view when the content does not fit the view (zoomed in, or the
+            // soft keyboard covers part of the fitted screen); a no-op when it does.
             viewport.ensureVisible(remotePoint: cursor, margins: followMargins)
         }
         if viewport != before { out.append(.viewportChanged(viewport)) }

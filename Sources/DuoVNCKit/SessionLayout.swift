@@ -21,6 +21,11 @@ public enum TouchRegion: Equatable, Sendable {
 /// is centered in `fitArea`: the largest part of the display area its aspect-fitted picture can take
 /// without covering an obstruction (camera) or leaving the layout's available rect (so without a
 /// reported camera it keeps to the safe area), inset by `desktopBorderInset` so the screen border fits.
+/// It may also reach over the home indicator (`LayoutEngine.pictureRect`) when that makes it larger.
+///
+/// With the soft keyboard up the display area ends at the keyboard, but `fitArea` and `fitRect` are
+/// those of the same screen without the keyboard: the fitted screen keeps its size, and where it no
+/// longer fits the visible display area the viewport shows the part around the cursor.
 ///
 /// Touchpad panel (`touchpadRects`, laptop posture only): the part below the fold that is not the
 /// button lanes and not an obstruction, at least `minimumTouchpadSide` in both directions. In every
@@ -87,11 +92,24 @@ public struct SessionLayout: Equatable, Sendable {
             case .side: display.size.width = max(0, band.minX - gap - base.minX)
             }
         }
-        // The fitted screen also keeps to the safe area the layout uses (home indicator; the whole
-        // sensor inset when the system reports no camera position).
-        let fitBase = display.intersection(screen.availableRect)
-        let fit = fitPlacement(in: fitBase.isNull ? .zero : fitBase, obstacles: obstructions + folds,
-                               aspect: LayoutEngine.aspectRatio(input))
+        var fit: (area: CGRect, screen: CGRect)
+        if keyboard > 0 {
+            var withoutKeyboard = input
+            withoutKeyboard.keyboardHeight = 0
+            let reference = make(withoutKeyboard, divisions: divisions, items: items)
+            fit = (reference.fitArea, reference.fitRect)
+        } else {
+            // The fitted screen keeps to the area the controls use (the whole sensor inset when the
+            // system reports no camera position), or reaches over the home indicator when larger.
+            let aspect = LayoutEngine.aspectRatio(input)
+            func placement(_ allowed: CGRect) -> (area: CGRect, screen: CGRect) {
+                let base = display.intersection(allowed)
+                return fitPlacement(in: base.isNull ? .zero : base, obstacles: obstructions + folds, aspect: aspect)
+            }
+            fit = placement(screen.availableRect)
+            let extended = placement(LayoutEngine.pictureRect(input))
+            if extended.screen.width > fit.screen.width + 0.5 { fit = extended }
+        }
         return SessionLayout(screen: screen, buttons: buttons, toolbarKeepOut: keepOut, touchpadRects: touchpad,
                              displayRect: display, fitArea: fit.area, fitRect: fit.screen,
                              isLaptopPosture: laptopFold != nil, blockedRects: obstructions + folds)

@@ -70,9 +70,12 @@ public enum LayoutEngine {
     /// Rules: the available area is the bounds minus the safe area (see `availableRect(_:)`), with the
     /// bottom raised to the top of the keyboard. The remote screen is aspect-fitted next to a
     /// minimum-thickness toolbar, either above a bottom bar or beside a side bar, and never over an
-    /// obstruction (camera); the placement that gives the larger fitted desktop wins (ties → bottom,
-    /// then the earliest position). With `items`, a placement whose desktop is less than
-    /// `nearlyEqualDesktopFraction` smaller than the largest wins instead if it shows more buttons. The desktop frame is exactly as large as the fitted content along
+    /// obstruction (camera); beside a side bar it may also run down over the home indicator
+    /// (`pictureRect(_:)`) when that makes it larger. The placement that gives the larger fitted
+    /// desktop wins (ties → bottom, then the earliest position, then the one clear of the home
+    /// indicator). With `items`, a placement whose desktop is less than `nearlyEqualDesktopFraction`
+    /// smaller than the largest wins instead if it shows more buttons. The desktop frame is exactly as
+    /// large as the fitted content along
     /// the toolbar axis (rounded down to whole points), so the toolbar absorbs all leftover space on
     /// that side — no black bars there.
     public static func layout(_ input: Input, items: [ToolbarLayout.Item]? = nil) -> Output {
@@ -83,7 +86,7 @@ public enum LayoutEngine {
         let area = availableRect(input)
         let obstacles = validRects(input.obstructedRects) + validRects(extraObstacles)
         let p = place(in: area, obstacles: obstacles, aspect: aspectRatio(input), minToolbar: minimumToolbarThickness,
-                      items: items)
+                      items: items, pictureBottom: pictureRect(input).maxY)
         return Output(desktopFrame: p.desktop, toolbarFrame: p.toolbar, axis: p.axis,
                       toolbarKeepOutRects: clip(obstacles, to: p.toolbar), fittedContentSize: p.content,
                       availableRect: area)
@@ -103,8 +106,12 @@ public enum LayoutEngine {
     /// The candidate with the largest fitted desktop wins; the toolbar is everything on its far side.
     /// With `items`: among the candidates whose desktop is within `nearlyEqualDesktopFraction` of the
     /// largest, one whose toolbar keys all get the minimum size (`ToolbarLayout.Placement.fits`) wins, then the larger desktop.
+    ///
+    /// `pictureBottom` (at or below `area.maxY`): how far down a desktop beside a side bar may reach
+    /// (over the home indicator). Such a candidate is considered after the one that stops at
+    /// `area.maxY`, so it only wins when its desktop is larger.
     static func place(in area: CGRect, obstacles: [CGRect], aspect: CGFloat, minToolbar: CGFloat,
-                      items: [ToolbarLayout.Item]? = nil) -> Placement {
+                      items: [ToolbarLayout.Item]? = nil, pictureBottom: CGFloat? = nil) -> Placement {
         var candidates: [Placement] = []
         func consider(_ p: Placement) { candidates.append(p) }
         guard area.width > 0, area.height > 0 else {
@@ -126,16 +133,19 @@ public enum LayoutEngine {
         }
         // Side bar (trailing).
         let lefts = [area.minX] + obstacles.map { $0.maxX }.filter { $0 > area.minX && $0 < area.maxX }.sorted()
-        for x0 in lefts {
-            let availW = area.maxX - x0 - minToolbar
-            guard availW > 0 else { continue }
-            let band = CGRect(x: x0, y: area.minY, width: availW, height: area.height)
-            for span in freeSpans(from: area.minY, to: area.maxY, blockers: obstacles.compactMap { overlap($0, band)?.vertical }) {
-                let fit = aspectFit(aspect, in: CGSize(width: availW, height: span.1 - span.0))
-                let w = floor(fit.width)
-                let desktop = CGRect(x: x0, y: span.0, width: w, height: span.1 - span.0)
-                let toolbar = CGRect(x: x0 + w, y: area.minY, width: area.maxX - x0 - w, height: area.height)
-                consider(Placement(desktop: desktop, toolbar: toolbar, axis: .side, content: fit))
+        let bottoms = [area.maxY] + [pictureBottom].compactMap { $0 }.filter { $0.isFinite && $0 > area.maxY }
+        for bottom in bottoms {
+            for x0 in lefts {
+                let availW = area.maxX - x0 - minToolbar
+                guard availW > 0 else { continue }
+                let band = CGRect(x: x0, y: area.minY, width: availW, height: bottom - area.minY)
+                for span in freeSpans(from: area.minY, to: bottom, blockers: obstacles.compactMap { overlap($0, band)?.vertical }) {
+                    let fit = aspectFit(aspect, in: CGSize(width: availW, height: span.1 - span.0))
+                    let w = floor(fit.width)
+                    let desktop = CGRect(x: x0, y: span.0, width: w, height: span.1 - span.0)
+                    let toolbar = CGRect(x: x0 + w, y: area.minY, width: area.maxX - x0 - w, height: area.height)
+                    consider(Placement(desktop: desktop, toolbar: toolbar, axis: .side, content: fit))
+                }
             }
         }
         return choose(candidates, obstacles: obstacles, items: items)
@@ -211,33 +221,40 @@ public enum LayoutEngine {
         }
     }
 
-    /// Bounds minus the safe area, with the bottom raised to the top of the keyboard.
+    /// Bounds minus the safe area, with the bottom raised to the top of the keyboard: where the
+    /// controls go.
     ///
-    /// A safe-area edge whose inset band contains a reported obstruction is a sensor housing (on the
-    /// iPhone Duo outer screen the camera sits in one corner but the inset runs along the whole edge):
-    /// that inset is given back and the obstruction itself is avoided instead. Without reported
-    /// obstructions (older systems) the safe area is used as is.
+    /// Reported obstructions describe the screen's hardware (camera, Dynamic Island, sensor strip).
+    /// When there are any, the insets along the top and the sides are given back: such an inset is
+    /// either the housing itself (avoided as the obstruction instead; on the iPhone Duo outer screen
+    /// the camera sits in one corner but the inset runs along the whole edge) or the padding iOS
+    /// mirrors on the opposite side, with nothing behind it. The bottom inset is the home indicator, a
+    /// system gesture zone rather than hardware: it always stays. Without any reported obstruction
+    /// (older systems, or a launch where the system has not reported them) the safe area is kept as
+    /// is, since an inset may then hide hardware the layout knows nothing about.
     static func availableRect(_ input: Input) -> CGRect {
         let b = input.bounds.standardized
         guard b.origin.x.isFinite, b.origin.y.isFinite, b.width.isFinite, b.height.isFinite else { return .zero }
         func f(_ v: CGFloat) -> CGFloat { v.isFinite ? max(0, v) : 0 }
         let i = input.safeAreaInsets
-        let obstacles = validRects(input.obstructedRects)
-        func sensor(_ band: CGRect) -> Bool {
-            obstacles.contains { o in
-                let x = o.intersection(band)
-                return !x.isNull && x.width > 0 && x.height > 0
-            }
-        }
-        var top = f(i.top), left = f(i.left), bottom = f(i.bottom), right = f(i.right)
-        if top > 0 && sensor(CGRect(x: b.minX, y: b.minY, width: b.width, height: top)) { top = 0 }
-        if left > 0 && sensor(CGRect(x: b.minX, y: b.minY, width: left, height: b.height)) { left = 0 }
-        if right > 0 && sensor(CGRect(x: b.maxX - right, y: b.minY, width: right, height: b.height)) { right = 0 }
-        if bottom > 0 && sensor(CGRect(x: b.minX, y: b.maxY - bottom, width: b.width, height: bottom)) { bottom = 0 }
-        bottom = max(bottom, f(input.keyboardHeight))
+        let reported = !validRects(input.obstructedRects).isEmpty
+        let top = reported ? 0 : f(i.top), left = reported ? 0 : f(i.left), right = reported ? 0 : f(i.right)
+        let bottom = max(f(i.bottom), f(input.keyboardHeight))
         let w = max(0, b.width - left - right)
         let h = max(0, b.height - top - bottom)
         return CGRect(x: b.minX + left, y: b.minY + top, width: w, height: h)
+    }
+
+    /// `availableRect(_:)` reaching down over the home indicator to the keyboard or the screen's bottom
+    /// edge: where the fitted desktop may go. The home indicator is drawn over the picture's bottom
+    /// edge rather than hiding it, so the desktop only goes there when that makes it larger.
+    static func pictureRect(_ input: Input) -> CGRect {
+        var r = availableRect(input)
+        let b = input.bounds.standardized
+        guard r.width > 0, b.maxY.isFinite else { return r }
+        let keyboard = input.keyboardHeight.isFinite ? max(0, input.keyboardHeight) : 0
+        r.size.height = max(r.height, b.maxY - keyboard - r.minY)
+        return r
     }
 
     static func aspectFit(_ aspect: CGFloat, in size: CGSize) -> CGSize {
