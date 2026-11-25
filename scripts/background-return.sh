@@ -8,48 +8,28 @@
 #
 # Environment: BACKGROUND_NO_BUILD=1 reuses the last Debug build, BACKGROUND_STAY (seconds in the
 # background, default 3), BACKGROUND_KEEP_BOOTED=1 leaves the simulator running.
-# Files: build/background-return/ (screenshots, app and server logs).
+# Files: build/background-return/ (screenshots, event log, app and server logs).
 set -u
 cd "$(dirname "$0")/.."
+source scripts/lib.sh
 STATE=build/background-return
-BUNDLE=com.lanjunq.duovnc
 mkdir -p $STATE
-rm -f $STATE/*.png(N)
 
-UDID=""
-SERVER_PID=""
-cleanup() {
-  [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2> /dev/null
-  if [ -n "$UDID" ]; then
-    xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
-    [ "${BACKGROUND_KEEP_BOOTED:-0}" = 1 ] || zsh scripts/sim.sh shutdown
-  fi
-}
-trap cleanup EXIT
+trap 'lib_cleanup ${BACKGROUND_KEEP_BOOTED:-0}' EXIT
 trap 'exit 2' INT TERM
 die() { echo "background-return: $*" >&2; exit 2; }
 
-swift build --product rfbmock > $STATE/rfbmock-build.log 2>&1 || { cat $STATE/rfbmock-build.log; die "rfbmock build failed"; }
-RFBMOCK="$(swift build --show-bin-path)/rfbmock"
-UDID=$(zsh scripts/sim.sh boot) || die "cannot boot the simulator"
+sim_claim || exit 2
+rm -f $STATE/*.png(N) $STATE/events.jsonl
+rfbmock_build $STATE || die "cannot build rfbmock"
+sim_boot || die "cannot boot the simulator"
 if [ "${BACKGROUND_NO_BUILD:-0}" != 1 ]; then
   echo "building the Debug app"
-  xcodegen generate > /dev/null || die "xcodegen failed"
-  xcodebuild -project DuoVNC.xcodeproj -scheme DuoVNC -configuration Debug -destination "id=$UDID" \
-    -derivedDataPath build/DerivedData build > $STATE/xcodebuild.log 2>&1 \
-    || { grep -E 'error' $STATE/xcodebuild.log; die "app build failed (log: $STATE/xcodebuild.log)"; }
+  app_build Debug $STATE/xcodebuild.log || die "cannot build the app"
 fi
-xcrun simctl install "$UDID" build/DerivedData/Build/Products/Debug-iphonesimulator/DuoVNC.app || die "install failed"
+app_install Debug || die "cannot install the app"
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
-
-PASS=$(openssl rand -hex 4)
-# rfbmock picks its own port (--port 0): a port chosen here could be taken before rfbmock binds it.
-RFBMOCK_VNC_PASSWORD=$PASS "$RFBMOCK" serve --port 0 --cursor-before-picture > $STATE/rfbmock.log 2>&1 &
-SERVER_PID=$!
-for i in {1..300}; do grep -q serving $STATE/rfbmock.log 2> /dev/null && break; sleep 0.1; done
-grep -q serving $STATE/rfbmock.log || { cat $STATE/rfbmock.log; die "rfbmock did not start"; }
-PORT=$(sed -nE 's/.*serving .* on 127\.0\.0\.1:([0-9]+) .*/\1/p' $STATE/rfbmock.log | head -1)
-[ -n "$PORT" ] || { cat $STATE/rfbmock.log; die "cannot read rfbmock's port"; }
+rfbmock_start $STATE $STATE/events.jsonl --cursor-before-picture || die "cannot start rfbmock"
 
 # Waits up to 30 s, from time $2, for the app (process $APP_PID) to report its overlay gone (the Debug
 # build logs "DuoVNC overlay none" when it believes the desktop is live), then checks a screenshot of
@@ -74,8 +54,7 @@ check_picture() {
 }
 
 SINCE=$(date '+%Y-%m-%d %H:%M:%S')
-APP_PID=$(SIMCTL_CHILD_DUOVNC_AUTO_HOST=127.0.0.1 SIMCTL_CHILD_DUOVNC_AUTO_PORT=$PORT SIMCTL_CHILD_DUOVNC_AUTO_VNC_PASS=$PASS \
-  xcrun simctl launch --stdout="$PWD/$STATE/app.log" --stderr="$PWD/$STATE/app.log" "$UDID" $BUNDLE | awk '{ print $NF }') \
+APP_PID=$(xcrun simctl launch --stdout="$PWD/$STATE/app.log" --stderr="$PWD/$STATE/app.log" "$UDID" $BUNDLE | awk '{ print $NF }') \
   || die "launch failed"
 [ -n "$APP_PID" ] || die "launch failed"
 check_picture connect "$SINCE" || exit 1

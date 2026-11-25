@@ -1,5 +1,6 @@
 # Shared steps of the simulator scripts (oracle.sh, gesture-regression.sh, perf.sh,
-# screenshot-matrix.sh). Source it from the repo root: `source scripts/lib.sh`.
+# screenshot-matrix.sh, background-release.sh, background-return.sh). Source it from the repo root:
+# `source scripts/lib.sh`.
 #
 #   sim_claim [PID]       take this worktree's simulator, or stop with a clear message if another run
 #                         holds it (one run per worktree at a time; other worktrees have their own)
@@ -7,9 +8,10 @@
 #   app_build CONFIG LOG  xcodegen + xcodebuild CONFIG for $UDID into build/DerivedData
 #   app_install CONFIG    install that build on $UDID
 #   rfbmock_build DIR [release]   sets RFBMOCK to the binary (build log in DIR)
-#   rfbmock_start DIR EVENTS      serve on a free port with a throwaway VNC password; sets
-#                         RFBMOCK_PID and RFBMOCK_PORT and exports the SIMCTL_CHILD_DUOVNC_AUTO_* variables
-#                         so the next `simctl launch` auto-connects to it
+#   rfbmock_start DIR EVENTS [SERVE_ARGS...]   serve on a free port with a throwaway VNC password
+#                         (extra `rfbmock serve` options after EVENTS); sets RFBMOCK_PID and RFBMOCK_PORT and
+#                         exports the SIMCTL_CHILD_DUOVNC_AUTO_* variables so the next `simctl launch`
+#                         auto-connects to it
 #   lib_cleanup [KEEP_BOOTED]     stop that rfbmock, terminate the app, shut the simulator down
 #                         unless KEEP_BOOTED is 1, release the claim
 #
@@ -76,22 +78,40 @@ rfbmock_build() {
 
 # rfbmock picks a free port itself and prints it. (Picking one here and handing it over raced with the
 # simulator's own connections, which could take the port in between: the listener then waited forever.)
+# rfbmock writes "starting" when its code begins to run and one line per listener state change, and
+# this function stamps the launch time into the log, so a slow start shows which part was slow:
+# launch -> starting (the process itself) or starting -> ready (the listener). If rfbmock dies or
+# does not print "serving" within 60 s, it is stopped and started once more.
 rfbmock_start() {
-  local dir=$1 events=$2 pass i
+  local dir=$1 events=$2 pass attempt i
+  shift 2
   pass=$(openssl rand -hex 4)
-  RFBMOCK_VNC_PASSWORD=$pass nohup "$RFBMOCK" serve --port 0 --events "$events" > $dir/rfbmock.log 2>&1 &!
-  RFBMOCK_PID=$!
-  for i in {1..300}; do
-    grep -q serving $dir/rfbmock.log 2> /dev/null && break
-    kill -0 $RFBMOCK_PID 2> /dev/null || break
-    sleep 0.1
+  : > $dir/rfbmock.log
+  for attempt in 1 2; do
+    echo "lib: launching rfbmock at $(date '+%H:%M:%S') (attempt $attempt)" >> $dir/rfbmock.log
+    RFBMOCK_VNC_PASSWORD=$pass nohup "$RFBMOCK" serve --port 0 --events "$events" "$@" >> $dir/rfbmock.log 2>&1 &!
+    RFBMOCK_PID=$!
+    for i in {1..600}; do
+      grep -q 'rfbmock: serving' $dir/rfbmock.log 2> /dev/null && break
+      kill -0 $RFBMOCK_PID 2> /dev/null || break
+      sleep 0.1
+    done
+    RFBMOCK_PORT=$(sed -nE 's/.*serving .* on 127\.0\.0\.1:([0-9]+) .*/\1/p' $dir/rfbmock.log | head -1)
+    [ -n "$RFBMOCK_PORT" ] && break
+    if kill -0 $RFBMOCK_PID 2> /dev/null; then
+      echo "lib: still not listening after 60 s at $(date '+%H:%M:%S'); stopping rfbmock" >> $dir/rfbmock.log
+      kill $RFBMOCK_PID 2> /dev/null
+    else
+      echo "lib: rfbmock exited at $(date '+%H:%M:%S')" >> $dir/rfbmock.log
+    fi
+    RFBMOCK_PID=""
   done
-  RFBMOCK_PORT=$(sed -nE 's/.*serving .* on 127\.0\.0\.1:([0-9]+) .*/\1/p' $dir/rfbmock.log | head -1)
   if [ -z "$RFBMOCK_PORT" ]; then
     cat $dir/rfbmock.log >&2
-    echo "rfbmock did not start within 30 s (log: $dir/rfbmock.log)" >&2
+    echo "rfbmock did not start, twice (log: $dir/rfbmock.log)" >&2
     return 1
   fi
+  [ $attempt = 1 ] || echo "rfbmock started on the second attempt (log: $dir/rfbmock.log)" >&2
   export SIMCTL_CHILD_DUOVNC_AUTO_HOST=127.0.0.1 SIMCTL_CHILD_DUOVNC_AUTO_PORT=$RFBMOCK_PORT \
     SIMCTL_CHILD_DUOVNC_AUTO_VNC_PASS=$pass
 }

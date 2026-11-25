@@ -122,7 +122,8 @@ zsh scripts/oracle.sh down
 
 `ORACLE_SIM` picks another simulator by name; the port is no longer fixed (`ORACLE_PORT` is gone),
 `up` prints it. From `up` to `down` the worktree's simulator is claimed: `gesture-regression.sh`,
-`perf.sh sim` and `screenshot-matrix.sh` in the same worktree refuse to start until `down` (one run per
+`perf.sh sim`, `screenshot-matrix.sh` and the two `background-*.sh` checks in the same worktree refuse
+to start until `down` (one run per
 worktree at a time; the shared steps live in `scripts/lib.sh`). Standalone server: `swift run rfbmock
 serve [--port N] [--events PATH] [--bind ADDR]` (binds 127.0.0.1 unless told otherwise; set `RFBMOCK_VNC_PASSWORD` to
 require a VNC password). `--stall-greeting MS`, `--stall-login MS` and `--stall-picture MS` pause every

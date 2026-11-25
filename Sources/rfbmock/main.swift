@@ -46,6 +46,14 @@ func fail(_ message: String, code: Int32 = 2) -> Never {
     exit(code)
 }
 
+/// A timestamped progress line on stderr (serve's start-up steps), for telling a slow launch from a
+/// slow listener when a script waits for the "serving" line.
+func logToStderr(_ message: String) {
+    let f = DateFormatter()
+    f.dateFormat = "HH:mm:ss.SSS"
+    FileHandle.standardError.write(Data("rfbmock: \(message) at \(f.string(from: Date()))\n".utf8))
+}
+
 var args: [String] = Array(CommandLine.arguments.dropFirst())
 guard let command = args.first else { fail(usage) }
 args.removeFirst()
@@ -88,6 +96,7 @@ func loadScenarios(_ path: String) -> GestureScenarioFile {
 
 switch command {
 case "serve":
+    logToStderr("starting")
     let portText: String = takeOption("--port") ?? "5999"
     guard let port = UInt16(portText) else { fail("--port needs a port number (0 = any free port)") }
     let bind: String = takeOption("--bind") ?? "127.0.0.1"
@@ -116,6 +125,7 @@ case "serve":
     let sink: EventLogWriter? = writer
     configuration.eventObserver = { event in sink?.record(event) }
     let listener = MockRFBListener(server: MockRFBServer(configuration: configuration))
+    listener.stateObserver = { state in logToStderr("listener \(state)") }
     let auth: String = configuration.security == .none ? "no authentication" : "VNC password"
     Task {
         do {

@@ -11,6 +11,11 @@ public final class MockRFBListener: @unchecked Sendable {
     private var _port: UInt16?
     private var streams: [ObjectIdentifier: NWConnectionStream] = [:]
 
+    /// Called with every state the listener passes through (`setup`, `waiting(...)`, `ready`, ...),
+    /// on the listener's queue. Set before `start`; rfbmock logs them so a slow start can be told apart
+    /// from a slow process launch.
+    public var stateObserver: (@Sendable (String) -> Void)?
+
     public init(server: MockRFBServer) {
         self.server = server
     }
@@ -39,8 +44,10 @@ public final class MockRFBListener: @unchecked Sendable {
             func claim() -> Bool { lock.withLock { if done { return false }; done = true; return true } }
         }
         let once = Once()
+        let observer = stateObserver
         let bound: UInt16 = try await withCheckedThrowingContinuation { (c: CheckedContinuation<UInt16, Error>) in
             l.stateUpdateHandler = { state in
+                observer?("\(state)")
                 switch state {
                 case .ready:
                     if once.claim() { c.resume(returning: l.port?.rawValue ?? 0) }

@@ -10,24 +10,17 @@
 # simulator running. Files: build/background-release/ (scenario, event log, app and server logs).
 set -u
 cd "$(dirname "$0")/.."
+source scripts/lib.sh
 STATE=build/background-release
-BUNDLE=com.lanjunq.duovnc
 EVENTS=$STATE/events.jsonl
 mkdir -p $STATE
-rm -f $EVENTS
 
-UDID=""
-SERVER_PID=""
-cleanup() {
-  [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2> /dev/null
-  if [ -n "$UDID" ]; then
-    xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
-    [ "${BACKGROUND_KEEP_BOOTED:-0}" = 1 ] || zsh scripts/sim.sh shutdown
-  fi
-}
-trap cleanup EXIT
+trap 'lib_cleanup ${BACKGROUND_KEEP_BOOTED:-0}' EXIT
 trap 'exit 2' INT TERM
 die() { echo "background-release: $*" >&2; exit 2; }
+
+sim_claim || exit 2
+rm -f $EVENTS
 
 # A tap, then a touch that drags slowly for 10 s: the app goes to the background in the middle of it.
 cat > $STATE/scenario.json <<'EOF'
@@ -37,32 +30,20 @@ cat > $STATE/scenario.json <<'EOF'
   "expect": [["released"]]}]}
 EOF
 
-swift build --product rfbmock > $STATE/rfbmock-build.log 2>&1 || { cat $STATE/rfbmock-build.log; die "rfbmock build failed"; }
-RFBMOCK="$(swift build --show-bin-path)/rfbmock"
+rfbmock_build $STATE || die "cannot build rfbmock"
 "$RFBMOCK" gestures expand $STATE/scenario.json > $STATE/playback.json || die "cannot expand the scenario"
-UDID=$(zsh scripts/sim.sh boot) || die "cannot boot the simulator"
+sim_boot || die "cannot boot the simulator"
 if [ "${BACKGROUND_NO_BUILD:-0}" != 1 ]; then
   echo "building the Debug app"
-  xcodegen generate > /dev/null || die "xcodegen failed"
-  xcodebuild -project DuoVNC.xcodeproj -scheme DuoVNC -configuration Debug -destination "id=$UDID" \
-    -derivedDataPath build/DerivedData build > $STATE/xcodebuild.log 2>&1 \
-    || { grep -E 'error' $STATE/xcodebuild.log; die "app build failed (log: $STATE/xcodebuild.log)"; }
+  app_build Debug $STATE/xcodebuild.log || die "cannot build the app"
 fi
-xcrun simctl install "$UDID" build/DerivedData/Build/Products/Debug-iphonesimulator/DuoVNC.app || die "install failed"
+app_install Debug || die "cannot install the app"
 xcrun simctl terminate "$UDID" $BUNDLE > /dev/null 2>&1
 DATA=$(xcrun simctl get_app_container "$UDID" $BUNDLE data) || die "no app data container"
 mkdir -p "$DATA/tmp"
 cp $STATE/playback.json "$DATA/tmp/background-release-playback.json"
 
-PASS=$(openssl rand -hex 4)
-RFBMOCK_VNC_PASSWORD=$PASS "$RFBMOCK" serve --port 0 --events $EVENTS > $STATE/rfbmock.log 2>&1 &
-SERVER_PID=$!
-for i in {1..300}; do grep -q serving $STATE/rfbmock.log 2> /dev/null && break; sleep 0.1; done
-grep -q serving $STATE/rfbmock.log || { cat $STATE/rfbmock.log; die "rfbmock did not start"; }
-PORT=$(sed -nE 's/.* on 127\.0\.0\.1:([0-9]+) .*/\1/p' $STATE/rfbmock.log | head -1)
-[ -n "$PORT" ] || { cat $STATE/rfbmock.log; die "cannot read rfbmock's port"; }
-
-SIMCTL_CHILD_DUOVNC_AUTO_HOST=127.0.0.1 SIMCTL_CHILD_DUOVNC_AUTO_PORT=$PORT SIMCTL_CHILD_DUOVNC_AUTO_VNC_PASS=$PASS \
+rfbmock_start $STATE $EVENTS || die "cannot start rfbmock"
 SIMCTL_CHILD_DUOVNC_GESTURE_SCRIPT="$DATA/tmp/background-release-playback.json" \
   xcrun simctl launch --stdout="$PWD/$STATE/app.log" --stderr="$PWD/$STATE/app.log" "$UDID" $BUNDLE \
   -DuoVNCOrientation portrait > /dev/null || die "launch failed"
