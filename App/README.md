@@ -78,7 +78,10 @@ labelled overview image (usage at the top of the script).
 Two more Debug-only launch arguments serve those scripts: `-DuoVNCOrientation portrait|landscape` asks
 for that interface orientation (simctl cannot rotate the simulator), and `-DuoVNCLayoutLog` prints each
 distinct session layout (bounds, scale, safe area, fold and camera regions, desktop and toolbar frames)
-to stdout, which `simctl launch --stdout=<file>` captures.
+to stdout, which `simctl launch --stdout=<file>` captures. Debug builds also write every distinct layout
+line to the unified log, so a run started by the iOS Simulator control tool (which passes no launch
+arguments) can be read back with `xcrun simctl spawn <simulator> log show --last 5m --predicate
+'eventMessage CONTAINS "DuoVNC layout"'`.
 
 Debug builds can also connect straight to a server without touching the screen, which is useful in the
 simulator: launch with the environment variables `DUOVNC_AUTO_HOST`, `DUOVNC_AUTO_USER`,

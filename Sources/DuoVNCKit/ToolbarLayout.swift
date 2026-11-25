@@ -3,12 +3,15 @@ import CoreGraphics
 
 /// Places the session toolbar's buttons inside `LayoutEngine.Output.toolbarFrame`.
 ///
-/// The toolbar is split into lanes (rows for a bottom bar, columns for a side bar). Each lane is cut
-/// into segments around the keep-out rects (the fold crossing the bar). Items keep their visual order
-/// and are spread over the segments in reading order; an item's length is proportional to its weight.
-/// The fewest lanes that fit every item are used (each unit of weight needs `minItemLength`); if even
-/// the maximum number of lanes is not enough, items with the largest `priority` value are hidden first
-/// (the app shows those in an overflow menu).
+/// The toolbar is split into lanes (rows for a bottom bar, columns for a side bar), packed against the
+/// outer edge (where the thumbs are) and kept `endMargin` away from both ends of the bar (rounded screen
+/// corners). Each lane is cut into segments around the keep-out rects (the fold crossing the bar).
+/// Items keep their visual order and are spread over the segments in reading order; an item's length
+/// is proportional to its weight. The fewest lanes in which every unit of weight gets
+/// `preferredItemLength` are used; if no lane count allows that, the fewest lanes in which every unit
+/// gets `minItemLength`; if even the maximum number of lanes is not enough, items with the largest
+/// `priority` value are hidden first (the app shows those in an overflow menu). `band` is the part of
+/// the bar the lanes occupy; the rest of the bar is free (`SessionLayout` turns it into touchpad).
 public enum ToolbarLayout {
     public struct Item: Equatable, Sendable {
         public var id: String
@@ -31,39 +34,60 @@ public enum ToolbarLayout {
         public var hidden: [String]
         /// Number of lanes used.
         public var lanes: Int
+        /// The rect the lanes occupy (all lanes, full length), in the toolbar frame's coordinate space;
+        /// `.zero` when nothing is placed.
+        public var band: CGRect = .zero
     }
 
     public static func layout(items: [Item], in frame: CGRect, axis: LayoutEngine.ToolbarAxis,
                               keepOut: [CGRect] = [], minItemLength: CGFloat = 44,
-                              minLaneThickness: CGFloat = 44, maxLaneThickness: CGFloat = 72,
-                              maxLanes: Int = 6, spacing: CGFloat = 4, inset: CGFloat = 4) -> Placement {
+                              preferredItemLength: CGFloat = 56,
+                              minLaneThickness: CGFloat = 44, maxLaneThickness: CGFloat = 64,
+                              maxLanes: Int = 6, spacing: CGFloat = 4, inset: CGFloat = 4,
+                              endMargin: CGFloat = 12) -> Placement {
         let allIDs = items.map { $0.id }
         let f = frame.standardized
         guard !items.isEmpty, f.width.isFinite, f.height.isFinite, f.origin.x.isFinite, f.origin.y.isFinite else {
             return Placement(frames: [:], hidden: allIDs, lanes: 0)
         }
-        let content = f.insetBy(dx: inset, dy: inset)
+        let end = max(0, endMargin.isFinite ? endMargin : 0)
+        let content = axis == .bottom
+            ? f.insetBy(dx: inset + end, dy: inset)
+            : f.insetBy(dx: inset, dy: inset + end)
         guard !content.isNull, content.width > 0, content.height > 0 else {
             return Placement(frames: [:], hidden: allIDs, lanes: 0)
         }
         let thickness = axis == .bottom ? content.height : content.width
-        let unit = max(1, minItemLength)
+        let minUnit = max(1, minItemLength)
         let laneMin = max(1, minLaneThickness)
         let possibleLanes = max(1, min(max(1, maxLanes), Int(((thickness + spacing) / (laneMin + spacing)).rounded(.down))))
 
         let totalWeight = items.reduce(0) { $0 + $1.weight }
         var chosenLanes = possibleLanes
         var chosenSegments: [CGRect] = []
-        for k in 1...possibleLanes {
-            let segs = segments(lanes: k, content: content, axis: axis, keepOut: keepOut,
-                                spacing: spacing, minLength: unit, maxLaneThickness: maxLaneThickness)
-            let cap = segs.reduce(0) { $0 + capacity(of: $1, axis: axis, unit: unit, spacing: spacing) }
-            if cap >= totalWeight || k == possibleLanes {
-                chosenLanes = k
-                chosenSegments = segs
-                break
+        var unit = minUnit
+        var found = false
+        // Comfortable length first, then the minimum.
+        for candidate in [max(minUnit, preferredItemLength.isFinite ? preferredItemLength : minUnit), minUnit] where !found {
+            for k in 1...possibleLanes {
+                let segs = segments(lanes: k, content: content, axis: axis, keepOut: keepOut,
+                                    spacing: spacing, minLength: candidate, maxLaneThickness: maxLaneThickness)
+                let cap = segs.reduce(0) { $0 + capacity(of: $1, axis: axis, unit: candidate, spacing: spacing) }
+                if cap >= totalWeight {
+                    chosenLanes = k
+                    chosenSegments = segs
+                    unit = candidate
+                    found = true
+                    break
+                }
             }
         }
+        if !found {
+            chosenSegments = segments(lanes: possibleLanes, content: content, axis: axis, keepOut: keepOut,
+                                      spacing: spacing, minLength: minUnit, maxLaneThickness: maxLaneThickness)
+        }
+        let band = laneRects(lanes: chosenLanes, content: content, axis: axis, spacing: spacing,
+                             maxLaneThickness: maxLaneThickness).reduce(CGRect.null) { $0.union($1) }
 
         // Drop items by priority until everything can be distributed.
         var visible = items
@@ -71,7 +95,7 @@ public enum ToolbarLayout {
         while !visible.isEmpty {
             if let frames = distribute(visible, segments: chosenSegments, axis: axis, unit: unit, spacing: spacing) {
                 let hiddenOrdered = allIDs.filter { hidden.contains($0) }
-                return Placement(frames: frames, hidden: hiddenOrdered, lanes: chosenLanes)
+                return Placement(frames: frames, hidden: hiddenOrdered, lanes: chosenLanes, band: band.isNull ? .zero : band)
             }
             // Remove the least important item (highest priority value; the later one on ties).
             var worst = 0
@@ -79,7 +103,7 @@ public enum ToolbarLayout {
             hidden.insert(visible[worst].id)
             visible.remove(at: worst)
         }
-        return Placement(frames: [:], hidden: allIDs, lanes: chosenLanes)
+        return Placement(frames: [:], hidden: allIDs, lanes: chosenLanes, band: .zero)
     }
 
     // MARK: Internals
@@ -90,19 +114,28 @@ public enum ToolbarLayout {
     }
 
     /// Lanes packed toward the outer edge (bottom of a bottom bar, right of a side bar), each cut around keep-outs.
-    static func segments(lanes k: Int, content: CGRect, axis: LayoutEngine.ToolbarAxis, keepOut: [CGRect],
-                         spacing: CGFloat, minLength: CGFloat, maxLaneThickness: CGFloat) -> [CGRect] {
+    static func laneRects(lanes k: Int, content: CGRect, axis: LayoutEngine.ToolbarAxis, spacing: CGFloat,
+                          maxLaneThickness: CGFloat) -> [CGRect] {
+        guard k > 0 else { return [] }
         let thickness = axis == .bottom ? content.height : content.width
         let laneT = min(max(1, maxLaneThickness), (thickness - spacing * CGFloat(k - 1)) / CGFloat(k))
         guard laneT > 0 else { return [] }
         let used = laneT * CGFloat(k) + spacing * CGFloat(k - 1)
         let start = (axis == .bottom ? content.minY : content.minX) + (thickness - used)
-        var out: [CGRect] = []
-        for lane in 0..<k {
+        return (0..<k).map { lane in
             let p = start + CGFloat(lane) * (laneT + spacing)
-            let laneRect: CGRect = axis == .bottom
+            return axis == .bottom
                 ? CGRect(x: content.minX, y: p, width: content.width, height: laneT)
                 : CGRect(x: p, y: content.minY, width: laneT, height: content.height)
+        }
+    }
+
+    /// The lanes of `laneRects`, each cut into segments around keep-outs.
+    static func segments(lanes k: Int, content: CGRect, axis: LayoutEngine.ToolbarAxis, keepOut: [CGRect],
+                         spacing: CGFloat, minLength: CGFloat, maxLaneThickness: CGFloat) -> [CGRect] {
+        var out: [CGRect] = []
+        for laneRect in laneRects(lanes: k, content: content, axis: axis, spacing: spacing,
+                                  maxLaneThickness: maxLaneThickness) {
             // Blocked intervals along the lane's length axis.
             var blocked: [(CGFloat, CGFloat)] = []
             for r in keepOut {

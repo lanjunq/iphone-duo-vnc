@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import DuoVNCKit
 import DuoVNCSession
 import RFBCore
@@ -174,6 +175,7 @@ struct HostListView: View {
                 Text(model.errorMessage ?? "")
             }
         }
+        .modifier(FoldAvoiding())
     }
 
     private var policyPromptShown: Binding<Bool> {
@@ -239,5 +241,74 @@ private struct HostRow: View {
             auth = "VNC 密码"
         }
         return "\(host.host)\(port) · \(auth)"
+    }
+}
+
+/// Keeps the host list off the iPhone Duo fold while the device is partly folded: the list moves to
+/// the side of the fold that `LayoutEngine.foldFreeRect` picks and the other side stays empty. Without
+/// a fold nothing changes.
+private struct FoldAvoiding: ViewModifier {
+    @State private var insets: EdgeInsets = EdgeInsets()
+
+    func body(content: Content) -> some View {
+        content
+            .padding(insets)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(FoldProbe { (bounds: CGRect, divisions: [CGRect]) in
+                let free: CGRect = LayoutEngine.foldFreeRect(in: bounds, divisions: divisions)
+                let next: EdgeInsets = EdgeInsets(top: free.minY - bounds.minY, leading: free.minX - bounds.minX,
+                                                  bottom: bounds.maxY - free.maxY, trailing: bounds.maxX - free.maxX)
+                if next != insets {
+                    insets = next
+                }
+            })
+    }
+}
+
+/// Reports its bounds and the fold regions crossing it (see `DuoHardware`).
+private struct FoldProbe: UIViewRepresentable {
+    let onChange: (CGRect, [CGRect]) -> Void
+
+    func makeUIView(context: Context) -> FoldProbeView {
+        let view: FoldProbeView = FoldProbeView(frame: .zero)
+        view.isUserInteractionEnabled = false
+        view.onChange = onChange
+        return view
+    }
+
+    func updateUIView(_ uiView: FoldProbeView, context: Context) {
+        uiView.onChange = onChange
+    }
+}
+
+/// Reads the reserved regions in `updateConstraints()`, which UIKit re-runs when they change, and again
+/// after every layout pass (rotation changes the bounds).
+final class FoldProbeView: UIView {
+    var onChange: ((CGRect, [CGRect]) -> Void)?
+    private var lastBounds: CGRect = .null
+    private var lastDivisions: [CGRect] = []
+
+    override class var requiresConstraintBasedLayout: Bool { true }
+
+    override func updateConstraints() {
+        report()
+        super.updateConstraints()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        report()
+    }
+
+    private func report() {
+        let divisions: [CGRect] = DuoHardware.reservedRegions(in: self).divisions
+        guard bounds != lastBounds || divisions != lastDivisions else { return }
+        lastBounds = bounds
+        lastDivisions = divisions
+        let current: CGRect = bounds
+        // Outside the SwiftUI update pass that may be running now.
+        DispatchQueue.main.async { [weak self] in
+            self?.onChange?(current, divisions)
+        }
     }
 }

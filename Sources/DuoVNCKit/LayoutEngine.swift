@@ -20,6 +20,9 @@ public struct LayoutInsets: Equatable, Sendable {
 public enum LayoutEngine {
     /// Minimum toolbar thickness in points.
     public static let minimumToolbarThickness: CGFloat = 56
+    /// Placements whose desktop area is within this fraction of the largest one count as about equal;
+    /// among those, the one that shows the most toolbar buttons wins (see `place`).
+    public static let nearlyEqualDesktopFraction: CGFloat = 0.10
 
     public enum ToolbarAxis: Equatable, Sendable {
         /// Horizontal bar below the desktop (leftover space is vertical).
@@ -58,68 +61,182 @@ public enum LayoutEngine {
         public var toolbarKeepOutRects: [CGRect]
         /// Size the remote screen occupies inside `desktopFrame` when fitted (for diagnostics/tests).
         public var fittedContentSize: CGSize
+        /// The area the session screen may use (see `availableRect(_:)`), in container coordinates.
+        public var availableRect: CGRect = .zero
     }
 
     /// Computes the layout.
     ///
-    /// Rules: the usable area is the bounds minus the safe area, with the bottom raised to the top of
-    /// the keyboard. For each axis the remote screen is aspect-fitted into the usable area minus a
-    /// minimum-thickness toolbar; the axis that gives the larger fitted desktop wins (ties → bottom).
-    /// The desktop frame is exactly as large as the fitted content along the toolbar axis (rounded
-    /// down to whole points), so the toolbar absorbs all leftover space — no black bars on that axis.
-    public static func layout(_ input: Input) -> Output {
-        let usable = usableRect(input)
-        let aspect = (input.remoteAspectRatio.isFinite && input.remoteAspectRatio > 0) ? input.remoteAspectRatio : 16.0 / 9.0
-        let minT = minimumToolbarThickness
-
-        // Candidate: bottom bar.
-        let bAvailH = max(0, usable.height - minT)
-        let bContent = aspectFit(aspect, in: CGSize(width: usable.width, height: bAvailH))
-        // Candidate: side bar.
-        let sAvailW = max(0, usable.width - minT)
-        let sContent = aspectFit(aspect, in: CGSize(width: sAvailW, height: usable.height))
-
-        let bArea = bContent.width * bContent.height
-        let sArea = sContent.width * sContent.height
-        let axis: ToolbarAxis = (sArea > bArea + 0.5) ? .side : .bottom
-
-        var desktop: CGRect
-        var toolbar: CGRect
-        let content: CGSize
-        switch axis {
-        case .bottom:
-            content = bContent
-            let h = floor(bContent.height)
-            desktop = CGRect(x: usable.minX, y: usable.minY, width: usable.width, height: h)
-            toolbar = CGRect(x: usable.minX, y: usable.minY + h, width: usable.width, height: max(0, usable.height - h))
-        case .side:
-            content = sContent
-            let w = floor(sContent.width)
-            desktop = CGRect(x: usable.minX, y: usable.minY, width: w, height: usable.height)
-            toolbar = CGRect(x: usable.minX + w, y: usable.minY, width: max(0, usable.width - w), height: usable.height)
-        }
-        desktop = desktop.standardized
-        toolbar = toolbar.standardized
-        let keepOut = input.obstructedRects.compactMap { r -> CGRect? in
-            guard r.origin.x.isFinite, r.origin.y.isFinite, r.width.isFinite, r.height.isFinite else { return nil }
-            let i = r.standardized.intersection(toolbar)
-            return (i.isNull || i.isEmpty) ? nil : i
-        }
-        return Output(desktopFrame: desktop, toolbarFrame: toolbar, axis: axis,
-                      toolbarKeepOutRects: keepOut, fittedContentSize: content)
+    /// Rules: the available area is the bounds minus the safe area (see `availableRect(_:)`), with the
+    /// bottom raised to the top of the keyboard. The remote screen is aspect-fitted next to a
+    /// minimum-thickness toolbar, either above a bottom bar or beside a side bar, and never over an
+    /// obstruction (camera); the placement that gives the larger fitted desktop wins (ties → bottom,
+    /// then the earliest position). With `items`, a placement whose desktop is less than
+    /// `nearlyEqualDesktopFraction` smaller than the largest wins instead if it shows more buttons. The desktop frame is exactly as large as the fitted content along
+    /// the toolbar axis (rounded down to whole points), so the toolbar absorbs all leftover space on
+    /// that side — no black bars there.
+    public static func layout(_ input: Input, items: [ToolbarLayout.Item]? = nil) -> Output {
+        layout(input, extraObstacles: [], items: items)
     }
 
-    static func usableRect(_ input: Input) -> CGRect {
+    static func layout(_ input: Input, extraObstacles: [CGRect], items: [ToolbarLayout.Item]?) -> Output {
+        let area = availableRect(input)
+        let obstacles = validRects(input.obstructedRects) + validRects(extraObstacles)
+        let p = place(in: area, obstacles: obstacles, aspect: aspectRatio(input), minToolbar: minimumToolbarThickness,
+                      items: items)
+        return Output(desktopFrame: p.desktop, toolbarFrame: p.toolbar, axis: p.axis,
+                      toolbarKeepOutRects: clip(obstacles, to: p.toolbar), fittedContentSize: p.content,
+                      availableRect: area)
+    }
+
+    struct Placement {
+        var desktop: CGRect
+        var toolbar: CGRect
+        var axis: ToolbarAxis
+        var content: CGSize
+    }
+
+    /// Places the desktop and a toolbar of at least `minToolbar` inside `area`, avoiding `obstacles`.
+    ///
+    /// Bottom bar: the desktop starts at the top of `area` or just below an obstacle, and takes the
+    /// widest horizontal span free of obstacles at that height. Side bar: the same along the other axis.
+    /// The candidate with the largest fitted desktop wins; the toolbar is everything on its far side.
+    /// With `items`: among the candidates whose desktop is within `nearlyEqualDesktopFraction` of the
+    /// largest, the one whose toolbar shows the most items (`ToolbarLayout`) wins, then the larger desktop.
+    static func place(in area: CGRect, obstacles: [CGRect], aspect: CGFloat, minToolbar: CGFloat,
+                      items: [ToolbarLayout.Item]? = nil) -> Placement {
+        var candidates: [Placement] = []
+        func consider(_ p: Placement) { candidates.append(p) }
+        guard area.width > 0, area.height > 0 else {
+            return Placement(desktop: CGRect(origin: area.origin, size: .zero), toolbar: area, axis: .bottom, content: .zero)
+        }
+        // Bottom bar.
+        let tops = [area.minY] + obstacles.map { $0.maxY }.filter { $0 > area.minY && $0 < area.maxY }.sorted()
+        for y0 in tops {
+            let availH = area.maxY - y0 - minToolbar
+            guard availH > 0 else { continue }
+            let band = CGRect(x: area.minX, y: y0, width: area.width, height: availH)
+            for span in freeSpans(from: area.minX, to: area.maxX, blockers: obstacles.compactMap { overlap($0, band)?.horizontal }) {
+                let fit = aspectFit(aspect, in: CGSize(width: span.1 - span.0, height: availH))
+                let h = floor(fit.height)
+                let desktop = CGRect(x: span.0, y: y0, width: span.1 - span.0, height: h)
+                let toolbar = CGRect(x: area.minX, y: y0 + h, width: area.width, height: area.maxY - y0 - h)
+                consider(Placement(desktop: desktop, toolbar: toolbar, axis: .bottom, content: fit))
+            }
+        }
+        // Side bar (trailing).
+        let lefts = [area.minX] + obstacles.map { $0.maxX }.filter { $0 > area.minX && $0 < area.maxX }.sorted()
+        for x0 in lefts {
+            let availW = area.maxX - x0 - minToolbar
+            guard availW > 0 else { continue }
+            let band = CGRect(x: x0, y: area.minY, width: availW, height: area.height)
+            for span in freeSpans(from: area.minY, to: area.maxY, blockers: obstacles.compactMap { overlap($0, band)?.vertical }) {
+                let fit = aspectFit(aspect, in: CGSize(width: availW, height: span.1 - span.0))
+                let w = floor(fit.width)
+                let desktop = CGRect(x: x0, y: span.0, width: w, height: span.1 - span.0)
+                let toolbar = CGRect(x: x0 + w, y: area.minY, width: area.maxX - x0 - w, height: area.height)
+                consider(Placement(desktop: desktop, toolbar: toolbar, axis: .side, content: fit))
+            }
+        }
+        return choose(candidates, obstacles: obstacles, items: items)
+            ?? Placement(desktop: CGRect(origin: area.origin, size: .zero), toolbar: area, axis: .bottom, content: .zero)
+    }
+
+    /// Picks among `candidates` (in preference order) as described in `place`.
+    private static func choose(_ candidates: [Placement], obstacles: [CGRect], items: [ToolbarLayout.Item]?) -> Placement? {
+        func area(_ p: Placement) -> CGFloat { p.content.width * p.content.height }
+        // Largest desktop; earlier candidates win near-ties (bottom before side, earliest position first).
+        var largest: Placement? = nil
+        for p in candidates where largest == nil || area(p) > area(largest!) + 0.5 { largest = p }
+        guard let top = largest, let items = items, !items.isEmpty else { return largest }
+        func shown(_ p: Placement) -> Int {
+            let origin = p.toolbar.origin
+            let local = CGRect(origin: .zero, size: p.toolbar.size)
+            let keepOut = clip(obstacles, to: p.toolbar).map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
+            return ToolbarLayout.layout(items: items, in: local, axis: p.axis, keepOut: keepOut).frames.count
+        }
+        var best = top
+        var bestShown = shown(top)
+        let floorArea = area(top) * (1 - nearlyEqualDesktopFraction)
+        for p in candidates where area(p) >= floorArea {
+            let n = shown(p)
+            if n > bestShown || (n == bestShown && area(p) > area(best) + 0.5) {
+                best = p
+                bestShown = n
+            }
+        }
+        return best
+    }
+
+    /// The part of `r` inside `band` as x and y intervals, or nil when they do not overlap with a positive area.
+    private static func overlap(_ r: CGRect, _ band: CGRect) -> (horizontal: (CGFloat, CGFloat), vertical: (CGFloat, CGFloat))? {
+        let i = r.intersection(band)
+        guard !i.isNull, i.width > 0, i.height > 0 else { return nil }
+        return ((i.minX, i.maxX), (i.minY, i.maxY))
+    }
+
+    /// Intervals of [lo, hi] not covered by `blockers`.
+    private static func freeSpans(from lo: CGFloat, to hi: CGFloat, blockers: [(CGFloat, CGFloat)]) -> [(CGFloat, CGFloat)] {
+        var out: [(CGFloat, CGFloat)] = []
+        var cursor = lo
+        for b in blockers.sorted(by: { $0.0 < $1.0 }) {
+            if b.0 > cursor { out.append((cursor, min(b.0, hi))) }
+            cursor = max(cursor, b.1)
+            if cursor >= hi { break }
+        }
+        if cursor < hi { out.append((cursor, hi)) }
+        return out.filter { $0.1 > $0.0 }
+    }
+
+    static func aspectRatio(_ input: Input) -> CGFloat {
+        (input.remoteAspectRatio.isFinite && input.remoteAspectRatio > 0) ? input.remoteAspectRatio : 16.0 / 9.0
+    }
+
+    /// Finite, standardized, non-empty rects.
+    static func validRects(_ rects: [CGRect]) -> [CGRect] {
+        rects.compactMap { r -> CGRect? in
+            let s = r.standardized
+            guard s.origin.x.isFinite, s.origin.y.isFinite, s.width.isFinite, s.height.isFinite,
+                  s.width > 0, s.height > 0 else { return nil }
+            return s
+        }
+    }
+
+    /// The parts of `rects` that overlap `frame`.
+    static func clip(_ rects: [CGRect], to frame: CGRect) -> [CGRect] {
+        rects.compactMap { r -> CGRect? in
+            let i = r.intersection(frame)
+            return (i.isNull || i.isEmpty) ? nil : i
+        }
+    }
+
+    /// Bounds minus the safe area, with the bottom raised to the top of the keyboard.
+    ///
+    /// A safe-area edge whose inset band contains a reported obstruction is a sensor housing (on the
+    /// iPhone Duo outer screen the camera sits in one corner but the inset runs along the whole edge):
+    /// that inset is given back and the obstruction itself is avoided instead. Without reported
+    /// obstructions (older systems) the safe area is used as is.
+    static func availableRect(_ input: Input) -> CGRect {
         let b = input.bounds.standardized
         guard b.origin.x.isFinite, b.origin.y.isFinite, b.width.isFinite, b.height.isFinite else { return .zero }
         func f(_ v: CGFloat) -> CGFloat { v.isFinite ? max(0, v) : 0 }
         let i = input.safeAreaInsets
-        let bottom = max(f(i.bottom), f(input.keyboardHeight))
-        let x = b.minX + f(i.left)
-        let y = b.minY + f(i.top)
-        let w = max(0, b.width - f(i.left) - f(i.right))
-        let h = max(0, b.height - f(i.top) - bottom)
-        return CGRect(x: x, y: y, width: w, height: h)
+        let obstacles = validRects(input.obstructedRects)
+        func sensor(_ band: CGRect) -> Bool {
+            obstacles.contains { o in
+                let x = o.intersection(band)
+                return !x.isNull && x.width > 0 && x.height > 0
+            }
+        }
+        var top = f(i.top), left = f(i.left), bottom = f(i.bottom), right = f(i.right)
+        if top > 0 && sensor(CGRect(x: b.minX, y: b.minY, width: b.width, height: top)) { top = 0 }
+        if left > 0 && sensor(CGRect(x: b.minX, y: b.minY, width: left, height: b.height)) { left = 0 }
+        if right > 0 && sensor(CGRect(x: b.maxX - right, y: b.minY, width: right, height: b.height)) { right = 0 }
+        if bottom > 0 && sensor(CGRect(x: b.minX, y: b.maxY - bottom, width: b.width, height: bottom)) { bottom = 0 }
+        bottom = max(bottom, f(input.keyboardHeight))
+        let w = max(0, b.width - left - right)
+        let h = max(0, b.height - top - bottom)
+        return CGRect(x: b.minX + left, y: b.minY + top, width: w, height: h)
     }
 
     static func aspectFit(_ aspect: CGFloat, in size: CGSize) -> CGSize {

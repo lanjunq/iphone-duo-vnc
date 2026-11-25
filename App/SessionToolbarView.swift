@@ -1,9 +1,10 @@
 import UIKit
 import DuoVNCKit
 
-/// The session toolbar. Buttons are placed by `ToolbarLayout` (pure, tested in DuoVNCKit) for the
-/// frame, axis and fold keep-out rects that `LayoutEngine` computed; buttons that do not fit are
-/// reported through `onOverflowChanged` so the 更多 menu can offer them.
+/// The session toolbar. Button frames come from `SessionLayout` (pure, tested in DuoVNCKit); buttons
+/// that do not fit are reported through `onOverflowChanged` so the 更多 menu can offer them. The bar
+/// itself is transparent: the part of it the buttons do not use is touchpad (drawn and handled by
+/// `SessionViewController`).
 final class SessionToolbarView: UIView {
     /// A command button was tapped (not called for 更多, which opens its menu).
     var onCommand: ((ToolbarCommand) -> Void)?
@@ -11,9 +12,8 @@ final class SessionToolbarView: UIView {
     var onOverflowChanged: (([ToolbarCommand]) -> Void)?
 
     private var buttons: [ToolbarCommand: UIButton] = [:]
-    private var axis: LayoutEngine.ToolbarAxis = .bottom
-    /// Keep-out rects in this view's coordinates.
-    private var keepOut: [CGRect] = []
+    /// Button frames in this view's coordinates.
+    private var placement: ToolbarLayout.Placement?
     private var overflowCommands: [ToolbarCommand] = []
     private var latch: ModifierLatch = ModifierLatch()
     private var zoomedIn: Bool = false
@@ -21,7 +21,7 @@ final class SessionToolbarView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0.11, alpha: 1)
+        backgroundColor = .clear
         for command in ToolbarCommand.allCases {
             let button: UIButton = UIButton(type: .custom)
             button.setTitle(command.title, for: .normal)
@@ -50,11 +50,10 @@ final class SessionToolbarView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Axis and keep-out rects (already converted into this view's coordinates).
-    func configure(axis: LayoutEngine.ToolbarAxis, keepOut: [CGRect]) {
-        if self.axis != axis || self.keepOut != keepOut {
-            self.axis = axis
-            self.keepOut = keepOut
+    /// Button frames (already in this view's coordinates, see `SessionLayout.buttons`).
+    func apply(_ placement: ToolbarLayout.Placement) {
+        if self.placement != placement {
+            self.placement = placement
             setNeedsLayout()
         }
     }
@@ -81,8 +80,7 @@ final class SessionToolbarView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let placement: ToolbarLayout.Placement = ToolbarLayout.layout(items: ToolbarCommand.layoutItems, in: bounds,
-                                                                      axis: axis, keepOut: keepOut)
+        guard let placement = placement else { return }
         for (command, button) in buttons {
             if let frame = placement.frames[command.rawValue] {
                 button.isHidden = false

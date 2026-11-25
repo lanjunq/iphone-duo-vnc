@@ -44,6 +44,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private let toastLabel: UILabel = UILabel(frame: .zero)
     private let networkMonitor: NetworkMonitor = NetworkMonitor()
     private var hingeInteraction: AnyObject?
+    /// Current layout (desktop, buttons, touchpad pieces), from `SessionLayout`.
+    private var currentLayout: SessionLayout?
+    /// Backgrounds of the touchpad pieces outside the desktop (decoration only; touches are handled by
+    /// the recognizers on the root view).
+    private var touchpadViews: [UIView] = []
 
     private var keyboardHeight: CGFloat = 0
     private var remoteSize: CGSize = CGSize(width: 1920, height: 1080)
@@ -98,6 +103,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         desktopView.backgroundColor = .black
         desktopView.clipsToBounds = true
         desktopView.isMultipleTouchEnabled = true
+        // Two-finger gestures also work on the touchpad outside the desktop (root view and toolbar background).
+        rootView.isMultipleTouchEnabled = true
+        toolbar.isMultipleTouchEnabled = true
         desktopView.addSubview(framebufferView)
         desktopView.addSubview(cursorView)
         loupeView.isHidden = true
@@ -236,22 +244,41 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             obstructedRects: regions.occlusions,
             remoteAspectRatio: aspect,
             keyboardHeight: keyboardHeight)
-        let output: LayoutEngine.Output = LayoutEngine.layout(input, divisions: regions.divisions)
+        let layout: SessionLayout = SessionLayout.make(input, divisions: regions.divisions,
+                                                       items: ToolbarCommand.layoutItems)
+        currentLayout = layout
+        let output: LayoutEngine.Output = layout.screen
 
         desktopView.frame = output.desktopFrame
         framebufferView.frame = desktopView.bounds
         cursorView.frame = desktopView.bounds
         toolbar.frame = output.toolbarFrame
-        let origin: CGPoint = output.toolbarFrame.origin
-        let keepOut: [CGRect] = output.toolbarKeepOutRects.map { (r: CGRect) -> CGRect in
-            CGRect(x: r.minX - origin.x, y: r.minY - origin.y, width: r.width, height: r.height)
-        }
-        toolbar.configure(axis: output.axis, keepOut: keepOut)
+        toolbar.apply(layout.buttons)
+        layoutTouchpadViews(layout.touchpadRects)
         apply(engine.setViewSize(desktopView.bounds.size))
         layoutToast()
         #if DEBUG
         logLayout(insets: insets, regions: regions, output: output)
         #endif
+    }
+
+    private func layoutTouchpadViews(_ rects: [CGRect]) {
+        while touchpadViews.count < rects.count {
+            let surface: UIView = UIView(frame: .zero)
+            surface.backgroundColor = UIColor(white: 0.11, alpha: 1)
+            surface.layer.cornerRadius = 14
+            surface.isUserInteractionEnabled = false
+            rootView.insertSubview(surface, belowSubview: desktopView)
+            touchpadViews.append(surface)
+        }
+        for (index, surface) in touchpadViews.enumerated() {
+            if index < rects.count {
+                surface.frame = rects[index]
+                surface.isHidden = false
+            } else {
+                surface.isHidden = true
+            }
+        }
     }
 
     #if DEBUG
@@ -260,7 +287,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     /// Development aid (`-DuoVNCLayoutLog`): prints one line per distinct layout to stdout, for
     /// `scripts/screenshot-matrix.sh` (captured with `simctl launch --stdout`). Points, view coordinates.
     private func logLayout(insets: UIEdgeInsets, regions: ReservedLayoutRegions, output: LayoutEngine.Output) {
-        guard ProcessInfo.processInfo.arguments.contains("-DuoVNCLayoutLog") else { return }
         func r(_ c: CGRect) -> String { "\(Int(c.minX)),\(Int(c.minY)) \(Int(c.width))x\(Int(c.height))" }
         let scale: CGFloat = view.window?.screen.scale ?? 0
         let line: String = "layout bounds=\(Int(view.bounds.width))x\(Int(view.bounds.height)) scale=\(scale)"
@@ -268,8 +294,14 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             + " divisions=[\(regions.divisions.map(r).joined(separator: "; "))]"
             + " occlusions=[\(regions.occlusions.map(r).joined(separator: "; "))]"
             + " axis=\(output.axis) desktop=\(r(output.desktopFrame)) toolbar=\(r(output.toolbarFrame))"
+            + " touchpad=[\((currentLayout?.touchpadRects ?? []).map(r).joined(separator: "; "))]"
+            + " hidden=\(currentLayout?.buttons.hidden.count ?? 0)"
         guard line != lastLayoutLog else { return }
         lastLayoutLog = line
+        // Also to the unified log, so a run started without the launch argument (e.g. from the simulator
+        // control tool) can be read back with `log show`.
+        NSLog("DuoVNC %@", line)
+        guard ProcessInfo.processInfo.arguments.contains("-DuoVNCLayoutLog") else { return }
         print(line)
         fflush(stdout)
     }
@@ -293,10 +325,12 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
 
         let pinch: UIPinchGestureRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
 
+        // On the root view, so that touches on the touchpad outside the desktop reach them too; locations
+        // are still taken in the desktop view (the pointer only uses their movement).
         let all: [UIGestureRecognizer] = [oneFinger, twoFingerTap, scroll, pinch]
         for recognizer in all {
             recognizer.delegate = self
-            desktopView.addGestureRecognizer(recognizer)
+            rootView.addGestureRecognizer(recognizer)
         }
     }
 
@@ -305,7 +339,13 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         if !hud.isHidden, let touched = touch.view, touched.isDescendant(of: hud) {
             return false
         }
-        return true
+        // Toolbar buttons (and anything else that is a control) keep their touches.
+        if touch.view is UIControl {
+            return false
+        }
+        // Only the desktop and the touchpad pieces drive the pointer; button lanes, folds and cameras do not.
+        guard let layout = currentLayout else { return false }
+        return layout.isPointerArea(touch.location(in: rootView))
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
@@ -354,7 +394,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     }
 
     @objc private func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
-        let location: CGPoint = recognizer.location(in: desktopView)
+        // A pinch on the touchpad outside the desktop zooms around the nearest point of the desktop.
+        let raw: CGPoint = recognizer.location(in: desktopView)
+        let bounds: CGRect = desktopView.bounds
+        let location: CGPoint = CGPoint(x: min(max(raw.x, bounds.minX), bounds.maxX),
+                                        y: min(max(raw.y, bounds.minY), bounds.maxY))
         switch recognizer.state {
         case .began:
             apply(engine.pinchBegan(centroid: location))

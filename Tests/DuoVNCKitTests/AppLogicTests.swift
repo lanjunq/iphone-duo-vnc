@@ -86,6 +86,37 @@ import Testing
         #expect(abs(maxY - (frame.maxY - 4)) < 0.01)
     }
 
+    @Test func lanesKeepClearOfTheBarEnds() {
+        // Inner screen landscape: no button within inset + end margin of the left or right screen edge.
+        let frame = CGRect(x: 0, y: 534, width: 951, height: 101)
+        let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom)
+        #expect(p.hidden.isEmpty)
+        #expect(p.frames.values.map { $0.minX }.min()! >= 16 - 0.01)
+        #expect(p.frames.values.map { $0.maxX }.max()! <= 951 - 16 + 0.01)
+        assertSane(p, frame: frame)
+    }
+
+    @Test func roomyBarsUseMoreLanesForComfortableButtons() {
+        // Outer screen portrait below the desktop: three lanes give every unit of weight >= 56 pt.
+        let frame = CGRect(x: 0, y: 0, width: 466, height: 300)
+        let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom)
+        #expect(p.lanes == 3)
+        #expect(p.hidden.isEmpty)
+        for (id, r) in p.frames where id != "click" { #expect(r.width >= 56 - 0.01) }
+        // The band is the lanes, packed against the bottom edge; the space above it stays free.
+        #expect(p.band.maxY == 296)
+        #expect(p.band.minY > 80)
+        for r in p.frames.values { #expect(p.band.insetBy(dx: -0.01, dy: -0.01).contains(r)) }
+    }
+
+    @Test func crampedBarsFallBackToTheMinimumLength() {
+        let frame = CGRect(x: 0, y: 0, width: 466, height: 60)
+        let p = ToolbarLayout.layout(items: items, in: frame, axis: .bottom)
+        #expect(p.lanes == 1)
+        for r in p.frames.values { #expect(r.width >= 44 - 0.01) }
+        #expect(p.frames.count >= 8)
+    }
+
     @Test func everyCommandHasDistinctPriorityAndTitle() {
         #expect(Set(ToolbarCommand.allCases.map { $0.priority }).count == ToolbarCommand.allCases.count)
         #expect(ToolbarCommand.allCases.allSatisfy { !$0.title.isEmpty })
@@ -114,12 +145,50 @@ import Testing
         #expect(!o.toolbarFrame.intersects(fold))
     }
 
-    @Test func bookPostureDesktopOnOneSide() {
+    @Test func laptopPostureDesktopIsTopAlignedWithoutBars() {
+        // Inner screen portrait at 100°: the desktop is as tall as its content and starts at the top.
+        let fold = CGRect(x: 0, y: 456, width: 669, height: 39)
+        let o = LayoutEngine.layout(.init(bounds: CGRect(x: 0, y: 0, width: 669, height: 951),
+                                          safeAreaInsets: LayoutInsets(bottom: 34), remoteAspectRatio: aspect),
+                                    divisions: [fold])
+        #expect(o.desktopFrame == CGRect(x: 0, y: 0, width: 669, height: 376))
+        #expect(o.toolbarFrame == CGRect(x: 0, y: 495, width: 669, height: 422))
+    }
+
+    @Test func bookPostureDesktopAndToolbarShareOneSide() {
         let fold = CGRect(x: 435, y: 0, width: 20, height: 626)
         let o = LayoutEngine.layout(.init(bounds: bounds, remoteAspectRatio: aspect), divisions: [fold])
+        #expect(o.axis == .bottom)
+        #expect(o.desktopFrame == CGRect(x: 0, y: 0, width: 435, height: 244))   // floor(435 / 16 * 9)
+        #expect(o.toolbarFrame == CGRect(x: 0, y: 244, width: 435, height: 382))
+        #expect(!o.desktopFrame.intersects(fold) && !o.toolbarFrame.intersects(fold))
+    }
+
+    @Test func bookPostureWithShortSidesFallsBackToTheOtherSide() {
+        // Sides too short for a toolbar under the desktop: the toolbar takes the other side.
+        let wide = CGRect(x: 0, y: 0, width: 890, height: 200)
+        let fold = CGRect(x: 435, y: 0, width: 20, height: 200)
+        let o = LayoutEngine.layout(.init(bounds: wide, remoteAspectRatio: aspect), divisions: [fold])
         #expect(o.axis == .side)
-        #expect(o.desktopFrame == CGRect(x: 0, y: 0, width: 435, height: 626))
-        #expect(o.toolbarFrame == CGRect(x: 455, y: 0, width: 435, height: 626))
+        #expect(o.desktopFrame.maxX <= 435)
+        #expect(o.toolbarFrame == CGRect(x: 455, y: 0, width: 435, height: 200))
+    }
+
+    @Test func foldFreeRectKeepsContentOffTheFold() {
+        let portrait = CGRect(x: 0, y: 0, width: 669, height: 917)
+        let laptop = LayoutEngine.foldFreeRect(in: portrait, divisions: [CGRect(x: 0, y: 456, width: 669, height: 39)])
+        #expect(laptop == CGRect(x: 0, y: 495, width: 669, height: 422))
+        // Fold right at the bottom edge: the part above it.
+        let low = LayoutEngine.foldFreeRect(in: portrait, divisions: [CGRect(x: 0, y: 890, width: 669, height: 20)])
+        #expect(low == CGRect(x: 0, y: 0, width: 669, height: 890))
+        let landscape = CGRect(x: 0, y: 0, width: 951, height: 635)
+        let book = LayoutEngine.foldFreeRect(in: landscape, divisions: [CGRect(x: 456, y: 0, width: 39, height: 669)])
+        #expect(book == CGRect(x: 0, y: 0, width: 456, height: 635))
+        // Larger side wins.
+        let right = LayoutEngine.foldFreeRect(in: landscape, divisions: [CGRect(x: 300, y: 0, width: 39, height: 669)])
+        #expect(right == CGRect(x: 339, y: 0, width: 612, height: 635))
+        #expect(LayoutEngine.foldFreeRect(in: landscape, divisions: []) == landscape)
+        #expect(LayoutEngine.foldFreeRect(in: landscape, divisions: [CGRect(x: 2000, y: 0, width: 5, height: 5)]) == landscape)
     }
 
     @Test func foldTooCloseToEdgeFallsBackWithKeepOut() {
