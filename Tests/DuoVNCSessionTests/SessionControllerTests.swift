@@ -454,6 +454,71 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         c.close()
     }
 
+    /// Index of the first event matching `match` and of the server's `.disconnected`, so a test can
+    /// check that a release arrived before the connection closed.
+    func indices(_ s: MockRFBServer, _ match: (MockEvent) -> Bool) -> (Int?, Int?) {
+        let events = s.receivedEvents
+        let gone = events.firstIndex { if case .disconnected = $0 { return true } else { return false } }
+        return (events.firstIndex(where: match), gone)
+    }
+
+    @Test func suspendingMidDragReleasesTheButtonBeforeDisconnecting() async {
+        let (c, s) = await connected()
+        c.apply([.sendPointer(x: 10, y: 20, buttons: [.left]), .sendPointer(x: 30, y: 40, buttons: [.left])])
+        #expect(await waitUntil { pointers(s).contains("30,40,1") })
+        c.suspend()
+        #expect(await waitUntil(3) { indices(s) { _ in false }.1 != nil })
+        let (release, gone) = indices(s) { $0 == .pointer(x: 30, y: 40, buttons: []) }
+        #expect(release != nil)
+        #expect((release ?? .max) < (gone ?? -1))
+        c.close()
+    }
+
+    @Test func closingWithKeysHeldReleasesThemBeforeDisconnecting() async {
+        let (c, s) = await connected()
+        #expect(c.hardwareKeyDown(usage: 0xE3, keysyms: [0xFFE9]))      // ⌘ held on a hardware keyboard
+        c.sendKeyEvents([KeyEvent(keysym: 0x61, down: true)])
+        #expect(c.isHardwareKeyDown(usage: 0xE3))
+        #expect(await waitUntil { keyEvents(s).count == 2 })
+        c.close()
+        #expect(!c.isHardwareKeyDown(usage: 0xE3))
+        #expect(await waitUntil(3) { indices(s) { _ in false }.1 != nil })
+        #expect(keyEvents(s) == [KeyEvent(keysym: 0xFFE9, down: true), KeyEvent(keysym: 0x61, down: true),
+                                 KeyEvent(keysym: 0x61, down: false), KeyEvent(keysym: 0xFFE9, down: false)])
+        let (release, gone) = indices(s) { $0 == .key(keysym: 0xFFE9, down: false) }
+        #expect((release ?? .max) < (gone ?? -1))
+    }
+
+    @Test func lockingThenClosingReleasesOnceBeforeDisconnecting() async {
+        let (c, s) = await connected()
+        c.apply([.sendPointer(x: 5, y: 6, buttons: [.left])])
+        #expect(c.hardwareKeyDown(usage: 0x04, keysyms: [0x61]))
+        #expect(await waitUntil { pointers(s).count == 1 && keyEvents(s).count == 1 })
+        // Locked and closed in one go: the lock's releases are still queued when the queue is dropped.
+        c.setInputLocked(true)
+        #expect(!c.isHardwareKeyDown(usage: 0x04))
+        #expect(c.hardwareKeyUp(usage: 0x04) == false)                 // its release already went out
+        c.close()
+        #expect(await waitUntil(3) { indices(s) { _ in false }.1 != nil })
+        #expect(pointers(s) == ["5,6,1", "5,6,0"])
+        #expect(keyEvents(s) == [KeyEvent(keysym: 0x61, down: true), KeyEvent(keysym: 0x61, down: false)])
+        let (release, gone) = indices(s) { $0 == .key(keysym: 0x61, down: false) }
+        #expect((release ?? .max) < (gone ?? -1))
+    }
+
+    @Test func hardwareKeysAreOnlyRecordedWhileInputFlows() async {
+        let (c, _) = await connected()
+        c.setInputLocked(true)
+        #expect(!c.hardwareKeyDown(usage: 0x04, keysyms: [0x61]))
+        #expect(!c.isHardwareKeyDown(usage: 0x04))
+        c.setInputLocked(false)
+        #expect(c.hardwareKeyDown(usage: 0x04, keysyms: [0x61]))
+        c.suspend()
+        #expect(!c.isHardwareKeyDown(usage: 0x04))
+        #expect(!c.hardwareKeyDown(usage: 0x04, keysyms: [0x61]))
+        c.close()
+    }
+
     @Test func lockSurvivesReconnect() async {
         let (c, _) = await connected()
         c.setInputLocked(true)

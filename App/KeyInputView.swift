@@ -20,8 +20,11 @@ import DuoVNCKit
 final class KeyInputView: UIView, UITextInput {
     var onText: ((String) -> Void)?
     var onBackspace: (() -> Void)?
-    /// A non-text hardware key went down (true) or up (false).
-    var onHardwareKey: ((UInt32, Bool) -> Void)?
+    /// A non-text hardware key (HID usage) went down and sends this keysym.
+    var onHardwareKeyDown: ((Int, UInt32) -> Void)?
+    /// A hardware key went up; true when its press went to the Mac (the session remembers which keys
+    /// are held, see `SessionController.hardwareKeyDown`) and its release was sent.
+    var onHardwareKeyUp: ((Int) -> Bool)?
 
     // UITextInputTraits
     var autocorrectionType: UITextAutocorrectionType = .no
@@ -43,9 +46,6 @@ final class KeyInputView: UIView, UITextInput {
     private var marked: NSString = ""
     /// Selection inside `marked`, as the input method set it.
     private var markedSelection: NSRange = NSRange(location: 0, length: 0)
-
-    /// Non-text keys whose press went to the Mac, so their release goes there too.
-    private var forwardedUsages: Set<Int> = []
 
     /// HID usages of keys that never produce text.
     private static let nonTextUsages: Set<Int> = {
@@ -259,13 +259,12 @@ final class KeyInputView: UIView, UITextInput {
                 // the input method.
                 if marked.length == 0, KeyInputView.nonTextUsages.contains(usage),
                    let keysym = HardwareKeyMap.keysym(forHIDUsage: usage) {
-                    forwardedUsages.insert(usage)
-                    onHardwareKey?(keysym, true)
+                    onHardwareKeyDown?(usage, keysym)
                 } else {
                     unhandled.insert(press)
                 }
-            } else if forwardedUsages.remove(usage) != nil, let keysym = HardwareKeyMap.keysym(forHIDUsage: usage) {
-                onHardwareKey?(keysym, false)
+            } else if onHardwareKeyUp?(usage) == true {
+                // Its press went to the Mac; the session sent the release.
             } else {
                 unhandled.insert(press)
             }

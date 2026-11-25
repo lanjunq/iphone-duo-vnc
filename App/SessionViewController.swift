@@ -81,8 +81,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private let screenBorderView: UIView = UIView(frame: .zero)
     /// Small lock mark shown while input is locked (view-only mode).
     private let lockBadge: UIImageView = UIImageView(image: UIImage(systemName: "lock.fill"))
-    /// Decides what each gesture does from where it began and the lock (`GestureRouter`).
-    private var router: GestureRouter = GestureRouter()
     /// The route of the gestures in progress, fixed when each began.
     private var oneFingerRoute: GestureRoute = .ignore
     private var scrollRoute: GestureRoute = .ignore
@@ -100,7 +98,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private weak var currentFramebuffer: Framebuffer?
     private var loupeShown: Bool = false
     private weak var oneFinger: OneFingerTouchRecognizer?
-    private var pressedHardwareKeys: [Int: [UInt32]] = [:]
     private var pendingHostKeyDecision: CheckedContinuation<Bool, Never>?
     /// The trust alert that `pendingHostKeyDecision` belongs to (nil once answered or superseded).
     private var hostKeyAlert: UIAlertController?
@@ -239,8 +236,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         keyInput.onBackspace = { [weak self] in
             self?.session.press(SpecialKey.backspace)
         }
-        keyInput.onHardwareKey = { [weak self] (keysym: UInt32, down: Bool) in
-            self?.session.sendKeyEvents([KeyEvent(keysym: keysym, down: down)])
+        keyInput.onHardwareKeyDown = { [weak self] (usage: Int, keysym: UInt32) in
+            self?.session.hardwareKeyDown(usage: usage, keysyms: [keysym])
+        }
+        keyInput.onHardwareKeyUp = { [weak self] (usage: Int) -> Bool in
+            self?.session.hardwareKeyUp(usage: usage) ?? false
         }
 
         installGestures()
@@ -302,9 +302,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     func shutdown() {
         guard !isShutDown else { return }
         isShutDown = true
-        releaseHardwareKeys()
-        apply(engine.cancel())
+        // The session releases whatever is held on the Mac before it disconnects; the engine only
+        // forgets its gesture.
         session.close()
+        apply(engine.cancel())
         networkMonitor.stop()
         resolveHostKeyDecision(false)
         if keyInput.isFirstResponder {
@@ -475,6 +476,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
     private func route(_ gesture: SessionGesture, at rootPoint: CGPoint) -> GestureRoute {
         guard let layout = currentLayout else { return .ignore }
         return router.route(gesture, in: layout.region(at: rootPoint))
+    }
+
+    /// Decides what each gesture does from where it began and the session's lock.
+    private var router: GestureRouter {
+        GestureRouter(inputLocked: session.isInputLocked)
     }
 
     /// The one-finger touch stream: into the engine on the trackpad, as a view pan in the laptop
@@ -738,12 +744,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         categoryRow.isHidden = false
     }
 
-    /// View-only mode on or off. Locking first lets go of everything held (a drag, hardware keys,
-    /// latched modifiers; `SessionController.setInputLocked` releases the rest) and closes the soft
-    /// keyboard and the category row; the gate itself is in `SessionController`.
+    /// View-only mode on or off. Locking ends the gesture under way and closes the soft keyboard and
+    /// the category row; `SessionController` owns the lock (the gate) and releases what is held.
     private func setInputLocked(_ locked: Bool) {
         if locked {
-            releaseHardwareKeys()
             apply(engine.cancel())
             hideKeyboard()
             // Gestures already under way stop here.
@@ -751,8 +755,16 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
             if scrollRoute == .trackpad { scrollRoute = .ignore }
         }
         session.setInputLocked(locked)
-        router.inputLocked = locked
-        controls.setInputLocked(locked)
+        refreshLock()
+    }
+
+    /// Shows the session's lock on the controls and the lock mark.
+    private func refreshLock() {
+        let locked: Bool = session.isInputLocked
+        if controls.inputLocked != locked {
+            controls.setInputLocked(locked)
+            refreshControls()
+        }
         lockBadge.isHidden = !locked
     }
 
@@ -849,14 +861,9 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
                     unhandled.insert(press)
                     continue
                 }
-                pressedHardwareKeys[usage] = keysyms
-                session.sendKeyEvents(keysyms.map { (k: UInt32) -> KeyEvent in KeyEvent(keysym: k, down: true) })
-            } else {
-                if let keysyms = pressedHardwareKeys.removeValue(forKey: usage) {
-                    session.sendKeyEvents(keysyms.reversed().map { (k: UInt32) -> KeyEvent in KeyEvent(keysym: k, down: false) })
-                } else {
-                    unhandled.insert(press)
-                }
+                session.hardwareKeyDown(usage: usage, keysyms: keysyms)
+            } else if !session.hardwareKeyUp(usage: usage) {
+                unhandled.insert(press)
             }
         }
         return unhandled
@@ -876,20 +883,12 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         }
     }
 
-    /// Releases every hardware key still held on the Mac (backgrounding, closing).
-    private func releaseHardwareKeys() {
-        for (_, keysyms) in pressedHardwareKeys {
-            session.sendKeyEvents(keysyms.reversed().map { (k: UInt32) -> KeyEvent in KeyEvent(keysym: k, down: false) })
-        }
-        pressedHardwareKeys.removeAll()
-    }
-
     // MARK: - Notifications
 
     @objc private func appDidEnterBackground(_ notification: Notification) {
-        releaseHardwareKeys()
-        apply(engine.cancel())
+        // The session releases whatever is held on the Mac before it disconnects.
         session.suspend()
+        apply(engine.cancel())
     }
 
     @objc private func appWillEnterForeground(_ notification: Notification) {
@@ -1020,7 +1019,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate, 
         refreshOverlay()
         if !state.isConnected {
             // A drop in the middle of a drag must not leave the engine thinking a button is held.
-            releaseHardwareKeys()
             apply(engine.cancel())
         }
         if case .connected = state, !hasConnectedOnce {
@@ -1285,11 +1283,7 @@ extension SessionViewController: GestureScriptHost {
     func scriptScroll(_ recognizer: UIPanGestureRecognizer) { handleScroll(recognizer) }
     func scriptPinch(_ recognizer: UIPinchGestureRecognizer) { handlePinch(recognizer) }
     func scriptMarker(_ text: String) {
-        // Markers delimit scenarios on the wire, so they pass a lock (the UI stays locked).
-        let locked: Bool = session.isInputLocked
-        if locked { session.setInputLocked(false) }
-        session.sendClipboard(text)
-        if locked { session.setInputLocked(true) }
+        session.sendTestMarker(text)
     }
 }
 #endif

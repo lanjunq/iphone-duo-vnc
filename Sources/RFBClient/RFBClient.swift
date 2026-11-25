@@ -15,6 +15,8 @@ import RFBBase
 /// - `disconnect()` closes the transport (which fails a pending read at once) and finishes `events`
 ///   with exactly one `.closed(nil)`. Any failure finishes it with `.closed(error)`; whichever comes
 ///   first wins and `.closed` is always the last event.
+/// - `disconnect(afterSendingWithin:)` closes the same way, but only after the writer has written
+///   everything queued so far (or the time limit passed); input sent meanwhile is dropped.
 /// - Input sent before `connect()` returns, or after the session closed, is dropped.
 /// - `events` uses unbounded buffering: consume it for the whole session.
 public final class RFBClient: @unchecked Sendable {
@@ -27,13 +29,16 @@ public final class RFBClient: @unchecked Sendable {
     private let eventContinuation: AsyncStream<RFBEvent>.Continuation
     private let injectedStream: ByteStream?
 
-    private enum Phase { case idle, connecting, connected, closed }
+    /// `closing`: no new output is accepted, the writer drains what is queued, then the session closes.
+    private enum Phase { case idle, connecting, connected, closing, closed }
 
     private let lock = NSLock()
     private var phase: Phase = .idle
     private var finished = false
     private var stream: CountingByteStream?
     private var outgoing: AsyncStream<Data>.Continuation?
+    /// Fired when the writer has stopped (everything queued is written, or writing failed).
+    private let writerStopped = Signal()
     private var connectTask: Task<NWByteStream, Error>?
     private var stats = RFBStatistics()
 
@@ -81,7 +86,7 @@ public final class RFBClient: @unchecked Sendable {
             switch phase {
             case .idle: break
             case .closed: throw RFBError.connectionClosed
-            case .connecting, .connected: throw RFBError.protocolViolation("connect() called twice")
+            case .connecting, .connected, .closing: throw RFBError.protocolViolation("connect() called twice")
             }
             phase = .connecting
             stats.connectStartedAt = Date()
@@ -102,6 +107,22 @@ public final class RFBClient: @unchecked Sendable {
 
     /// Closes the session. Idempotent. Finishes `events` with `.closed(nil)` unless it already closed.
     public func disconnect() {
+        finish(error: nil)
+    }
+
+    /// Closes the session once every message queued so far has been written (for example the
+    /// releases of held keys and buttons), or after `timeout` seconds if the writer cannot get rid of
+    /// them (the server stopped reading). Messages sent after this call are dropped. Returns when the
+    /// session is closed; before `connect()` returned, or once closed, it is `disconnect()`.
+    public func disconnect(afterSendingWithin timeout: TimeInterval) async {
+        let draining: Bool = lock.withLock {
+            guard phase == .connected, !finished, let outgoing else { return false }
+            phase = .closing
+            // Ends the writer's loop after the messages already in the stream.
+            outgoing.finish()
+            return true
+        }
+        if draining { await writerStopped.wait(timeout: timeout) }
         finish(error: nil)
     }
 
@@ -382,6 +403,7 @@ public final class RFBClient: @unchecked Sendable {
     }
 
     private func runWriter(_ messages: AsyncStream<Data>, stream: ByteStream) async {
+        defer { writerStopped.fire() }
         for await message in messages {
             do {
                 try await stream.write(message)
@@ -595,5 +617,42 @@ private final class ReceiveLoop: @unchecked Sendable {
                          hotspotX: w > 0 ? min(rect.x, w - 1) : 0,
                          hotspotY: h > 0 ? min(rect.y, h - 1) : 0,
                          bgra: Data(bgra))
+    }
+}
+
+/// A one-way event that can be awaited with a time limit.
+final class Signal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+    private var waiters: [() -> Void] = []
+
+    func fire() {
+        let toResume: [() -> Void] = lock.withLock {
+            fired = true
+            defer { waiters.removeAll() }
+            return waiters
+        }
+        for resume in toResume { resume() }
+    }
+
+    /// Returns once fired, or after `timeout` seconds.
+    func wait(timeout: TimeInterval) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let once = OnceFlag()
+            let resume: () -> Void = { if once.claim() { continuation.resume() } }
+            let already: Bool = lock.withLock {
+                if fired { return true }
+                waiters.append(resume)
+                return false
+            }
+            if already {
+                resume()
+                return
+            }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(max(0, timeout) * 1_000_000_000))
+                resume()
+            }
+        }
     }
 }

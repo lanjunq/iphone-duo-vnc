@@ -259,6 +259,22 @@ func rectHeader(_ b: inout ByteBuilder, _ x: Int, _ y: Int, _ w: Int, _ h: Int, 
         sess.client.sendKey(keysym: 1, down: true)
     }
 
+    @Test func disconnectAfterSendingWritesWhatIsQueuedFirst() async throws {
+        let sess = try await Session.start()
+        for i in 0..<300 { sess.client.sendKey(keysym: UInt32(0x61 + i % 26), down: i % 2 == 0) }
+        await sess.client.disconnect(afterSendingWithin: 5)
+        // Everything queued before the call arrives, then the stream ends; later input is dropped.
+        sess.client.sendKey(keysym: 1, down: true)
+        let got = try await sess.server.read(300 * 8)
+        #expect(got.count == 300 * 8)
+        #expect(Array(got.suffix(8)) == [4, 0, 0, 0, 0, 0, 0, UInt8(0x61 + 299 % 26)])
+        await #expect(throws: (any Error).self) { _ = try await sess.server.read(1) }
+        #expect(await sess.collector.waitForEnd())
+        #expect(sess.collector.events == [.closed(nil)])
+        await sess.client.disconnect(afterSendingWithin: 5)     // closed already: returns at once
+        #expect(closedEvents(sess.collector.events).count == 1)
+    }
+
     @Test func eofProducesClosedConnectionClosed() async throws {
         let sess = try await Session.start()
         sess.server.stream.close()

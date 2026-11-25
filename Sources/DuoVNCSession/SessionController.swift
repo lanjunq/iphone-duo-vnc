@@ -109,10 +109,11 @@ public final class SessionController {
     /// View-only mode: while true no pointer, wheel, key or clipboard input leaves the controller;
     /// frames keep arriving. Survives reconnects; a new controller starts unlocked.
     public private(set) var isInputLocked: Bool = false
-    /// Last pointer event queued (for releasing a held button when locking) and keys queued down but
-    /// not up yet; both are forgotten with the queue when a connection ends.
-    private var lastQueuedPointer: (x: Int, y: Int, buttons: UInt8)?
-    private var keysDown: [UInt32] = []
+    /// What the current connection holds down (buttons, keys, which hardware key sent what): released
+    /// when locking and before the connection is closed on purpose, forgotten when it ends.
+    private var held = HeldInput()
+    /// How long closing on purpose waits for the releases to be written before it closes anyway.
+    public var releaseTimeout: TimeInterval = 1
 
     public init(endpoint: SessionEndpoint, reconnectPolicy: ReconnectPolicy = ReconnectPolicy()) {
         self.endpoint = endpoint
@@ -192,7 +193,8 @@ public final class SessionController {
         state = .closed
     }
 
-    /// Cancels timers and the current connection; stale callbacks are ignored afterwards.
+    /// Cancels timers and the current connection; stale callbacks are ignored afterwards. Whatever the
+    /// connection still holds down on the Mac is released first (see `closeReleasingHeld`).
     private func invalidate() {
         generation &+= 1
         retryTask?.cancel()
@@ -201,9 +203,42 @@ public final class SessionController {
         connectTask = nil
         pictureTask?.cancel()
         pictureTask = nil
-        client?.disconnect()
+        if let client {
+            closeReleasingHeld(client)
+        }
         client = nil
         closeInputGate()
+    }
+
+    /// Closes `client`, first letting go of what it holds down on the Mac (a dragging button, keys).
+    ///
+    /// The releases go straight to the client, not through the pacer, whose queue is dropped right
+    /// after; they keep the pacer's spacing (`buttonChangeInterval` before the button release,
+    /// `keyInterval` before each key release) and the connection is closed only once they are written,
+    /// or after `releaseTimeout`. Nothing is released while input was never delivered (the gate was
+    /// closed, so the Mac holds nothing).
+    private func closeReleasingHeld(_ client: RFBClient) {
+        let releases: [PacedInput] = pacer.isOpen && state.isConnected ? held.delivered.releases : []
+        held.clear()
+        guard !releases.isEmpty else {
+            client.disconnect()
+            return
+        }
+        let timing: InputPacer.Timing = pacer.timing
+        let timeout: TimeInterval = releaseTimeout
+        Task { @MainActor in
+            for input in releases {
+                let wait: TimeInterval
+                switch input {
+                case .pointer: wait = timing.buttonChangeInterval
+                case .key: wait = timing.keyInterval
+                case .scroll: wait = 0
+                }
+                try? await Task.sleep(nanoseconds: UInt64(max(0, wait) * 1_000_000_000))
+                Self.send(input, via: client)
+            }
+            await client.disconnect(afterSendingWithin: timeout)
+        }
     }
 
     /// Stops input delivery and drops whatever is still queued, so input meant for one connection
@@ -214,8 +249,7 @@ public final class SessionController {
         warmupElapsed = false
         let wasOpen = pacer.isOpen
         pacer.reset()
-        lastQueuedPointer = nil
-        keysDown.removeAll()
+        held.clear()
         if wasOpen { delegate?.session(self, didChangeInputReady: false) }
     }
 
@@ -230,6 +264,11 @@ public final class SessionController {
 
     private func deliver(_ input: PacedInput) {
         guard let client, state.isConnected else { return }
+        held.delivered.record(input)
+        Self.send(input, via: client)
+    }
+
+    private static func send(_ input: PacedInput, via client: RFBClient) {
         let signposter: OSSignposter = PerfSignposts.input
         switch input {
         case .key(let keysym, let down):
@@ -459,10 +498,8 @@ public final class SessionController {
     public func setInputLocked(_ locked: Bool) {
         guard locked != isInputLocked else { return }
         if locked {
-            if let p = lastQueuedPointer, p.buttons != 0 {
-                enqueue(.pointer(x: p.x, y: p.y, buttons: 0))
-            }
-            for keysym in keysDown.reversed() { enqueue(.key(keysym: keysym, down: false)) }
+            for release in held.queued.releases { enqueue(release) }
+            held.forgetHardwareKeys()
             resetModifiers()
         }
         isInputLocked = locked
@@ -471,18 +508,7 @@ public final class SessionController {
     /// The single gate every input passes on its way to the pacer: nothing gets through while locked.
     private func enqueue(_ input: PacedInput) {
         guard !isInputLocked else { return }
-        switch input {
-        case .pointer(let x, let y, let buttons):
-            lastQueuedPointer = (x, y, buttons)
-        case .key(let keysym, let down):
-            if down {
-                keysDown.append(keysym)
-            } else if let i = keysDown.lastIndex(of: keysym) {
-                keysDown.remove(at: i)
-            }
-        case .scroll:
-            break
-        }
+        held.queued.record(input)
         pacer.enqueue(input)
     }
 
@@ -536,6 +562,31 @@ public final class SessionController {
         send(events)
     }
 
+    /// A hardware key went down and sends `keysyms`. Remembered under its HID `usage`, so that its
+    /// release sends the same keysyms, and released when the session locks or closes. Returns false
+    /// (nothing sent) while not connected or locked.
+    @discardableResult
+    public func hardwareKeyDown(usage: Int, keysyms: [UInt32]) -> Bool {
+        guard state.isConnected, client != nil, !isInputLocked, !keysyms.isEmpty else { return false }
+        held.hardwareKeyDown(usage: usage, keysyms: keysyms)
+        send(keysyms.map { KeyEvent(keysym: $0, down: true) })
+        return true
+    }
+
+    /// A hardware key went up: releases what its press sent. Returns false when its press was not
+    /// sent (or was already released by a lock or the end of the connection).
+    @discardableResult
+    public func hardwareKeyUp(usage: Int) -> Bool {
+        guard let keysyms = held.hardwareKeyUp(usage: usage) else { return false }
+        send(keysyms.reversed().map { KeyEvent(keysym: $0, down: false) })
+        return true
+    }
+
+    /// Whether the hardware key `usage` is held down on the Mac.
+    public func isHardwareKeyDown(usage: Int) -> Bool {
+        held.hardwareKeys[usage] != nil
+    }
+
     /// Toolbar modifier tap: off → one-shot → locked → off.
     public func tapModifier(_ key: ModifierKey) {
         guard !isInputLocked else { return }
@@ -553,6 +604,13 @@ public final class SessionController {
     /// Puts text on the Mac's clipboard (ClientCutText; Latin-1 only, others become "?").
     public func sendClipboard(_ text: String) {
         guard state.isConnected, !isInputLocked else { return }
+        client?.sendClipboard(text)
+    }
+
+    /// Test marker (gesture scripts): clipboard text that delimits scenarios on the wire. Goes straight
+    /// to the client like `sendClipboard`, but also while locked, since it is not user input.
+    public func sendTestMarker(_ text: String) {
+        guard state.isConnected else { return }
         client?.sendClipboard(text)
     }
 
