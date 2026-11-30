@@ -51,24 +51,44 @@ separate virtual desktop session. To control the desktop someone is logged in to
 
 ## A black first picture after a quiet spell
 
-Traced with `rfbprobe --trace` (each update: time since ServerInit, pixels, share of the screen,
-whether the framebuffer looks black), test account, loopback, November 2026:
+Measured November 2026 (macOS 27.0.1, loopback, test account) with `rfbprobe --trace`, the process
+list and the unified log (`log show` works without root and `screensharingd` logs in detail):
 
-- The first connection after about 90 s without any connection gets a complete 3840x2160 update
-  (100% of the screen, ZRLE) that is **entirely black**, 3 to 7 s after ServerInit. Then nothing but a
-  cursor shape. Seen in 6 of 6 tries.
-- On that connection the picture never comes: a repeated non-incremental request at 6, 10 or 26 s is
-  answered with the same black screen (2.5 to 5 s later), a pointer move changes nothing, and the
-  session stayed black for 31 s, as long as it was watched.
-- A new connection opened right after, whether 0.2 s or 1 s after the black one closed and whether
-  that one lasted 5 s or 31 s, gets the real picture in its first update (3 of 3).
-- Once connections are warm, every first update has the real picture, and an animating area keeps
-  sending updates (here 26.5% of the screen about every 0.6 s).
-
-So a client that waits for the black picture to change, or asks for it again on the same connection,
-shows a black screen with a live cursor for good. What does recover it is a fresh connection. The
-app opens one when the picture is still black 2 s after it arrived (`SessionController.blankDeadline`),
-once per user action; `rfbmock --black-after-idle MS` reproduces the server's behaviour.
+- **The server exits when idle.** `screensharingd` is started by launchd for each connection when it
+  is not running, and logs "No viewers so time to exit" 15.2 s after its last viewer closed (five
+  times out of five). With it a `ScreensharingAgent` starts in each logged-in user's session; the
+  agent captures the screen with ScreenCaptureKit, one stream per connection, started and stopped
+  with the connection.
+- **On a freshly started server, capture depends on a race.** When a connection's screen buffer is
+  ready (the agent's shared memory arrives, 2 to 31 ms after ServerInit) the server decides once
+  whether that connection needs screen capture ("need screen capture"). It does only if it has
+  already read the viewer's SetEncodings. If SetEncodings is read even a millisecond later, the
+  agent is told not to capture, the server answers every request from the empty buffer, and the
+  connection is black for good: repeated full requests (every 2 or 15 s, up to 110 s), a pointer move,
+  SetPixelFormat again, SetEncodings again (the same list, or another primary codec and then the same
+  list) all change nothing. The next connection, while the server is still running, is judged when
+  its SetEncodings arrives and always gets capture.
+- In the log the outcome follows that order with no exception: 63 connections, black exactly when
+  "set encodings" was logged after "requestScreenUpdatesFlag set". A black answer also comes sooner
+  (about 0.6 s after ServerInit, against 0.7 to 0.8 s for a real one).
+- So "after a quiet spell" means "the server had exited": more than about 15 s since the last
+  connection closed. Sending SetPixelFormat and SetEncodings after ServerInit, as RFC 6143 clients do,
+  lost the race in 10 of 18 cold connections on loopback: it won when the setup came within 3 ms of
+  ServerInit (or the agent was slow), lost every time it came 8 ms or later. Over a real network a
+  round trip is added, so it should lose nearly always (inferred; the phone's log fits). Delaying it
+  on purpose (0.05 to 5 s) lost 23 of 24; the one win was an agent slowed to 131 ms by a build.
+- **Writing SetPixelFormat and SetEncodings in the same write as ClientInit** puts them in the
+  server's socket buffer before it sends ServerInit; it reads them right after (0 to 1 ms) and the
+  connection gets the real picture: 16 of 16 cold connections, with ZRLE, with Raw only, without the
+  cursor pseudo-encoding, and with the first update request held back 1 s. This client does that when
+  the server greets with `RFB 003.889` (`RFBClientConfiguration.earlySetup`); other servers get the
+  standard order. The margin in the log is 2 to 5 ms, so a picture that is still black after 2 s
+  still opens one fresh connection (`SessionController.blankDeadline`).
+- Display sleep is not involved here: this Mac never sleeps its display (`pmset` displaysleep 0) and
+  the black picture came anyway; declaring user activity (`caffeinate -u`) before connecting, or
+  holding `caffeinate -d` through the idle gap, did not change the outcome.
+- `rfbmock --black-after-idle MS` reproduces it: a connection opened MS or more after the last one
+  (and the first) is black for good unless the client's setup came with ClientInit.
 
 ## Input
 

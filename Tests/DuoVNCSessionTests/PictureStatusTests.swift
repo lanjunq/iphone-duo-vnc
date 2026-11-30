@@ -13,6 +13,11 @@ func fullRequests(_ server: MockRFBServer?) -> Int {
     }.count
 }
 
+/// A server that does not greet as macOS Screen Sharing, so the client writes SetPixelFormat and
+/// SetEncodings after ServerInit; with `blackAfterIdle` its cold connections stay black, as a macOS
+/// server's do when it reads the setup too late.
+let lateSetupServer = "RFB 003.008\n"
+
 /// The black-screen bug: a connection must not count as showing a picture until pixels arrived,
 /// and must not stay silently without one.
 @MainActor
@@ -74,12 +79,30 @@ func fullRequests(_ server: MockRFBServer?) -> Int {
         c.close()
     }
 
+    /// The root cause on macOS Screen Sharing: a freshly started server only captures the screen for a
+    /// connection whose SetEncodings it already read; this client writes it together with ClientInit,
+    /// so the first connection after a quiet spell shows the real picture, with no second connection.
+    @Test func appleServerShowsTheRealPictureOnTheFirstConnection() async {
+        var config = smallMock()                        // greets as macOS Screen Sharing
+        config.blackAfterIdle = 60
+        let (c, d) = make(config)
+        c.blankDeadline = 0.15
+        c.start()
+        #expect(await waitUntil { c.picture == .shown })
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        #expect(c.picture == .shown)
+        #expect(c.testInProcessServer?.connectionsServed == 1)
+        #expect(d.lastFramebuffer.map { !$0.looksBlack() } == true)
+        c.close()
+    }
+
     /// The black screen seen on the phone: the server hands the first connection a black picture and
     /// never sends the real one on it, not even for a full request; a new connection gets it. Failed
     /// before the session opened a fresh connection for a picture that stays black.
     @Test func blackFirstConnectionRecoversWithAFreshConnection() async {
         var config = smallMock()
         config.blackAfterIdle = 60
+        config.versionLine = lateSetupServer          // the fallback: the setup still comes after ServerInit
         let (c, d) = make(config)
         c.blankDeadline = 0.15
         c.start()
@@ -94,6 +117,7 @@ func fullRequests(_ server: MockRFBServer?) -> Int {
     @Test func blackPictureAfterTheBackgroundRecoversToo() async {
         var config = smallMock()
         config.blackAfterIdle = 0.3
+        config.versionLine = lateSetupServer
         let (c, _) = make(config)
         c.blankDeadline = 0.15
         c.start()
@@ -112,6 +136,7 @@ func fullRequests(_ server: MockRFBServer?) -> Int {
     @Test func reloadOpensAFreshConnectionForABlackPicture() async {
         var config = smallMock()
         config.blackAfterIdle = 60
+        config.versionLine = lateSetupServer          // the fallback: the setup still comes after ServerInit
         let (c, _) = make(config)
         c.blankDeadline = 60                           // only the user's reload helps
         c.start()
@@ -130,6 +155,7 @@ func fullRequests(_ server: MockRFBServer?) -> Int {
     @Test func diagnosticsTraceTheBlackFirstConnection() async {
         var config = smallMock()
         config.blackAfterIdle = 60
+        config.versionLine = lateSetupServer          // the fallback: the setup still comes after ServerInit
         let (c, _) = make(config)
         let log = DiagnosticsLog(url: nil)
         c.diagnostics = log

@@ -26,12 +26,12 @@ public final class MockRFBServer: @unchecked Sendable {
     /// Serves one client until it disconnects or violates the protocol, then closes the stream.
     /// Never throws; the end reason is recorded as `.disconnected`.
     public func serve(stream: ByteStream) async {
-        let black = lock.withLock { () -> Bool in
+        let cold = lock.withLock { () -> Bool in
             _connectionsServed += 1
             guard let idle = configuration.blackAfterIdle, sessions.isEmpty else { return false }
             return lastEnded.map { Date().timeIntervalSince($0) >= idle } ?? true
         }
-        let session = MockSession(server: self, stream: stream, black: black)
+        let session = MockSession(server: self, stream: stream, cold: cold)
         let id = ObjectIdentifier(session)
         lock.withLock { sessions[id] = session }
         await session.run()
@@ -135,7 +135,10 @@ final class MockSession: @unchecked Sendable {
     let config: MockServerConfiguration
     let reader: RFBReader
     let framebuffer: Framebuffer
-    private let scene: any MockScene
+    private var scene: any MockScene      // guarded by sceneLock
+    /// Opened after a quiet spell (`MockServerConfiguration.blackAfterIdle`): black for good unless
+    /// the client's setup came together with ClientInit.
+    private let cold: Bool
     private let sceneLock = NSLock()
 
     // Shared state, guarded by `lock`.
@@ -159,15 +162,16 @@ final class MockSession: @unchecked Sendable {
     // Encoders (sender task only).
     private var encoderCache: [Int32: any MockRectEncoder] = [:]
 
-    /// `black`: serve a black desktop that never changes (`MockServerConfiguration.blackAfterIdle`).
-    init(server: MockRFBServer, stream: ByteStream, black: Bool) {
+    /// `cold`: see `MockServerConfiguration.blackAfterIdle`.
+    init(server: MockRFBServer, stream: ByteStream, cold: Bool) {
         self.server = server
         self.stream = stream
         self.config = server.configuration
         self.reader = RFBReader(stream: stream)
         let w = max(1, min(65535, config.width)), h = max(1, min(65535, config.height))
         self.framebuffer = Framebuffer(width: w, height: h)
-        self.scene = black ? BlackMockScene() : config.sceneFactory(w, h)
+        self.cold = cold
+        self.scene = cold ? BlackMockScene() : config.sceneFactory(w, h)
         (wakeStream, wakeContinuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -294,6 +298,14 @@ final class MockSession: @unchecked Sendable {
 
         let shared = try await reader.u8()
         server.record(.clientInit(shared: shared != 0))
+        if cold && reader.bufferedCount > 0 {
+            // The client's SetPixelFormat / SetEncodings arrived with ClientInit: the real picture.
+            let real = config.sceneFactory(framebuffer.width, framebuffer.height)
+            sceneLock.withLock {
+                scene = real
+                scene.render(into: framebuffer)
+            }
+        }
 
         var si = ByteBuilder()
         si.u16(UInt16(framebuffer.width)); si.u16(UInt16(framebuffer.height))

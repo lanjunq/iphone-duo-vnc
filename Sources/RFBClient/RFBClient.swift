@@ -160,6 +160,17 @@ public final class RFBClient: @unchecked Sendable {
         enqueue(ClientMessages.clientCutText(text))
     }
 
+    /// Sends SetEncodings again with this connection's encoding list, or with `encodings` when given.
+    public func resendEncodings(_ encodings: [Int32]? = nil) {
+        let list = encodings ?? Self.encodingList(decoders: configuration.decoderFactory(), configuration: configuration)
+        enqueue(ClientMessages.setEncodings(list))
+    }
+
+    /// Sends SetPixelFormat (this client's fixed format) again.
+    public func resendPixelFormat() {
+        enqueue(ClientMessages.setPixelFormat(.bgrx8888))
+    }
+
     /// Non-incremental FramebufferUpdateRequest for the whole framebuffer.
     public func requestFullUpdate() {
         requestUpdate(incremental: false)
@@ -217,10 +228,13 @@ public final class RFBClient: @unchecked Sendable {
         }
 
         let reader = RFBReader(stream: counted)
-        let info = try await handshake(reader: reader, stream: counted)
-
         let decoders = configuration.decoderFactory()
         let encodings = Self.encodingList(decoders: decoders, configuration: configuration)
+        let setup = ClientMessages.setPixelFormat(.bgrx8888) + ClientMessages.setEncodings(encodings)
+        let (info, early) = try await handshake(reader: reader, stream: counted, setup: setup)
+        if configuration.setupDelay > 0 {
+            try? await Task.sleep(nanoseconds: UInt64(configuration.setupDelay * 1_000_000_000))
+        }
         let (outStream, outCont) = AsyncStream<Data>.makeStream(of: Data.self, bufferingPolicy: .unbounded)
         let started = lock.withLock { () -> Bool in
             guard phase == .connecting else { return false }
@@ -228,8 +242,7 @@ public final class RFBClient: @unchecked Sendable {
             outgoing = outCont
             stats.serverInitAt = Date()
             // Queued under the lock so they precede any input message.
-            outCont.yield(ClientMessages.setPixelFormat(.bgrx8888))
-            outCont.yield(ClientMessages.setEncodings(encodings))
+            if !early { outCont.yield(setup) }
             outCont.yield(ClientMessages.updateRequest(incremental: false, x: 0, y: 0, width: info.width, height: info.height))
             return true
         }
@@ -260,7 +273,8 @@ public final class RFBClient: @unchecked Sendable {
 
     private enum ProtocolLevel { case v33, v37, v38 }
 
-    private func handshake(reader: RFBReader, stream: ByteStream) async throws -> ServerInfo {
+    /// Returns the server's init and whether `setup` was already written together with ClientInit.
+    private func handshake(reader: RFBReader, stream: ByteStream, setup: Data) async throws -> (ServerInfo, Bool) {
         // 1. ProtocolVersion
         let versionBytes = try await reader.bytes(12)
         guard let (major, minor) = Self.parseVersion(versionBytes) else {
@@ -342,16 +356,22 @@ public final class RFBClient: @unchecked Sendable {
         }
 
         // 3. ClientInit / ServerInit
-        try await stream.write(Data([configuration.shared ? 1 : 0]))
+        let early: Bool
+        switch configuration.earlySetup {
+        case .never: early = false
+        case .always: early = true
+        case .appleScreenSharing: early = major == 3 && minor == 889
+        }
+        try await stream.write(Data([configuration.shared ? 1 : 0]) + (early ? setup : Data()))
         let width = Int(try await reader.u16())
         let height = Int(try await reader.u16())
         let pf = try PixelFormat(decoding: try await reader.bytes(16))
         let name = try await readString(reader)
         try Self.validateSize(width: width, height: height)
         framebuffer.resize(width: width, height: height)
-        return ServerInfo(width: width, height: height, nativePixelFormat: pf, name: name,
-                          serverVersion: serverVersion, securityType: handler.securityType,
-                          offeredSecurityTypes: offered)
+        return (ServerInfo(width: width, height: height, nativePixelFormat: pf, name: name,
+                           serverVersion: serverVersion, securityType: handler.securityType,
+                           offeredSecurityTypes: offered), early)
     }
 
     /// Parses "RFB xxx.yyy\n" strictly.

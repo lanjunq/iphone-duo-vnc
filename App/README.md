@@ -131,8 +131,9 @@ connection before the version line, the login result and the first picture, to l
 loading stages (正在连接, 正在登录, 正在载入画面); Debug and Profile builds log each change of that status as
 `DuoVNC overlay` lines. `--cursor-before-picture` answers each connection's first update request with
 only the cursor shape, and `--black-after-idle MS` gives a connection opened MS or more after the last
-one ended (and the first) a black picture that stays black, as macOS Screen Sharing does after a quiet
-spell (docs/macos-screen-sharing-notes.md); `zsh scripts/background-return.sh` runs the app against each
+one ended (and the first) a black picture that stays black unless the client wrote its setup together
+with ClientInit, as macOS Screen Sharing does when freshly started (docs/macos-screen-sharing-notes.md;
+rfbmock greets as a standard server, so the app sends its setup late there and the fallback is exercised); `zsh scripts/background-return.sh` runs the app against each
 and checks, by screenshot, that the desktop really appears after connecting and again after the app went
 to the background and came back, with no tap (exit 0 = PASS; about two minutes with the build). Every
 build logs the picture's life cycle (status changes, repeated full requests, draws the GPU refused) to
@@ -152,7 +153,9 @@ zsh scripts/pull-diagnostics.sh        # copies it to local/diagnostics/picture-
 (`DUOVNC_DEVICE=<udid>` picks another phone; it uses `xcrun devicectl device copy from` on the app data
 container, so the installed build must come from this Mac.) To see what a real server sends a new
 connection, `rfbprobe <host> --env-file .test-account.env --trace --sessions 2 --gap 1` prints every update
-of two connections in a row (`--full-after S` and `--move-after S` add a full request or a pointer move).
+of two connections in a row (`--full-after S` and `--move-after S` add a full request or a pointer move;
+`--late-setup` or `--setup-delay S` reproduce the black first picture on a freshly started server, see
+`rfbprobe --help` for the other knobs).
 `oracle.sh` alone still needs someone to inject the touches (for example the
 Claude iOS Simulator control tool, which needs the owner's one-time approval per simulator).
 

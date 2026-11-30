@@ -15,7 +15,8 @@
 // SecurityResult and before the first FramebufferUpdate, to make a client's loading stages visible.
 // --cursor-before-picture answers the first update request with only the cursor shape (see
 // `MockServerConfiguration.cursorBeforePicture`). --black-after-idle MS serves a black desktop that
-// never changes to a connection opened MS or more after the last one ended, and to the first (see
+// never changes to a connection opened MS or more after the last one ended, and to the first, unless
+// the client sent its setup together with ClientInit (see
 // `MockServerConfiguration.blackAfterIdle`).
 // Runs until killed.
 // summary / check: read a log, skip its first N lines, reduce the rest (see `OracleTimeline`).

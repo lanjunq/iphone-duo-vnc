@@ -26,6 +26,11 @@ public struct RFBClientConfiguration: Sendable {
     /// Called once per `connect()` when the server's version line has arrived, i.e. the server is
     /// reachable and the security handshake (login) starts. Runs on the connecting task. Default nil.
     public var greetingObserver: (@Sendable () -> Void)? = nil
+    /// When SetPixelFormat and SetEncodings go out. Default `.appleScreenSharing`.
+    public var earlySetup: EarlySetup = .appleScreenSharing
+    /// Diagnostics only: wait this many seconds after ServerInit before sending SetPixelFormat,
+    /// SetEncodings and the first update request. Default 0.
+    public var setupDelay: TimeInterval = 0
 
     public init(host: String,
                 port: UInt16 = 5900,
@@ -50,6 +55,23 @@ public struct RFBClientConfiguration: Sendable {
         self.requestRemoteCursor = requestRemoteCursor
         self.connectTimeout = connectTimeout
     }
+}
+
+/// Whether SetPixelFormat and SetEncodings are written in the same write as ClientInit, before
+/// ServerInit arrives, or after ServerInit.
+///
+/// macOS Screen Sharing decides once per connection, when its per-user agent has the screen buffer
+/// ready (a few to a few tens of milliseconds after ServerInit on a freshly started server), whether
+/// to start screen capture; it starts it only if the viewer's SetEncodings has already been read.
+/// A later SetEncodings does not revisit that, so the connection gets a black screen for good.
+/// Sending them with ClientInit means they are already waiting when the server reads its socket.
+public enum EarlySetup: Sendable, Equatable {
+    /// After ServerInit (classic order).
+    case never
+    /// With ClientInit when the server greets with Apple's `RFB 003.889`; after ServerInit otherwise.
+    case appleScreenSharing
+    /// With ClientInit on every server.
+    case always
 }
 
 /// Things that happen on a connected session, delivered on `RFBClient.events`.

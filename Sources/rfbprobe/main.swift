@@ -3,12 +3,21 @@
 //   rfbprobe <host> [--port N] [--user U --password-env VAR | --vnc-password-env VAR | --env-file PATH]
 //            [--encodings tight,zrle,...] [--no-jpeg] [--png out.png] [--seconds N] [--expect-key SHA256]
 //            [--trace] [--sessions N] [--gap S] [--full-after S] [--move-after S]
+//            [--early-setup | --late-setup] [--setup-delay S] [--reencode-after S]
+//            [--reencode-alt-after S] [--pixfmt-after S] [--full-every S] [--no-cursor]
 //
 // --trace prints every update as it arrives (time since ServerInit, rects, pixel area, share of the
 // screen covered so far, whether the framebuffer still looks black), to see what a server sends a
 // new connection. --sessions N connects N times in a row, --gap S seconds apart (a reconnect).
 // --full-after S sends one more non-incremental request S seconds into each session; --move-after S
 // sends one pointer move to the screen centre (no buttons) S seconds into each session.
+// SetPixelFormat + SetEncodings go out with ClientInit on macOS Screen Sharing (as in the app);
+// --early-setup does that on every server, --late-setup sends them after ServerInit everywhere;
+// --setup-delay S holds them (and the first update request) back S seconds after ServerInit.
+// --reencode-after S sends SetEncodings again (--reencode-alt-after S: first with Zlib as the
+// primary codec, then the usual list 1 s later), --pixfmt-after S SetPixelFormat again, S seconds into
+// each session; --full-every S repeats a non-incremental request every S seconds. --no-cursor leaves
+// the Cursor pseudo-encoding out of SetEncodings.
 //
 // Without credentials it only reads the version line and the security types, then closes (no
 // authentication attempt). With credentials it runs a full session through RFBCore and prints
@@ -46,6 +55,13 @@ struct Options {
     var gap: Double = 1
     var fullAfter: Double?
     var moveAfter: Double?
+    var earlySetup: EarlySetup = .appleScreenSharing
+    var setupDelay: Double = 0
+    var reencodeAfter: Double?
+    var reencodeAltAfter: Double?
+    var pixfmtAfter: Double?
+    var fullEvery: Double?
+    var cursor = true
 }
 
 let usage = """
@@ -53,6 +69,8 @@ usage: rfbprobe <host> [--port N] [--user U --password-env VAR | --vnc-password-
                 [--encodings tight,zrle,zlib,hextile,rre,raw,copyrect] [--no-jpeg] [--png out.png]
                 [--seconds N] [--expect-key SHA256HEX] [--no-auth]
                 [--trace] [--sessions N] [--gap S] [--full-after S] [--move-after S]
+                [--early-setup | --late-setup] [--setup-delay S] [--reencode-after S]
+                [--reencode-alt-after S] [--pixfmt-after S] [--full-every S] [--no-cursor]
 Without credentials: prints the version line and the offered security types only.
 --no-auth runs a full session with security type None (servers that allow it).
 Env file keys: DUOVNC_USER + DUOVNC_PASS (macOS account), or DUOVNC_VNC_PASS (VNC password).
@@ -143,6 +161,24 @@ func parse(_ args: [String]) -> Options {
         case "--move-after":
             guard let f = Double(value(a)), f >= 0 else { fail("bad --move-after") }
             o.moveAfter = f
+        case "--early-setup": o.earlySetup = .always
+        case "--late-setup": o.earlySetup = .never
+        case "--no-cursor": o.cursor = false
+        case "--setup-delay":
+            guard let f = Double(value(a)), f >= 0, f <= 60 else { fail("bad --setup-delay") }
+            o.setupDelay = f
+        case "--reencode-after":
+            guard let f = Double(value(a)), f >= 0 else { fail("bad --reencode-after") }
+            o.reencodeAfter = f
+        case "--reencode-alt-after":
+            guard let f = Double(value(a)), f >= 0 else { fail("bad --reencode-alt-after") }
+            o.reencodeAltAfter = f
+        case "--pixfmt-after":
+            guard let f = Double(value(a)), f >= 0 else { fail("bad --pixfmt-after") }
+            o.pixfmtAfter = f
+        case "--full-every":
+            guard let f = Double(value(a)), f >= 0.1 else { fail("bad --full-every") }
+            o.fullEvery = f
         case "--mock": o.mock = "demo"
         case "--mock-vnc-password-env": o.mockVNCPasswordEnv = value(a)
         case "--password", "--pass", "--vnc-password":
@@ -286,6 +322,9 @@ func runSession(host: String, port: UInt16, credential: RFBCredential, options o
     }
     if let e = o.encodings { cfg.decoderFactory = DefaultDecoders.factory(only: e) }
     if !o.jpeg { cfg.jpegQuality = nil }
+    cfg.earlySetup = o.earlySetup
+    cfg.setupDelay = o.setupDelay
+    cfg.requestRemoteCursor = o.cursor
     let client = RFBClient(configuration: cfg)
 
     final class Log: @unchecked Sendable {
@@ -358,10 +397,33 @@ func runSession(host: String, port: UInt16, credential: RFBCredential, options o
     var prods: [(at: Double, what: String)] = []
     if let f = o.fullAfter { prods.append((f, "full")) }
     if let m = o.moveAfter { prods.append((m, "move")) }
+    if let r = o.reencodeAfter { prods.append((r, "reencode")) }
+    if let p = o.pixfmtAfter { prods.append((p, "pixfmt")) }
+    if let r = o.reencodeAltAfter { prods.append((r, "reencode-alt")); prods.append((r + 1, "reencode")) }
+    let fullTimer: Task<Void, Never>? = o.fullEvery.map { every in
+        Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000))
+                if Task.isCancelled { break }
+                print("\(stamp()) sending a non-incremental update request (every \(every) s)")
+                client.requestFullUpdate()
+            }
+        }
+    }
+    defer { fullTimer?.cancel() }
     for prod in prods.sorted(by: { $0.at < $1.at }) {
         let wait = prod.at - Date().timeIntervalSince(log.lock.withLock { log.started })
         if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
-        if prod.what == "full" {
+        if prod.what == "reencode-alt" {
+            print("\(stamp()) sending SetEncodings with Zlib first (a different primary codec)")
+            client.resendEncodings([RFBEncoding.zlib, RFBEncoding.raw, RFBEncoding.cursor, RFBEncoding.desktopSize])
+        } else if prod.what == "reencode" {
+            print("\(stamp()) sending SetEncodings again")
+            client.resendEncodings()
+        } else if prod.what == "pixfmt" {
+            print("\(stamp()) sending SetPixelFormat again")
+            client.resendPixelFormat()
+        } else if prod.what == "full" {
             print("\(stamp()) sending a non-incremental update request")
             client.requestFullUpdate()
         } else {

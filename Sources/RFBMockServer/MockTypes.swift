@@ -57,9 +57,12 @@ public struct MockServerConfiguration: Sendable {
     public var cursorBeforePicture: Bool = false
     /// When set, a connection that starts while no other is open and at least this many seconds after
     /// the last one ended (the server's first connection always) gets an all-black desktop that never
-    /// changes, whatever it is asked; a connection opened sooner gets the real scene. Mimics macOS
-    /// Screen Sharing after a quiet spell, which hands the next connection a black picture and keeps it
-    /// black, while a connection opened right after gets the real one.
+    /// changes, whatever it is asked, unless the client wrote more bytes (its SetPixelFormat and
+    /// SetEncodings) together with ClientInit; a connection opened sooner gets the real scene. Mimics
+    /// macOS Screen Sharing, which exits about 15 s after its last viewer and, freshly started, starts
+    /// screen capture for a connection only if that viewer's SetEncodings was already read when its
+    /// screen buffer became ready; otherwise the connection stays black and the next one, on the
+    /// still-running server, gets the real picture (see `docs/macos-screen-sharing-notes.md`).
     public var blackAfterIdle: TimeInterval?
 
     public init(width: Int = 1280, height: Int = 800, desktopName: String = "Duo VNC Mock",
