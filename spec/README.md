@@ -28,7 +28,6 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 - `pointer-and-gestures.md`：触控板手势、光标、放大镜、本地缩放。`PointerEngine`、`GestureRouting`、`LoupeGeometry`、`App/PointerInputController`、`App/OneFingerTouchRecognizer`、`App/LoupeView`、`App/ZoomBadgeView`。
 - `multi-finger-gestures.md`：三指滑动对应的 Mac 快捷键、和其他手势的互斥规则。`PointerEngine`（多指部分）、`TrackpadSwipe`、`App/MultiFingerTouchRecognizer`。
 - `keyboard-and-toolbar.md`：打字、密码、修饰键、工具栏按钮、剪贴板。`KeyMapper`、`HardwareKeyMap`、`ModifierLatch`、`ControlTree`、`ToolbarStyle`、`App/KeyInputView`、`App/KeyStripView`、`App/GlassKey`、`App/SecureEntryViewController`、`SavedPassword`、`App/DeviceOwnerAuthenticator`。
-- `dictation.md`：口述面板，把手机上口述、打字或粘贴的一段文字作为按键发到 Mac。`App/DictationViewController`。
 - `layout-and-viewport.md`：屏幕分区、折叠姿态、视口几何。`LayoutEngine`、`FoldLayout`、`SessionLayout`、`ToolbarLayout`、`CategoryRowLayout`、`Viewport`、`App/DuoHardware`。
 - `sound.md`：试验功能“播放 Mac 的声音”：加密会话、媒体请求、频率限制、播放和音频会话的归属。`RFBMedia`、`SessionController+Sound`、`SoundStartLimit`、`SoundPlayer`、`App/AudioSessionOwner`。
 - `rendering.md`：画面和光标的绘制、画面诊断记录。`App/FramebufferMetalView`、`App/CursorOverlayView`、`CursorImage`、`DiagnosticsLog`。

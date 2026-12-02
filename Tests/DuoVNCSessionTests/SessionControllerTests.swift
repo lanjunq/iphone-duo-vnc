@@ -217,21 +217,6 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         c.close()
     }
 
-    @Test func dictationArrivesInOrderAsKeys() async {
-        let (c, d) = make(smallMock())
-        c.start()
-        #expect(await waitUntil { d.updates > 0 })
-        #expect(c.typeEntry("a中\n😀", thenReturn: true))
-        let s = server(of: c)!
-        let expected: [KeyEvent] = [0x61, 0x0100_4e2d, 0xff0d, 0x0100_d83d, 0x0100_de00, 0xff0d].flatMap { k in
-            [KeyEvent(keysym: k, down: true), KeyEvent(keysym: k, down: false)]
-        }
-        #expect(await waitUntil { keyEvents(s).count >= expected.count })
-        #expect(keyEvents(s) == expected)
-        #expect(!s.receivedEvents.contains { if case .cutText = $0 { return true } else { return false } })
-        c.close()
-    }
-
     @Test func inputDroppedWhileNotConnected() async {
         let (c, _) = make(smallMock())
         #expect(!c.typeEntry("x", thenReturn: false))

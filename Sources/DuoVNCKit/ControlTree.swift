@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Toolbar, left to right: 手势 ▸ | 键盘 ▸ | ⊖ ⊕ | 锁定 | 断开
 /// - 手势 ▸ 单击 双击 右键 上滑 下滑
-/// - 键盘 ▸ 键盘 密码 口述 (a long press on 密码: the manual password field)
+/// - 键盘 ▸ 键盘 密码 (a long press on 密码: the manual password field)
 /// With the soft keyboard up, the key strip above it has the keys typing needs that the phone's
 /// keyboard lacks (`KeyStripContent`).
 public enum ToolbarItem: String, CaseIterable, Sendable {
@@ -61,7 +61,7 @@ public enum ControlCategory: String, CaseIterable, Sendable {
     public var actions: [ControlAction] {
         switch self {
         case .gestures: return [.click, .doubleClick, .rightClick, .swipeUp, .swipeDown]
-        case .keyboard: return [.showKeyboard, .password, .dictation]
+        case .keyboard: return [.showKeyboard, .password]
         }
     }
 }
@@ -82,8 +82,6 @@ public enum ControlAction: Hashable, Sendable {
     /// The field for typing a password or one-time code by hand: 密码's long press, and what 密码
     /// falls back to when no Mac login password is saved. Not a key of its own.
     case manualPassword
-    /// The dictation panel: a draft typed, pasted or dictated on the phone, sent as key presses.
-    case dictation
     // Toolbar
     case toggleCategory(ControlCategory)
     case zoomOut, zoomIn, toggleLock, disconnect
@@ -120,10 +118,10 @@ public enum ControlAction: Hashable, Sendable {
     /// The keys an action presses as one combination (see `TrackpadSwipe.keyCombo`).
     public var keyCombo: KeyCombo? { trackpadSwipe?.keyCombo }
 
-    /// Whether the action's category row closes after it: the keyboard, the password field and the
-    /// dictation panel take over the screen; pointer actions and swipes may be repeated, so the row stays.
+    /// Whether the action's category row closes after it: the keyboard and the password field take
+    /// over the screen; pointer actions and swipes may be repeated, so the row stays.
     public var closesCategory: Bool {
-        self == .showKeyboard || self == .password || self == .manualPassword || self == .dictation
+        self == .showKeyboard || self == .password || self == .manualPassword
     }
 
     /// Whether the action works while input is locked (view-only mode): unlocking, disconnecting,
@@ -271,7 +269,6 @@ public struct ToolbarState: Equatable, Sendable {
         case .showKeyboard: return .text(String(localized: "Keyboard", bundle: .module))
         case .password: return .text(String(localized: "Password", bundle: .module))
         case .manualPassword: return .text(String(localized: "Enter Password", bundle: .module))
-        case .dictation: return .text(String(localized: "Dictate", bundle: .module))
         case .zoomOut: return .symbol("minus.magnifyingglass", String(localized: "Zoom Out", bundle: .module))
         case .zoomIn: return .symbol("plus.magnifyingglass", String(localized: "Zoom In", bundle: .module))
         case .toggleLock: return inputLocked ? .symbol("lock.fill", String(localized: "Locked", bundle: .module)) : .symbol("lock.open", String(localized: "Lock", bundle: .module))

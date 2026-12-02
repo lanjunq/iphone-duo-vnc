@@ -31,16 +31,6 @@
         }
       }
     },
-    "Dictate" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "口述"
-          }
-        }
-      }
-    },
     "Disconnect" : {
       "localizations" : {
         "zh-Hans" : {

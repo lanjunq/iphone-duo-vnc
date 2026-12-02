@@ -111,7 +111,7 @@ struct HelpView: View {
 
             Section {
                 LabeledContent("Gestures", value: String(localized: "Click, double-click, right-click, swipe up, swipe down"))
-                LabeledContent("Keyboard", value: String(localized: "Type, fill in the password, dictate"))
+                LabeledContent("Keyboard", value: String(localized: "Type, fill in the password"))
                 LabeledContent("Zoom Out / Zoom In", value: String(localized: "Zoom the picture around the pointer"))
                 LabeledContent("Lock", value: String(localized: "Watch without controlling"))
                 LabeledContent("End", value: String(localized: "Back to the list of Macs"))

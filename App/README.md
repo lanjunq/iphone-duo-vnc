@@ -28,7 +28,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `CursorOverlayView.swift`, `LoupeView.swift`, `ConnectionHUDView.swift` | overlays |
 | `StatsOverlayView.swift` | the stats overlay (设置 > 显示性能数据): draws `SessionStats` rows and `StatsHistory` curves, refreshed twice a second, never takes touches |
 | `GlassKey.swift`, `KeyStripView.swift` | session controls as system Liquid Glass keys: the toolbar and category row (`GlassKeyContainer`), the key strip above the soft keyboard |
-| `KeyInputView.swift`, `SecureEntryViewController.swift`, `DictationViewController.swift`, `EntrySheetButtons.swift` | soft keyboard responder; password / 验证码 sheet; 口述 sheet (a draft dictated, typed or pasted, sent as key presses); the button row both sheets share |
+| `KeyInputView.swift`, `SecureEntryViewController.swift`, `EntrySheetButtons.swift` | soft keyboard responder; password / 验证码 sheet; its button row |
 | `DuoHardware.swift` | the only file using the iOS 27.1 reserved-region and hinge API (`reservedRegions(kind:options:)`, `UIHingeInteraction`): occlusions on every iPhone, the fold only on a screen that reports one |
 | `DeviceOwnerAuthenticator.swift` | the Face ID / passcode check (LocalAuthentication) before 密码 types the saved Mac password |
 | `SessionPictureInPicture.swift` | experiment, only in builds with `EXPERIMENTS` (设置 > 试验：切到后台时画中画, off by default): feeds scaled frames to an `AVSampleBufferDisplayLayer` behind the Metal view and keeps the session open while the system PiP window is up; its events (supported, started or failed, a heartbeat a minute, closed, back to the app, fallback to disconnect) go to the picture diagnostics; Debug and Profile `DUOVNC_PIP_SIMULATE=1` shows that layer in a corner instead, since the simulator has no PiP |
@@ -324,8 +324,6 @@ launching with `-showsPerformanceStats YES` (a UserDefaults argument, any build)
    account password saved for this Mac, followed by Return. Without one (VNC password login, demo mode) it
    opens the secure field instead; a long press on 密码 always opens it (AutoFill and one-time codes work):
    发送 types it as key presses, 发送并回车 adds Return. Nothing goes through the clipboard or into logs.
-6. Dictation: 键盘 ▸ 口述 opens a text panel with the system keyboard; dictate with its microphone
-   key, type or paste, then 发送 (or 发送并回车) types the text as key presses, line breaks as Return.
-7. Clipboard: while connected, text copied on the Mac lands on the phone's clipboard (this phone only, not
+6. Clipboard: while connected, text copied on the Mac lands on the phone's clipboard (this phone only, not
    Universal Clipboard); 设置 > Mac 上拷贝的文字放进手机剪贴板 turns it off. There is no way yet to send the
    phone's clipboard to the Mac.

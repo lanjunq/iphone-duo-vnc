@@ -1,17 +1,16 @@
 import UIKit
 
-/// The button row shared by the two text sheets (密码 / 验证码 and 口述), so the same place does the
-/// same thing in both: the dismiss button on the left, then 发送并回车, then the primary 发送 on the
-/// right (spec/keyboard-and-toolbar.md). Glass buttons, the primary one prominent.
+/// The button row of the 密码 / 验证码 sheet: the dismiss button on the left, then 发送并回车, then the
+/// primary 发送 on the right (spec/keyboard-and-toolbar.md). Glass buttons, the primary one prominent.
 final class EntrySheetButtons: UIStackView {
-    /// What both sheets show when nothing was sent (not connected, or input locked).
+    /// What the sheet shows when nothing was sent (not connected, or input locked).
     static let notSentHint: String = String(localized: "Not sent: not connected to the Mac yet, or input is locked. The text is still here; tap “Send” once connected.")
 
     let dismissButton: UIButton = UIButton(configuration: UIButton.Configuration.glass())
     let sendReturnButton: UIButton = UIButton(configuration: UIButton.Configuration.glass())
     let sendButton: UIButton = UIButton(configuration: UIButton.Configuration.prominentGlass())
 
-    /// `dismissTitle` is 取消 or 收起: the sheets differ in whether the text is kept.
+    /// `dismissTitle`: the dismiss button's title.
     init(dismissTitle: String) {
         super.init(frame: .zero)
         dismissButton.configuration?.title = dismissTitle

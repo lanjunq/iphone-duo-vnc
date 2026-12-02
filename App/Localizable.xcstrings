@@ -171,16 +171,6 @@
         }
       }
     },
-    "Click the text field on the Mac first. Dictate with the microphone on the keyboard, or type or paste; line breaks are sent as Return." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "先在 Mac 上点中输入框。可以用键盘上的麦克风口述，也可以打字或粘贴；换行会发成回车。"
-          }
-        }
-      }
-    },
     "Click the text field on the Mac first. The text is sent only as key presses; it never goes through the clipboard and is never saved." : {
       "localizations" : {
         "zh-Hans" : {
@@ -371,16 +361,6 @@
         }
       }
     },
-    "Dictate to the Mac" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "口述到 Mac"
-          }
-        }
-      }
-    },
     "Double-click" : {
       "localizations" : {
         "zh-Hans" : {
@@ -507,16 +487,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手势"
-          }
-        }
-      }
-    },
-    "Hide" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "收起"
           }
         }
       }
@@ -1161,16 +1131,6 @@
         }
       }
     },
-    "Text to send to the Mac" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要发到 Mac 的文字"
-          }
-        }
-      }
-    },
     "The Mac didn't answer with sound, so the session reconnected without it" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1331,12 +1291,12 @@
         }
       }
     },
-    "Type, fill in the password, dictate" : {
+    "Type, fill in the password" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打字、填入密码、口述"
+            "value" : "打字、填入密码"
           }
         }
       }

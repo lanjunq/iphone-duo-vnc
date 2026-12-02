@@ -108,8 +108,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     /// Plays the Mac's sound (hosts with 播放 Mac 的声音 on); runs only while sound is playing.
     private var macSound: MacSoundOutput?
     #endif
-    /// The dictation panel's unsent text, kept while this screen lives; never written to disk.
-    private var dictationDraft: String = ""
 
     private let notificationFeedback: UINotificationFeedbackGenerator = UINotificationFeedbackGenerator()
 
@@ -499,8 +497,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             typeSavedPassword()
         case .manualPassword:
             presentSecureEntry()
-        case .dictation:
-            presentDictation()
         case .zoomOut, .zoomIn:
             pointer.zoomStep(in: action == .zoomIn)
         case .toggleLock:
@@ -567,7 +563,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         view.setNeedsLayout()
     }
 
-    // MARK: - Entry sheets (password, dictation)
+    // MARK: - Entry sheets (password)
 
     /// 密码: Face ID, then this Mac's saved login password and Return; the manual field when no Mac
     /// login password is saved or the phone cannot check its owner.
@@ -597,22 +593,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         }
         entry.onDismiss = focusRestorer()
         presentEntrySheet(entry)
-    }
-
-    /// The dictation panel, holding the draft left from the last time it closed (this screen only).
-    private func presentDictation() {
-        guard !session.isInputLocked else { return }
-        let panel: DictationViewController = DictationViewController(draft: dictationDraft)
-        panel.onSend = { [weak self] (text: String, pressReturn: Bool) -> Bool in
-            guard let self = self else { return false }
-            return self.session.typeEntry(text, thenReturn: pressReturn)
-        }
-        let restoreFocus: () -> Void = focusRestorer()
-        panel.onDismiss = { [weak self] (draft: String) in
-            self?.dictationDraft = draft
-            restoreFocus()
-        }
-        presentEntrySheet(panel)
     }
 
     /// What an entry sheet does when it closes: gives focus back to the soft keyboard if it was up,

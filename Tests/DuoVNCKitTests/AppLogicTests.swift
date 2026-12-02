@@ -88,7 +88,7 @@ import Testing
     @Test func theTreeIsTwoLevelsAndSmall() {
         #expect(ToolbarItem.allCases == [.gestures, .keyboard, .zoom, .lock, .disconnect])
         #expect(ControlCategory.gestures.actions == [.click, .doubleClick, .rightClick, .swipeUp, .swipeDown])
-        #expect(ControlCategory.keyboard.actions == [.showKeyboard, .password, .dictation])
+        #expect(ControlCategory.keyboard.actions == [.showKeyboard, .password])
         for c in ControlCategory.allCases {
             for a in c.actions {
                 if case .toggleCategory = a { Issue.record("categories do not nest") }
@@ -130,9 +130,6 @@ import Testing
         #expect(s.openCategory == .keyboard)   // another category replaces it
         s.performed(.password)
         #expect(s.openCategory == nil)
-        s.toggle(.keyboard)
-        s.performed(.dictation)
-        #expect(s.openCategory == nil)          // the dictation panel takes over too
         s.toggle(.gestures); s.toggle(.gestures)
         #expect(s.openCategory == nil)
         s.toggle(.gestures)
