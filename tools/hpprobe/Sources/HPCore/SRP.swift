@@ -117,6 +117,19 @@ public func pbkdf2SHA512(password: [UInt8], salt: [UInt8], iterations: UInt32, l
     return out
 }
 
+/// The first wrap key after an SRP login: the first 16 bytes of SHA-256 over the SRP session key K.
+public func initialWrapKey(sessionKey K: [UInt8]) -> [UInt8] { Array(SHA256.hash(data: K).prefix(16)) }
+
+/// AES-128-ECB (the legacy type 33 login packs the credentials with it).
+public func aesECB(_ input: [UInt8], key: [UInt8], encrypt: Bool) throws -> [UInt8] {
+    var out = [UInt8](repeating: 0, count: input.count)
+    var moved = 0
+    let st = CCCrypt(CCOperation(encrypt ? kCCEncrypt : kCCDecrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionECBMode),
+                     key, key.count, nil, input, input.count, &out, out.count, &moved)
+    guard st == kCCSuccess else { throw SRPError.badParameters("AES-ECB \(st)") }
+    return out
+}
+
 public func hexBytes(_ s: String) -> [UInt8] {
     let clean = s.filter { $0.isHexDigit }
     var out = [UInt8]()

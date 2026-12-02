@@ -1,5 +1,7 @@
 import Foundation
 import HPCore
+import RFBCore
+import RFBMedia
 
 // usage: hpprobe [--host H] [--port N] --env-file PATH [--out DIR] <command> [options]
 // commands:
@@ -38,7 +40,7 @@ let noRTCP = flag("--no-rtcp")
 let logRects = flag("--log-rects")
 let videoRTCP = flag("--video-rtcp")
 let setDisplay = opt("--set-display")
-let ownOffer = opt("--own-offer")  // full | minimal
+let ownOffer = opt("--own-offer")  // any value: send the app's offers (RFBMedia) instead of AVConference's
 let tag = opt("--tag") ?? "run"
 let clientInitArg = opt("--client-init") ?? "0x81"
 // The agent sends media from <server addr>:5900.. to <client addr>:5900..; over loopback both ends would be
@@ -150,7 +152,7 @@ if clientInitFlags & 0x40 != 0 {
 }
 
 // Cleartext prelude: ViewerInfo, SetEncryption(1), SetEncryption(2), all at once.
-conn.sendRaw(Msg.viewerInfo() + Msg.setEncryptionStart + Msg.setEncryption2)
+conn.sendRaw(Msg.viewerInfo() + [UInt8](AppleMessages.startEncryption) + [UInt8](AppleMessages.confirmEncryption))
 
 // MARK: - Server message loop
 
@@ -162,16 +164,17 @@ let stateLock = NSLock()
 var lastUpdateRects: [(Int, Int, Int, Int)] = []
 
 func handleRekey(_ payload: [UInt8]) throws {
-    let r = try unwrapRekey(payload, wrapKey: wrapKey)
+    let r = try AppleRecordCipher.unwrapRekey(payload, wrapKey: wrapKey)
+    let generation = UInt32(payload[0]) << 24 | UInt32(payload[1]) << 16 | UInt32(payload[2]) << 8 | UInt32(payload[3])
     wrapKey = r.key
     if conn.rx == nil {
-        conn.rx = try RecordCipher(key: r.key, iv: r.iv, encrypt: false)
-        conn.tx = try RecordCipher(key: r.key, iv: r.iv, encrypt: true)
-        log("rekey generation \(r.generation): record layer on")
+        conn.rx = try AppleRecordCipher(key: r.key, iv: r.iv, encrypt: false)
+        conn.tx = try AppleRecordCipher(key: r.key, iv: r.iv, encrypt: true)
+        log("rekey generation \(generation): record layer on")
     } else {
         try conn.rx!.rekey(key: r.key, iv: r.iv)
         try conn.tx!.rekey(key: r.key, iv: r.iv)
-        log("rekey generation \(r.generation): keys rotated")
+        log("rekey generation \(generation): keys rotated")
     }
 }
 
@@ -306,10 +309,10 @@ var mediaStats: [UInt16: (packets: Int, bytes: Int, rtcp: Int, sizes: [Int], fir
 let mediaLock = NSLock()
 let audioKeyV2S = randomBytes(46), audioKeyS2V = randomBytes(46)
 let videoKeyV2S = randomBytes(46), videoKeyS2V = randomBytes(46)
-let audioRx = SRTPReceiver(keys: SRTPKeys(masterBlob: audioKeyS2V))
-let videoRx = SRTPReceiver(keys: SRTPKeys(masterBlob: videoKeyS2V))
-let audioTx = SRTPSender(keys: SRTPKeys(masterBlob: audioKeyV2S))
-let videoTx = SRTPSender(keys: SRTPKeys(masterBlob: videoKeyV2S))
+let audioRx = SRTPReceiver(keys: SRTPKeys(blob: audioKeyS2V))
+let videoRx = SRTPReceiver(keys: SRTPKeys(blob: videoKeyS2V))
+let audioTx = SRTPSender(keys: SRTPKeys(blob: audioKeyV2S))
+let videoTx = SRTPSender(keys: SRTPKeys(blob: videoKeyV2S))
 var serverVideoSSRC: UInt32?
 var serverVideoPeer: sockaddr_in?
 var audioPayloads: [[UInt8]] = []
@@ -372,38 +375,39 @@ if let vm = videoMode {
     videoOffer = videoNeg?.offer ?? []
     log("video offer (AVConference mode \(vm)): \(videoOffer.count) bytes")
 }
-/// Checks that our own encoder reproduces AVConference's media blob given its SSRC and NTP time.
+/// Checks that the app's offer (RFBMedia) has the same fields and values as AVConference's, given the
+/// same SSRC and NTP time (field 9's entries come in a different order each time, so compare multisets).
 func compareOwn(_ avcOffer: [UInt8], video: Bool) {
-    guard let plist = try? PropertyListSerialization.propertyList(from: Data(avcOffer), format: nil) as? [String: Any],
-          let blob = (plist["avcMediaStreamNegotiatorMediaBlob"] as? Data).flatMap({ zlibDecompress(Array($0)) }) else { return }
-    let f = ProtoReader.fields(blob)
-    let inner = ProtoReader.fields(f[video ? 5 : 3]?.first?.bytes ?? [])
-    let ssrc = UInt32(inner[1]?.first?.int ?? 0), ntp = f[13]?.first?.int ?? 0
-    let mine = video ? MediaOffer.videoBlob(ssrc: ssrc, ntp: ntp) : MediaOffer.audioBlob(ssrc: ssrc, ntp: ntp)
-    // Field 9 entries come in a different order each time; compare as multisets of top-level fields.
-    func canon(_ b: [UInt8]) -> [String] {
-        ProtoReader.fields(b).flatMap { k, vs in vs.map { "\(k):" + ($0.int.map { String($0) } ?? hexString($0.bytes ?? [])) } }.sorted()
+    func blob(_ offer: [UInt8]) -> [UInt8]? {
+        guard let plist = try? PropertyListSerialization.propertyList(from: Data(offer), format: nil) as? [String: Any],
+              let d = plist["avcMediaStreamNegotiatorMediaBlob"] as? Data else { return nil }
+        return zlibInflate(Array(d))
     }
-    log("own \(video ? "video" : "audio") blob vs AVConference: \(canon(mine) == canon(blob) ? "same fields and values" : "DIFFERENT")" +
-        " (\(mine.count) vs \(blob.count) bytes, byte-identical \(mine == blob))")
+    guard let theirs = blob(avcOffer) else { return }
+    let f = protoFields(theirs)
+    let inner = protoFields(f[video ? 5 : 3]?.first?.bytes ?? [])
+    let ssrc = UInt32(inner[1]?.first?.int ?? 0), ntp = f[13]?.first?.int ?? 0
+    let endpoint = MediaOffer.Endpoint(model: "iPhone17,1", osBuild: "23A341")
+    let mineOffer = video ? MediaOffer.video(ssrc: ssrc, ntp: ntp, endpoint: endpoint) : MediaOffer.audio(ssrc: ssrc, ntp: ntp, endpoint: endpoint)
+    guard let mine = blob(mineOffer) else { return }
+    func canon(_ b: [UInt8]) -> [String] {
+        protoFields(b).flatMap { k, vs in vs.map { "\(k):" + ($0.int.map { String($0) } ?? hexString($0.bytes ?? [])) } }.sorted()
+    }
+    log("app \(video ? "video" : "audio") offer vs AVConference: \(canon(mine) == canon(theirs) ? "same fields and values" : "DIFFERENT")")
 }
 compareOwn(audioOffer, video: false)
 if videoMode == 1 { compareOwn(videoOffer, video: true) }
-if let own = ownOffer {
-    let minimal = own == "minimal"
-    let ep: [UInt8]? = minimal ? nil : MediaOffer.endpointInfo(model: "iPhone17,1", stackVersion: "2235.63.5.2", osBuild: "23A341")
-    audioOffer = try MediaOffer.offer(mode: 8, blob: MediaOffer.audioBlob(ssrc: UInt32.random(in: 1...UInt32.max), ntp: MediaOffer.ntpNow(), minimal: minimal),
-                                      callID: UUID(), endpoint: ep)
-    videoOffer = try MediaOffer.offer(mode: 1, blob: MediaOffer.videoBlob(ssrc: UInt32.random(in: 1...UInt32.max), ntp: MediaOffer.ntpNow(), minimal: minimal),
-                                      callID: UUID(), endpoint: ep)
-    log("using own offers (\(own)): audio \(audioOffer.count) bytes, video \(videoOffer.count) bytes")
+if ownOffer != nil {
+    let endpoint = MediaOffer.Endpoint(model: "iPhone17,1", osBuild: "23A341")
+    audioOffer = MediaOffer.audio(ssrc: .random(in: 1...UInt32.max), ntp: MediaOffer.ntp(), endpoint: endpoint)
+    videoOffer = MediaOffer.video(ssrc: .random(in: 1...UInt32.max), ntp: MediaOffer.ntp(), endpoint: endpoint)
+    log("using the app's offers: audio \(audioOffer.count) bytes, video \(videoOffer.count) bytes")
 }
-let sessionUUID = randomBytes(16)
-var mso = MediaStreamOptions(sessionID: sessionUUID, audioKeys: (audioKeyV2S, audioKeyS2V), audioOffer: audioOffer,
-                             video1Keys: (videoKeyV2S, videoKeyS2V), video1Offer: videoOffer)
+var mso = MediaStreamOptions(sessionID: UUID(), audioKeys: (audioKeyV2S, audioKeyS2V), audioOffer: audioOffer,
+                             videoKeys: (videoKeyV2S, videoKeyS2V), videoOffer: videoOffer)
 mso.version = msgVersion
 mso.flags = mediaFlags
-let offerMsg = mso.encode()
+let offerMsg = mso.encoded()
 try? Data(offerMsg).write(to: URL(fileURLWithPath: "\(outDir)/\(tag)-offer.bin"))
 let tOffer = now()
 conn.send(offerMsg)
@@ -482,11 +486,10 @@ while now() < tEnd {
             let blob = Array(a[st..<e])
             log("answer blob \(i) at \(st), \(blob.count) bytes:\n" + describeAVCBlob(blob))
         }
-        if let parsed = try? MediaAnswer.parse(a) {
-            log("MediaAnswer: version \(parsed.version) audio \(parsed.audio.count) video1 \(parsed.video1.count) video2 \(parsed.video2.count); audio settings \(MediaAnswer.audioSettings(parsed.audio).map { String(describing: $0.sorted { $0.key < $1.key }) } ?? "nil")")
-            if ownOffer == nil {
-                log("client audio negotiator: " + audioNeg.setAnswer(parsed.audio).prefix(200))
-            }
+        // `a` is the 1010 rectangle's payload; RFBMedia parses it like the app does.
+        if case .answer(let audio, let v1, let v2)? = MediaMessage.parse(a) {
+            log("answer: audio \(audio.count) video1 \(v1.count) video2 \(v2.count); audio settings \(MediaMessage.audioSettings(audio).map { String(describing: $0.sorted { $0.key < $1.key }) } ?? "nil")")
+            if ownOffer == nil { log("client audio negotiator: " + audioNeg.setAnswer(audio).prefix(200)) }
         }
     }
     if inputTest, now() - tOffer > 6, inputSentAt == nil {

@@ -2,6 +2,9 @@ import Foundation
 import ObjectiveC
 import HPCore
 
+/// AVConference is a private framework: it is loaded only here, in this macOS probe, to compare the app's
+/// offers with the ones the Mac makes and to read answers. The app never uses it.
+///
 /// Probe-only helper: asks the Mac's own AVConference framework (private, loaded with dlopen) to
 /// make media offers and to interpret the server's answers. Never part of the app; it tells the spike
 /// what a well-formed offer looks like and lets it read answers without guessing their format.
@@ -138,4 +141,29 @@ func zlibInflate(_ input: [UInt8]) -> [UInt8]? {
     }
     guard rc == Z_STREAM_END else { return nil }
     return Array(out.prefix(Int(stream.total_out)))
+}
+
+/// Protobuf fields of `b` (field number to varint or byte-string values), for comparisons.
+struct ProtoValue { var int: UInt64?; var bytes: [UInt8]? }
+func protoFields(_ b: [UInt8]) -> [Int: [ProtoValue]] {
+    var out: [Int: [ProtoValue]] = [:]
+    var i = 0
+    func varint() -> UInt64? {
+        var r: UInt64 = 0, s: UInt64 = 0
+        while i < b.count { let c = b[i]; i += 1; r |= UInt64(c & 0x7f) << s; s += 7; if c < 0x80 { return r }; if s > 63 { return nil } }
+        return nil
+    }
+    while i < b.count {
+        guard let key = varint() else { break }
+        switch key & 7 {
+        case 0: guard let v = varint() else { return out }; out[Int(key >> 3), default: []].append(ProtoValue(int: v))
+        case 2:
+            guard let n = varint(), Int(n) <= b.count - i else { return out }
+            out[Int(key >> 3), default: []].append(ProtoValue(bytes: Array(b[i..<(i + Int(n))]))); i += Int(n)
+        case 1: i += 8
+        case 5: i += 4
+        default: return out
+        }
+    }
+    return out
 }

@@ -1,5 +1,6 @@
 import Foundation
 import HPCore
+import RFBCore
 
 func now() -> Double { Date().timeIntervalSince1970 }
 let t0 = now()
@@ -31,8 +32,8 @@ final class Conn {
     // Decrypted body bytes of the current and earlier records; `recordEnd` marks where the current record ends.
     var plain: [UInt8] = []
     var plainOff = 0
-    var rx: RecordCipher?
-    var tx: RecordCipher?
+    var rx: AppleRecordCipher?
+    var tx: AppleRecordCipher?
     let sendLock = NSLock()
     var bytesIn = 0, recordsIn = 0
     var localPort: UInt16 = 0
