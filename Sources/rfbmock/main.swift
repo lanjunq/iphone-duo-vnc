@@ -10,7 +10,8 @@
 //
 // serve: listens on ADDR:N (default 127.0.0.1:5999) and serves the app's demo desktop. Every
 // received event is appended to PATH as one JSON object per line (see `OracleEvent`). Security is
-// None, or classic VNC password (type 2) when RFBMOCK_VNC_PASSWORD is set; the password is never
+// None, classic VNC password (type 2) when RFBMOCK_VNC_PASSWORD is set, or a Mac account login (type 30,
+// a toy Diffie-Hellman group) when RFBMOCK_MAC_USER and RFBMOCK_MAC_PASSWORD are set; passwords are never
 // taken from argv. The --stall options pause every connection before the version line, before the
 // SecurityResult and before the first FramebufferUpdate, to make a client's loading stages visible.
 // --cursor-before-picture answers the first update request with only the cursor shape (see
@@ -38,7 +39,8 @@ usage: rfbmock serve [--port N] [--events PATH] [--bind ADDR]
        rfbmock gestures expand SCENARIOS
        rfbmock gestures check SCENARIOS EVENTS [--verbose]
 serve listens on 127.0.0.1:5999 by default (--port 0: a free port, printed in the "serving" line);
-set RFBMOCK_VNC_PASSWORD to require that VNC password.
+set RFBMOCK_VNC_PASSWORD to require that VNC password, or RFBMOCK_MAC_USER and
+RFBMOCK_MAC_PASSWORD to require that Mac account login (type 30).
 checks: moves-only, no-buttons, no-keys, clicks [N] [left|middle|right], right-click, drag,
         continuous [PX], press-interval MS, scroll-only DIR, nothing, released, no-drag,
         presses N [BUTTON], moved, key-tap KEYSYM, key-sequence KEYSYM+|KEYSYM- ...
@@ -124,7 +126,11 @@ case "serve":
         do { writer = try EventLogWriter(path: eventsPath) } catch { fail("\(error)") }
     }
     var configuration: MockServerConfiguration = .demo()
-    if let password = ProcessInfo.processInfo.environment["RFBMOCK_VNC_PASSWORD"], !password.isEmpty {
+    let environment: [String: String] = ProcessInfo.processInfo.environment
+    if let user = environment["RFBMOCK_MAC_USER"], let password = environment["RFBMOCK_MAC_PASSWORD"],
+       !user.isEmpty, !password.isEmpty {
+        configuration.security = .macAccount(username: user, password: password)
+    } else if let password = environment["RFBMOCK_VNC_PASSWORD"], !password.isEmpty {
         configuration.security = .vncPassword(password)
     }
     configuration.stalls = stalls
@@ -134,7 +140,12 @@ case "serve":
     configuration.eventObserver = { event in sink?.record(event) }
     let listener = MockRFBListener(server: MockRFBServer(configuration: configuration))
     listener.stateObserver = { state in logToStderr("listener \(state)") }
-    let auth: String = configuration.security == .none ? "no authentication" : "VNC password"
+    let auth: String
+    switch configuration.security {
+    case .none: auth = "no authentication"
+    case .vncPassword: auth = "VNC password"
+    case .macAccount: auth = "Mac account"
+    }
     Task {
         do {
             let bound: UInt16 = try await listener.start(port: port, host: bind)

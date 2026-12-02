@@ -126,7 +126,8 @@ zsh scripts/oracle.sh down
 to start until `down` (one run per
 worktree at a time; the shared steps live in `scripts/lib.sh`). Standalone server: `swift run rfbmock
 serve [--port N] [--events PATH] [--bind ADDR]` (binds 127.0.0.1 unless told otherwise; set `RFBMOCK_VNC_PASSWORD` to
-require a VNC password). `--stall-greeting MS`, `--stall-login MS` and `--stall-picture MS` pause every
+require a VNC password, or `RFBMOCK_MAC_USER` and `RFBMOCK_MAC_PASSWORD` to require a Mac account login,
+security type 30 over a toy Diffie-Hellman group, which the app's `DUOVNC_AUTO_USER` / `DUOVNC_AUTO_PASS` use). `--stall-greeting MS`, `--stall-login MS` and `--stall-picture MS` pause every
 connection before the version line, the login result and the first picture, to look at the app's
 loading stages (正在连接, 正在登录, 正在载入画面); Debug and Profile builds log each change of that status as
 `DuoVNC overlay` lines. `--cursor-before-picture` answers each connection's first update request with

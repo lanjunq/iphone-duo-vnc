@@ -8,12 +8,16 @@ public enum MockSecurity: Sendable, Equatable {
     /// Security type 2 (classic VNC authentication) with a real DES challenge/response check.
     /// Only the first 8 UTF-8 bytes of the password are significant (as in every VNC server).
     case vncPassword(String)
+    /// Security type 30 (Apple Remote Desktop: Diffie-Hellman, then the Mac account's user name and
+    /// password AES encrypted), checked against these values; see `MockARDAuth`.
+    case macAccount(username: String, password: String)
 
     /// The RFB security type number.
     public var securityType: UInt8 {
         switch self {
         case .none: return 1
         case .vncPassword: return 2
+        case .macAccount: return 30
         }
     }
 }

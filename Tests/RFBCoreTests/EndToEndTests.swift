@@ -130,6 +130,25 @@ import RFBMockServer
         await s.serveTask.value
     }
 
+    @Test func macAccountAcceptedByARDMock() async throws {
+        let cfg = MockServerConfiguration(width: 64, height: 48, versionLine: "RFB 003.889\n",
+                                          security: .macAccount(username: "example", password: "Ex4mple-pw!"))
+        let s = PipeSession.make(server: cfg, credential: .macAccount(username: "example", password: "Ex4mple-pw!"))
+        let info = try await s.connectAndWaitForFirstFrame()
+        #expect(info.securityType == 30)
+        #expect(s.server.receivedEvents.contains(.authentication(succeeded: true)))
+        await s.close()
+    }
+
+    @Test func macAccountWrongPasswordRejectedByARDMock() async throws {
+        let cfg = MockServerConfiguration(width: 64, height: 48, versionLine: "RFB 003.889\n",
+                                          security: .macAccount(username: "example", password: "right"))
+        let s = PipeSession.make(server: cfg, credential: .macAccount(username: "example", password: "wrong"))
+        await #expect(throws: RFBError.self) { _ = try await s.client.connect() }
+        #expect(s.server.receivedEvents.contains(.authentication(succeeded: false)))
+        await s.serveTask.value
+    }
+
     @Test func macAccountCredentialAgainstVNCOnlyServerFailsCleanly() async throws {
         let s = PipeSession.make(server: MockServerConfiguration(width: 64, height: 48, security: .vncPassword("x")),
                                  credential: .macAccount(username: "nobody", password: "x"))

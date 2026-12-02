@@ -294,6 +294,16 @@ final class MockSession: @unchecked Sendable {
             server.record(.authentication(succeeded: ok))
             try await sendSecurityResult(ok: ok, version: version, reason: "Authentication failed")
             if !ok { throw RFBError.authenticationFailed("Authentication failed") }
+        case .macAccount(let username, let password):
+            let privateKey = MockARDAuth.randomPrivateKey()
+            try await stream.write(MockARDAuth.greeting(privateKey: privateKey))
+            let cipher = try await reader.bytes(2 * MockARDAuth.fieldSize)
+            let clientPublic = try await reader.bytes(MockARDAuth.keyLength)
+            let ok = try MockARDAuth.check(cipher: cipher, clientPublic: clientPublic, privateKey: privateKey,
+                                           username: username, password: password)
+            server.record(.authentication(succeeded: ok))
+            try await sendSecurityResult(ok: ok, version: version, reason: "Authentication failed")
+            if !ok { throw RFBError.authenticationFailed("Authentication failed") }
         }
 
         let shared = try await reader.u8()
