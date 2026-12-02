@@ -8,7 +8,7 @@ import RFBBase
 /// the selection byte and a 14-byte key request; the server's RSA public key; the client's
 /// AES-128-ECB(key, user[64] ‖ pass[64]) and the AES key encrypted with RSA; then an acknowledgement
 /// and the result. The RSA key pair is made once per process.
-enum MockAppleRSAAuth {
+public enum MockAppleRSAAuth {
     static let keyRequest: [UInt8] = [0, 0, 0, 10, 1, 0] + Array("RSA1".utf8) + [0, 0, 0, 0]
 
     struct KeyPair: @unchecked Sendable {
@@ -29,6 +29,15 @@ enum MockAppleRSAAuth {
         let alg = tlv(0x30, tlv(0x06, [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01]) + [0x05, 0x00])
         return KeyPair(privateKey: priv, spki: tlv(0x30, alg + tlv(0x03, [0] + Array(pkcs1))))
     }()
+
+    /// The SHA-256 of the key's SPKI in lowercase hex: the fingerprint a client pins for this process's
+    /// type 33 server (as `AppleRSASecurityHandler.sha256Fingerprint`).
+    public static var hostKeySHA256: String? {
+        guard let spki = keyPair?.spki else { return nil }
+        var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+        spki.withUnsafeBufferPointer { _ = CC_SHA256($0.baseAddress, CC_LONG($0.count), &digest) }
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
 
     /// The key packet after the request: `u32 length || 00 01 || u32 key length || SPKI || 00`.
     static func keyPacket(_ spki: [UInt8]) -> Data {

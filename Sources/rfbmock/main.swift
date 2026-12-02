@@ -3,7 +3,7 @@
 //
 //   rfbmock serve [--port N] [--events PATH] [--bind ADDR] [--stall-greeting MS] [--stall-login MS]
 //                 [--stall-picture MS] [--cursor-before-picture] [--black-after-idle MS]
-//                 [--mac-copy-every S] [--image PNG]...
+//                 [--mac-copy-every S] [--image PNG]... [--mac-auth 30|33]
 //   rfbmock summary EVENTS [--from N]
 //   rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
 //   rfbmock gestures expand SCENARIOS
@@ -13,7 +13,8 @@
 // received event is appended to PATH as one JSON object per line (see `OracleEvent`). Security is
 // None, classic VNC password (type 2) when RFBMOCK_VNC_PASSWORD is set, or a Mac account login (type 30,
 // a toy Diffie-Hellman group) when RFBMOCK_MAC_USER and RFBMOCK_MAC_PASSWORD are set; passwords are never
-// taken from argv. The --stall options pause every connection before the version line, before the
+// taken from argv. --mac-auth 33 makes that Mac account login type 33 (RSA, as macOS) instead, with a
+// key made for this process whose fingerprint the "serving" line prints, for a link's `fp=`. The --stall options pause every connection before the version line, before the
 // SecurityResult and before the first FramebufferUpdate, to make a client's loading stages visible.
 // --cursor-before-picture answers the first update request with only the cursor shape (see
 // `MockServerConfiguration.cursorBeforePicture`). --black-after-idle MS serves a black desktop that
@@ -41,13 +42,14 @@ let usage = """
 usage: rfbmock serve [--port N] [--events PATH] [--bind ADDR]
                      [--stall-greeting MS] [--stall-login MS] [--stall-picture MS]
                      [--cursor-before-picture] [--black-after-idle MS] [--mac-copy-every S] [--image PNG]...
+                     [--mac-auth 30|33]
        rfbmock summary EVENTS [--from N]
        rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
        rfbmock gestures expand SCENARIOS
        rfbmock gestures check SCENARIOS EVENTS [--verbose]
 serve listens on 127.0.0.1:5999 by default (--port 0: a free port, printed in the "serving" line);
 set RFBMOCK_VNC_PASSWORD to require that VNC password, or RFBMOCK_MAC_USER and
-RFBMOCK_MAC_PASSWORD to require that Mac account login (type 30).
+RFBMOCK_MAC_PASSWORD to require that Mac account login (type 30, or 33 with --mac-auth 33).
 checks: moves-only, no-buttons, no-keys, clicks [N] [left|middle|right], right-click, drag,
         continuous [PX], press-interval MS, scroll-only DIR, nothing, released, no-drag,
         presses N [BUTTON], moved, key-tap KEYSYM, key-sequence KEYSYM+|KEYSYM- ...
@@ -148,6 +150,11 @@ case "serve":
         guard let s = Double(text), s > 0 else { fail("--mac-copy-every needs seconds") }
         return s
     }
+    var macAuth: Int = 30
+    if let text = takeOption("--mac-auth") {
+        guard let v = Int(text), v == 30 || v == 33 else { fail("--mac-auth takes 30 or 33") }
+        macAuth = v
+    }
     var imagePaths: [String] = []
     while let path = takeOption("--image") { imagePaths.append(path) }
     guard args.isEmpty else { fail("unexpected arguments: \(args.joined(separator: " "))\n\(usage)") }
@@ -160,7 +167,8 @@ case "serve":
     let environment: [String: String] = ProcessInfo.processInfo.environment
     if let user = environment["RFBMOCK_MAC_USER"], let password = environment["RFBMOCK_MAC_PASSWORD"],
        !user.isEmpty, !password.isEmpty {
-        configuration.security = .macAccount(username: user, password: password)
+        configuration.security = macAuth == 33 ? .macAccountRSA(username: user, password: password)
+                                               : .macAccount(username: user, password: password)
     } else if let password = environment["RFBMOCK_VNC_PASSWORD"], !password.isEmpty {
         configuration.security = .vncPassword(password)
     }
@@ -199,7 +207,7 @@ case "serve":
     case .none: auth = "no authentication"
     case .vncPassword: auth = "VNC password"
     case .macAccount: auth = "Mac account"
-    case .macAccountRSA: auth = "Mac account (type 33)"
+    case .macAccountRSA: auth = "Mac account (type 33), key fingerprint \(MockAppleRSAAuth.hostKeySHA256 ?? "unavailable")"
     }
     Task {
         do {
