@@ -36,6 +36,11 @@ targets:
           - "*.xcconfig"
           - "Signing.xcconfig.example"
           - "Info.plist"
+          - "PrivacyInfo.xcprivacy"
+      # The privacy manifest (required reason APIs: UserDefaults, system boot time); listed on its own so it is
+      # always a bundle resource at the top of DuoVNC.app.
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
       # Shown in the app under 设置 > 关于 > 开源许可.
       - path: LICENSE
         buildPhase: resources
@@ -138,6 +143,10 @@ targets:
           - "*.xcconfig"
           - "Info.plist"
           - "*.entitlements"
+          - "PrivacyInfo.xcprivacy"
+      # The extension's own privacy manifest (no required reason API today, see App/README.md).
+      - path: Widget/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: DuoVNCPackage
         product: DuoVNCKit
