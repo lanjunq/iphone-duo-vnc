@@ -13,7 +13,8 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `DuoVNCApp.swift` | `@main` SwiftUI app |
 | `AppModel.swift` | saved hosts (`HostStore` JSON in Application Support) + passwords (`KeychainStore`) + desktop previews (`PreviewStore` in Caches, spec/home-preview.md), `SessionSettings`, `AppSettings` |
 | `HostListView.swift` | home screen (title Unfold): saved Macs, the navigation stack every pre-session page is pushed onto, connect + `HostPolicy` warn/block alerts, launch-time auto-connect (`AutoConnect`) |
-| `HostEditView.swift` | add / edit a Mac (pushed form) |
+| `HostEditView.swift` | add / edit a Mac (pushed form): paste, 附近的 Mac, a fingerprint brought by a link |
+| `NearbyMacBrowser.swift` | 附近的 Mac: `NWBrowser` for `_rfb._tcp` while the add page is open, DNS-SD resolve of a pick, Tailscale-name mapping (`NearbyMacs`) |
 | `SettingsView.swift` | settings, 使用方法, 关于, 开源许可 (bundled `LICENSE` and `THIRD_PARTY_NOTICES.md`) |
 | `DebugLaunch.swift` | Debug and Profile only: every launch hook (arguments and environment variables) is read here: sample hosts, open-a-page, seed-a-test-host, auto-connect, orientation, layout log, self test, perf taps, gesture script |
 | `SessionScreen.swift` | `UIViewControllerRepresentable` wrapper |
@@ -98,7 +99,8 @@ gives the first N of them a desktop preview of the demo desktop, `-DuoVNCPage
 home|settings|add|edit|help|about|licenses` opens that page, and `-DuoVNCPageAddress <address>` prefills the
 address on `add`. `DUOVNC_OPEN_URL` (environment, with the `SIMCTL_CHILD_` prefix) hands an `unfold://` link
 or a file path (a `.vncloc`) to the app's link handler as if the system had opened the app with it (`xcrun
-simctl openurl` works too, but iOS first asks "Open in Unfold?", which only a tap answers). To try the launch-time auto-connect against
+simctl openurl` works too, but iOS first asks "Open in Unfold?", which only a tap answers);
+`DUOVNC_NEARBY_DENIED=1` shows 附近的 Mac as without local network access, which the simulator never asks for. To try the launch-time auto-connect against
 `rfbmock`, launch once with
 `DUOVNC_SEED_HOST`, `DUOVNC_SEED_PORT` and `DUOVNC_SEED_VNC_PASS` (with the `SIMCTL_CHILD_` prefix): it replaces
 the saved hosts with that one test host and stores its password; later cold launches connect by themselves

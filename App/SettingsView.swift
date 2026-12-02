@@ -69,6 +69,10 @@ struct HelpView: View {
                 Text("整个画面就是触控板，在光标所在处点击，和手指在哪里无关。工具栏旁的空白处也能当触控板用。")
             }
 
+            Section("添加 Mac") {
+                Text("扫 Mac 上出的二维码或点链接、粘贴地址、在“附近的 Mac”里选，或手动填 Mac 的 Tailscale 地址或机器名。")
+            }
+
             Section {
                 LabeledContent("手势", value: "单击、双击、右键、上滑、下滑")
                 LabeledContent("键盘", value: "打字、填入密码、口述")

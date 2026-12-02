@@ -59,7 +59,7 @@ targets:
         CFBundleDevelopmentRegion: zh-Hans
         LSRequiresIPhoneOS: true
         ITSAppUsesNonExemptEncryption: false
-        NSLocalNetworkUsageDescription: Unfold 需要访问本地网络，才能连接家里或局域网里 Mac 的屏幕共享。
+        NSLocalNetworkUsageDescription: Unfold 用本地网络查找同一 Wi‑Fi 下打开了屏幕共享的 Mac，并连接家里或局域网里 Mac 的屏幕共享。
         NSFaceIDUsageDescription: 确认是你本人后，Unfold 才会在 Mac 上填入已保存的登录密码。
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
@@ -92,6 +92,9 @@ targets:
               public.filename-extension:
                 - vncloc
         LSSupportsOpeningDocumentsInPlace: false
+        # 附近的 Mac on the add page: Bonjour browsing for Screen Sharing.
+        NSBonjourServices:
+          - _rfb._tcp
     settings:
       base:
         PRODUCT_NAME: DuoVNC

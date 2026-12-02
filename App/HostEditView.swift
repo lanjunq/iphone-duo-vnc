@@ -29,6 +29,10 @@ struct HostEditView: View {
     @State private var pasteFailed: Bool = false
     /// The last paste carried a password, which was ignored.
     @State private var pasteDroppedPassword: Bool = false
+    /// Bonjour Macs on the same Wi-Fi (new hosts only; browses while this page is open).
+    @StateObject private var nearby: NearbyMacBrowser = NearbyMacBrowser()
+    /// The nearby Mac whose address is being looked up.
+    @State private var resolving: NearbyMac? = nil
     /// What to do once the page is off screen: after its pop animation has finished (`onDisappear`),
     /// not after a guessed delay.
     @State private var afterLeaving: AfterLeaving? = nil
@@ -69,6 +73,10 @@ struct HostEditView: View {
                 addressFooter
             }
             .onChange(of: address) { pasteFailed = false }
+
+            if isNew {
+                nearbySection
+            }
 
             Section {
                 LabeledContent("名称") {
@@ -157,8 +165,10 @@ struct HostEditView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if isNew && address.isEmpty { addressFocused = true }
+            if isNew { nearby.start() }
         }
         .onDisappear {
+            nearby.stop()
             let next: AfterLeaving? = afterLeaving
             afterLeaving = nil
             switch next {
@@ -177,6 +187,57 @@ struct HostEditView: View {
             Button("取消", role: .cancel) { }
         } message: {
             Text("保存的密码也会从钥匙串删除。")
+        }
+    }
+
+    /// "附近的 Mac": only while there is something to show. Searching with no results shows nothing (most
+    /// of the time there is nothing to find over Tailscale); without local network access, one line.
+    @ViewBuilder
+    private var nearbySection: some View {
+        if nearby.status == .denied {
+            Section("附近的 Mac") {
+                Text("允许 Unfold 使用本地网络后，同一 Wi‑Fi 下打开了屏幕共享的 Mac 会出现在这里。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        } else if !nearby.macs.isEmpty {
+            Section {
+                ForEach(nearby.macs) { (mac: NearbyMac) in
+                    Button {
+                        pick(mac)
+                    } label: {
+                        HStack {
+                            Label(mac.name, systemImage: "desktopcomputer")
+                                .foregroundStyle(Color.primary)
+                            Spacer()
+                            if resolving == mac { ProgressView() }
+                        }
+                    }
+                    .disabled(resolving != nil)
+                }
+            } header: {
+                Text("附近的 Mac")
+            } footer: {
+                Text("同一 Wi‑Fi 下打开了屏幕共享的 Mac。能找到它的 Tailscale 机器名时会填机器名。")
+            }
+        }
+    }
+
+    /// Fills the address (Tailscale name when it maps to one, else the `.local` name), port and name.
+    private func pick(_ mac: NearbyMac) {
+        resolving = mac
+        Task { @MainActor in
+            let found: (host: String, port: UInt16)? = await nearby.address(of: mac)
+            resolving = nil
+            guard let found = found else {
+                model.errorMessage = "找不到“\(mac.name)”的地址，请手动填写。"
+                return
+            }
+            address = found.host
+            portText = String(found.port)
+            if name.trimmingCharacters(in: .whitespaces).isEmpty { name = mac.name }
+            // The fingerprint of whatever Mac was there before does not belong to this one.
+            pinnedKey = nil
         }
     }
 

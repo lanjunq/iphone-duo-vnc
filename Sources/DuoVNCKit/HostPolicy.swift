@@ -48,6 +48,15 @@ public enum HostPolicy {
         return classify(name: norm)
     }
 
+    /// True when there is at least one address and every one is a Tailscale address (what a name resolved
+    /// to: `NameResolver`).
+    public static func allTailscale(_ addresses: [String]) -> Bool {
+        !addresses.isEmpty && addresses.allSatisfy { (a: String) -> Bool in
+            let n: String = normalize(a)
+            return (parseIPv4(n) != nil || n.contains(":")) && classify(n).kind == .tailscale
+        }
+    }
+
     static func make(_ kind: Kind, _ host: String) -> Classification {
         switch kind {
         case .loopback, .tailscale:
@@ -144,7 +153,7 @@ public enum HostPolicy {
 
     // MARK: Normalization
 
-    static func normalize(_ host: String) -> String {
+    public static func normalize(_ host: String) -> String {
         var h = host.trimmingCharacters(in: .whitespacesAndNewlines)
         if h.hasPrefix("[") && h.hasSuffix("]") && h.count >= 2 {
             h = String(h.dropFirst().dropLast())

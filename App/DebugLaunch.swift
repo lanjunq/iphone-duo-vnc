@@ -19,6 +19,8 @@ import RFBMockServer
 ///   to that server on launch, nothing stored (`autoConnectEndpoint`).
 /// - Environment `DUOVNC_OPEN_URL`: hand that link or file path to the handler of links the system opens
 ///   the app with, without the system's "Open in" confirmation (`openURL`).
+/// - Environment `DUOVNC_NEARBY_DENIED=1`: 附近的 Mac behaves as without local network access (the
+///   simulator does not implement local network privacy).
 /// - `-DuoVNCOrientation portrait|landscape`: request that interface orientation (`DebugOrientation`).
 /// - `-DuoVNCLayoutLog`: print one line per distinct session layout to stdout.
 /// - `-DuoVNCSelfTest` (demo mode): drive the input path once connected (`runDemoSelfTest`).
@@ -47,6 +49,10 @@ enum DebugLaunch {
         ProcessInfo.processInfo.environment["DUOVNC_OPEN_URL"].flatMap { (s: String) -> URL? in
             s.hasPrefix("/") ? URL(fileURLWithPath: s) : URL(string: s)
         }
+    }
+
+    static var nearbyDenied: Bool {
+        ProcessInfo.processInfo.environment["DUOVNC_NEARBY_DENIED"] == "1"
     }
 
     static var orientation: String? {
