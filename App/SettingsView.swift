@@ -8,11 +8,11 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
 
     @AppStorage(AppSettings.autoConnectKey) private var autoConnect: Bool = true
-    @AppStorage(SessionSettings.naturalScrollingKey) private var naturalScrolling: Bool = true
-    @AppStorage(SessionSettings.showsStatsKey) private var showsStats: Bool = false
-    @AppStorage(SessionSettings.copiesMacClipboardKey) private var copiesMacClipboard: Bool = true
-    @AppStorage(SessionSettings.pictureInPictureKey) private var pictureInPicture: Bool = false
-    @AppStorage(SessionSettings.pixelFormatKey) private var pixelFormat: WirePixelFormat = .bgrx8888
+    @AppStorage(AppSettings.naturalScrollingKey) private var naturalScrolling: Bool = true
+    @AppStorage(AppSettings.showsStatsKey) private var showsStats: Bool = false
+    @AppStorage(AppSettings.copiesMacClipboardKey) private var copiesMacClipboard: Bool = true
+    @AppStorage(AppSettings.pictureInPictureKey) private var pictureInPicture: Bool = false
+    @AppStorage(AppSettings.pixelFormatKey) private var pixelFormat: WirePixelFormat = .bgrx8888
 
     var body: some View {
         Form {

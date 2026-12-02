@@ -7,6 +7,10 @@ struct DuoVNCApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model: AppModel = AppModel()
 
+    init() {
+        AppSettings.register()
+    }
+
     var body: some Scene {
         WindowGroup {
             HostListView()

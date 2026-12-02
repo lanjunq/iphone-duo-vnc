@@ -7,55 +7,67 @@ import DuoVNCKit
 import DuoVNCSession
 import RFBCore
 
-/// User settings that affect a session (UserDefaults keys shared with `@AppStorage`).
+/// User settings that affect a session, read when it starts (`AppSettings` has the keys and defaults).
 struct SessionSettings {
     var naturalScrolling: Bool
-    /// 显示性能数据: the stats overlay (off unless turned on).
+    /// 显示性能数据: the stats overlay.
     var showsStats: Bool
-    /// Text copied on the Mac goes to the phone's clipboard (on unless turned off).
-    var copiesMacClipboard: Bool = true
-    /// Experiment: Picture in Picture while in the background (off unless turned on).
-    var pictureInPicture: Bool = false
-    /// 画质: 完整 (`bgrx8888`, the default) or 省流量 (`rgb565`); applies from the next connection.
-    var pixelFormat: WirePixelFormat = .bgrx8888
-
-    static let naturalScrollingKey: String = "naturalScrolling"
-    static let showsStatsKey: String = "showsPerformanceStats"
-    static let pixelFormatKey: String = "pictureQuality"
-    static let copiesMacClipboardKey: String = "copiesMacClipboardToPhone"
-    static let pictureInPictureKey: String = "experimentPictureInPicture"
+    /// Text copied on the Mac goes to the phone's clipboard.
+    var copiesMacClipboard: Bool
+    /// Experiment: Picture in Picture while in the background.
+    var pictureInPicture: Bool
+    /// 画质: 完整 (`bgrx8888`) or 省流量 (`rgb565`); applies from the next connection.
+    var pixelFormat: WirePixelFormat
 
     static func current() -> SessionSettings {
         let d: UserDefaults = UserDefaults.standard
-        let natural: Bool = d.object(forKey: naturalScrollingKey) == nil ? true : d.bool(forKey: naturalScrollingKey)
-        let clipboard: Bool = d.object(forKey: copiesMacClipboardKey) == nil ? true : d.bool(forKey: copiesMacClipboardKey)
-        let format: WirePixelFormat = d.string(forKey: pixelFormatKey).flatMap(WirePixelFormat.init(rawValue:)) ?? .bgrx8888
-        return SessionSettings(naturalScrolling: natural, showsStats: d.bool(forKey: showsStatsKey),
-                               copiesMacClipboard: clipboard, pictureInPicture: d.bool(forKey: pictureInPictureKey),
-                               pixelFormat: format)
+        return SessionSettings(naturalScrolling: d.bool(forKey: AppSettings.naturalScrollingKey),
+                               showsStats: d.bool(forKey: AppSettings.showsStatsKey),
+                               copiesMacClipboard: d.bool(forKey: AppSettings.copiesMacClipboardKey),
+                               pictureInPicture: d.bool(forKey: AppSettings.pictureInPictureKey),
+                               pixelFormat: d.string(forKey: AppSettings.pixelFormatKey).flatMap(WirePixelFormat.init(rawValue:)) ?? .bgrx8888)
     }
 }
 
-/// App-level settings outside a session.
+/// Every user setting's UserDefaults key and default. The defaults are registered at launch
+/// (`register()`), so plain reads and `@AppStorage` both see them until the user changes a setting;
+/// the default values written in `@AppStorage` declarations are never used.
 enum AppSettings {
-    /// "打开时连接上次的 Mac"; on unless the user turned it off.
+    /// "打开时连接上次的 Mac".
     static let autoConnectKey: String = "autoConnectLastHost"
+    /// "在首页显示桌面预览". Changed only through `AppModel.setPreviewsEnabled`, which also deletes the
+    /// stored previews.
+    static let previewsKey: String = "showsDesktopPreviews"
+    static let naturalScrollingKey: String = "naturalScrolling"
+    static let showsStatsKey: String = "showsPerformanceStats"
+    static let copiesMacClipboardKey: String = "copiesMacClipboardToPhone"
+    static let pictureInPictureKey: String = "experimentPictureInPicture"
+    static let pixelFormatKey: String = "pictureQuality"
     /// Keys of settings that no longer exist; removed at launch so nothing stale is left behind.
     static let retiredKeys: [String] = ["explicitShift", "zoomButtonLevel"]
 
-    static var autoConnectEnabled: Bool {
+    static let defaults: [String: Any] = [
+        autoConnectKey: true,
+        previewsKey: true,
+        naturalScrollingKey: true,
+        showsStatsKey: false,
+        copiesMacClipboardKey: true,
+        pictureInPictureKey: false,
+        pixelFormatKey: WirePixelFormat.bgrx8888.rawValue,
+    ]
+
+    /// Registers `defaults` and removes `retiredKeys`. Called once, before anything reads a setting.
+    static func register() {
         let d: UserDefaults = UserDefaults.standard
-        return d.object(forKey: autoConnectKey) == nil ? true : d.bool(forKey: autoConnectKey)
+        d.register(defaults: defaults)
+        for key in retiredKeys {
+            d.removeObject(forKey: key)
+        }
     }
 
-    /// "在首页显示桌面预览"; on unless the user turned it off. Changed only through
-    /// `AppModel.setPreviewsEnabled`, which also deletes the stored previews.
-    static let previewsKey: String = "showsDesktopPreviews"
+    static var autoConnectEnabled: Bool { UserDefaults.standard.bool(forKey: autoConnectKey) }
 
-    static var previewsEnabled: Bool {
-        let d: UserDefaults = UserDefaults.standard
-        return d.object(forKey: previewsKey) == nil ? true : d.bool(forKey: previewsKey)
-    }
+    static var previewsEnabled: Bool { UserDefaults.standard.bool(forKey: previewsKey) }
 }
 
 /// Saved hosts (JSON in Application Support), their passwords (Keychain, this device only) and their
@@ -80,9 +92,6 @@ final class AppModel: ObservableObject {
     private let widgetStore: WidgetSnapshotStore?
 
     init() {
-        for key in AppSettings.retiredKeys {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
         let fm: FileManager = FileManager.default
         let base: URL = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         let file: URL = base.appendingPathComponent("DuoVNC", isDirectory: true).appendingPathComponent("hosts.json")
