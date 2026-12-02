@@ -3,7 +3,7 @@
 //
 //   rfbmock serve [--port N] [--events PATH] [--bind ADDR] [--stall-greeting MS] [--stall-login MS]
 //                 [--stall-picture MS] [--cursor-before-picture] [--black-after-idle MS]
-//                 [--mac-copy-every S]
+//                 [--mac-copy-every S] [--image PNG]...
 //   rfbmock summary EVENTS [--from N]
 //   rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
 //   rfbmock gestures expand SCENARIOS
@@ -21,7 +21,10 @@
 // the client sent its setup together with ClientInit (see
 // `MockServerConfiguration.blackAfterIdle`). --mac-copy-every S simulates a copy on the Mac every S
 // seconds ("rfbmock copy 1", "rfbmock copy 2", ...): clients watching the Mac clipboard are notified
-// and can fetch it (Apple clipboard messages; the demo desktop greets as macOS).
+// and can fetch it (Apple clipboard messages; the demo desktop greets as macOS). --image serves that
+// picture (PNG or JPEG) as the desktop, at its own size, instead of the drawn demo desktop; repeated,
+// each left click or Return shows the next one (see `ImageSlidesScene`). For screen recordings that need
+// a realistic desktop.
 // Runs until killed.
 // summary / check: read a log, skip its first N lines, reduce the rest (see `OracleTimeline`).
 // check exits 0 and prints PASS, or exits 1 and prints FAIL with the reduced steps.
@@ -30,13 +33,14 @@
 // all passed (1 if any failed, 2 if the files are unusable).
 
 import Foundation
+import ImageIO
 import RFBMockServer
 import RFBMockOracle
 
 let usage = """
 usage: rfbmock serve [--port N] [--events PATH] [--bind ADDR]
                      [--stall-greeting MS] [--stall-login MS] [--stall-picture MS]
-                     [--cursor-before-picture] [--black-after-idle MS] [--mac-copy-every S]
+                     [--cursor-before-picture] [--black-after-idle MS] [--mac-copy-every S] [--image PNG]...
        rfbmock summary EVENTS [--from N]
        rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
        rfbmock gestures expand SCENARIOS
@@ -97,6 +101,24 @@ func loadEvents(_ path: String) -> [OracleEvent] {
     }
 }
 
+/// Decodes a PNG or JPEG into BGRX pixels.
+func loadImage(_ path: String) -> MockImage {
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { fail("cannot read the picture \(path)") }
+    let w = image.width, h = image.height
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    let drawn: Bool = pixels.withUnsafeMutableBytes { buffer in
+        guard let context = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return true
+    }
+    guard drawn else { fail("cannot decode the picture \(path)") }
+    return MockImage(width: w, height: h, bgrx: pixels)
+}
+
 func loadScenarios(_ path: String) -> GestureScenarioFile {
     guard let data = FileManager.default.contents(atPath: path) else { fail("cannot read \(path)") }
     do { return try GestureScenarioFile.load(data) } catch { fail("\(error)") }
@@ -126,6 +148,8 @@ case "serve":
         guard let s = Double(text), s > 0 else { fail("--mac-copy-every needs seconds") }
         return s
     }
+    var imagePaths: [String] = []
+    while let path = takeOption("--image") { imagePaths.append(path) }
     guard args.isEmpty else { fail("unexpected arguments: \(args.joined(separator: " "))\n\(usage)") }
 
     var writer: EventLogWriter? = nil
@@ -139,6 +163,17 @@ case "serve":
         configuration.security = .macAccount(username: user, password: password)
     } else if let password = environment["RFBMOCK_VNC_PASSWORD"], !password.isEmpty {
         configuration.security = .vncPassword(password)
+    }
+    if !imagePaths.isEmpty {
+        let slides: [MockImage] = imagePaths.map(loadImage)
+        guard slides.allSatisfy({ $0.width == slides[0].width && $0.height == slides[0].height }) else {
+            fail("--image pictures must all have the same size")
+        }
+        configuration.width = slides[0].width
+        configuration.height = slides[0].height
+        // A 2x desktop (wider than 2000 px) gets a cursor of the matching size.
+        let cursorScale: Int = slides[0].width > 2000 ? 2 : 1
+        configuration.sceneFactory = { _, _ in ImageSlidesScene(slides: slides, cursorScale: cursorScale) }
     }
     configuration.stalls = stalls
     configuration.cursorBeforePicture = cursorBeforePicture

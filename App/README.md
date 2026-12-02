@@ -147,7 +147,8 @@ require a VNC password, or `RFBMOCK_MAC_USER` and `RFBMOCK_MAC_PASSWORD` to requ
 security type 30 over a toy Diffie-Hellman group, which the app's `DUOVNC_AUTO_USER` / `DUOVNC_AUTO_PASS` use). `--stall-greeting MS`, `--stall-login MS` and `--stall-picture MS` pause every
 connection before the version line, the login result and the first picture, to look at the app's
 loading stages (正在连接, 正在登录, 正在载入画面); Debug and Profile builds log each change of that status as
-`DuoVNC overlay` lines. `--cursor-before-picture` answers each connection's first update request with
+`DuoVNC overlay` lines. `--image PNG` serves that picture as the desktop instead of the demo desktop (for screen recordings; repeat it
+and each left click or Return shows the next picture). `--cursor-before-picture` answers each connection's first update request with
 only the cursor shape, and `--black-after-idle MS` gives a connection opened MS or more after the last
 one ended (and the first) a black picture that stays black unless the client wrote its setup together
 with ClientInit, as macOS Screen Sharing does when freshly started (docs/macos-screen-sharing-notes.md;
