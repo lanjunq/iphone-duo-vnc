@@ -17,8 +17,10 @@ public enum Msg {
         return w.bytes
     }
 
-    /// SetEncryption command 1 (start, method list [1 = AES-128]) and command 2.
-    public static let setEncryptionStart: [UInt8] = [0x12, 0, 0, 1, 0, 1, 0, 1]
+    /// SetEncryption command 1 (start): `12 00 | u16 1 | u16 1 | u16 1 | u32 1` (method 1 = AES-128).
+    /// The 8-byte form without the trailing u32 is refused ("no valid encryption method found").
+    public static let setEncryptionStart: [UInt8] = [0x12, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1]
+    /// SetEncryption command 2.
     public static let setEncryption2: [UInt8] = [0x12, 0, 0, 2, 0, 1, 0, 0]
     public static let setModeControl: [UInt8] = [0x0a, 0, 0, 1]
 

@@ -154,3 +154,31 @@ func rtp(seq: UInt16, ts: UInt32 = 0, ssrc: UInt32 = 0x1234_5678, payload: [UInt
     _ = try enc.encode([Float](repeating: 0, count: 960 * 4))
     #expect(esdsCookie(audioSpecificConfig: hexBytes("f8e65000")) == enc.magicCookie)
 }
+
+@Test func ownOffersRoundTrip() throws {
+    let blob = MediaOffer.audioBlob(ssrc: 0x1234_5678, ntp: 0xeeba_0000_0000_0000)
+    let f = ProtoReader.fields(blob)
+    #expect(f[1]?.first?.int == 1 && f[6]?.first?.bytes == Array("Viceroy 1.7.0".utf8))
+    let audio = ProtoReader.fields(f[3]!.first!.bytes!)
+    #expect(audio[1]?.first?.int == 0x1234_5678 && audio[4]?.first?.int == 7807)
+    #expect(f[9]?.count == 10 && f[13]?.first?.int == 0xeeba_0000_0000_0000)
+    let offer = try MediaOffer.offer(mode: 8, blob: blob, callID: UUID(), endpoint: nil)
+    let plist = try #require(try PropertyListSerialization.propertyList(from: Data(offer), format: nil) as? [String: Any])
+    #expect(plist["avcMediaStreamNegotiatorMode"] as? Int == 8)
+    #expect(zlibDecompress(Array(plist["avcMediaStreamNegotiatorMediaBlob"] as! Data)) == blob)
+    let minimal = MediaOffer.videoBlob(ssrc: 7, ntp: 0, minimal: true)
+    #expect(ProtoReader.fields(minimal)[9] == nil && ProtoReader.fields(minimal)[5] != nil)
+}
+
+@Test func mediaAnswerParse() throws {
+    // Answer layout as macOS 27 sends it in the 0x3f2 rectangle (after its u16 length).
+    var a = ProtoWriter(); a.int(1, 1); a.int(2, 1)
+    a.message(3) { m in m.int(1, 99); m.int(4, 5632); m.int(5, 1536); m.int(6, 1) }
+    let audioAnswer = try MediaOffer.offer(mode: 8, blob: a.bytes, callID: UUID(), endpoint: nil)
+    var w = Writer()
+    w.u16(2); w.u16(2); w.u32(0); w.u16(audioAnswer.count); w.u16(3); w.u16(0); w.u32(0)
+    w.raw(audioAnswer); w.raw([1, 2, 3])
+    let parsed = try MediaAnswer.parse(w.bytes)
+    #expect(parsed.version == 2 && parsed.audio == audioAnswer && parsed.video1 == [1, 2, 3] && parsed.video2.isEmpty)
+    #expect(MediaAnswer.audioSettings(parsed.audio)?[4] == 5632)
+}

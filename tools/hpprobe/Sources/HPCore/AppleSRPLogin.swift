@@ -71,13 +71,15 @@ public enum AppleSRPLogin {
         public var options: String
     }
 
-    /// Parses the bytes after the challenge's u32 total length:
-    /// `u8 step || u32 x || u32 payload_len || %c control %m N %m g %o salt %m B %q iterations %s options`.
+    /// Parses the bytes after the challenge's u32 total length. Measured on macOS 27 (1165-byte packet):
+    /// a 10-byte header `u32 step (2) || u16 (payload_len + 4) || u32 payload_len`, then
+    /// `%c control %m N %m g %o salt %m B %q iterations %s options`.
     public static func parseChallenge(_ b: [UInt8]) throws -> Challenge {
         var r = Reader(b)
-        let step = try r.u8()
-        _ = try r.u32()
-        _ = try r.u32()
+        let step = UInt8(truncatingIfNeeded: try r.u32())
+        _ = try r.u16()
+        let payloadLen = Int(try r.u32())
+        guard payloadLen == r.remaining else { throw Reader.Short() }
         let control = try r.u8()
         let N = try r.take(r.u16())
         let g = try r.take(r.u16())
@@ -110,10 +112,11 @@ public enum AppleSRPLogin {
 
     public struct Proof { public var M2: [UInt8]; public var serverRandom: [UInt8] }
 
-    /// Parses the bytes after the final proof's u32 total length: `u8 step || u32 || u32 || %o M2 || %o random ...`.
+    /// Parses the bytes after the final proof's u32 total length: the same 10-byte header as the
+    /// challenge, then `%o M2 || %o server_random || ...`.
     public static func parseProof(_ b: [UInt8]) throws -> Proof {
         var r = Reader(b)
-        _ = try r.u8(); _ = try r.u32(); _ = try r.u32()
+        _ = try r.u32(); _ = try r.u16(); _ = try r.u32()
         let m2 = try r.take(Int(r.u8()))
         let rnd = try r.take(Int(r.u8()))
         return Proof(M2: m2, serverRandom: rnd)

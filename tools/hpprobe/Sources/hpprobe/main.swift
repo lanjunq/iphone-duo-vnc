@@ -35,7 +35,16 @@ let displayArg = opt("--display")
 let inputTest = flag("--input")
 let keyArg = opt("--key")
 let noRTCP = flag("--no-rtcp")
+let logRects = flag("--log-rects")
+let videoRTCP = flag("--video-rtcp")
+let setDisplay = opt("--set-display")
+let ownOffer = opt("--own-offer")  // full | minimal
 let tag = opt("--tag") ?? "run"
+let clientInitArg = opt("--client-init") ?? "0x81"
+// The agent sends media from <server addr>:5900.. to <client addr>:5900..; over loopback both ends would be
+// 127.0.0.1:5900, so connect from 127.0.0.1 to another local address of this Mac (--host) instead.
+let sourceAddr = opt("--source")
+let udpBase = UInt16(opt("--udp-base") ?? "5900")!
 let command = args.first ?? "sectypes"
 try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
 logPath = "\(outDir)/\(tag).log"
@@ -57,7 +66,7 @@ func readEnv(_ path: String) -> [String: String] {
 
 // MARK: - Handshake
 
-let conn = Conn(host: host, port: port)
+let conn = Conn(host: host, port: port, source: sourceAddr)
 log("connected from local port \(conn.localPort)")
 let version = String(decoding: try conn.read(12), as: UTF8.self)
 log("server version \(version.debugDescription)")
@@ -114,6 +123,7 @@ if command == "legacy" {
     conn.sendRaw(AppleSRPLogin.packet2(inner: inner, trailer: []))
     let prLen = Int(try conn.u32())
     let prBytes = try conn.read(prLen)
+    log("proof packet head: \(hexString(prBytes.prefix(16)))")
     log("server proof packet: \(prLen) bytes")
     let proof = try AppleSRPLogin.parseProof(prBytes)
     let result = try conn.u32()
@@ -123,12 +133,21 @@ if command == "legacy" {
 }
 let tLogin = now()
 
-conn.sendRaw([0xc1])
+// ClientInit flags: bit 0x40 asks for the session-select phase (screensharingd: tbnz flags, #6), which a
+// non-console account then has to answer; 0x81 skips it.
+let clientInitFlags = UInt8(clientInitArg.replacingOccurrences(of: "0x", with: ""), radix: 16)!
+conn.sendRaw([clientInitFlags])
 var fbWidth = try conn.u16(), fbHeight = try conn.u16()
 let pf = try conn.read(16)
 let nameLen = Int(try conn.u32())
-let name = String(decoding: try conn.read(nameLen), as: UTF8.self)
-log("ServerInit \(fbWidth)x\(fbHeight) bpp \(pf[0]) name length \(name.count)")
+let nameBytes = try conn.read(nameLen)
+log("ServerInit \(fbWidth)x\(fbHeight) bpp \(pf[0]) name \(nameLen) bytes")
+// With ClientInit 0xC1, macOS appends `u16 len || len bytes` (u16 1, u32 5, u32 0, 64-byte host name) to ServerInit.
+if clientInitFlags & 0x40 != 0 {
+    let extLen = try conn.u16()
+    let ext = try conn.read(extLen)
+    log("ServerInit extension: \(extLen) bytes, head \(hexString(ext.prefix(10)))")
+}
 
 // Cleartext prelude: ViewerInfo, SetEncryption(1), SetEncryption(2), all at once.
 conn.sendRaw(Msg.viewerInfo() + Msg.setEncryptionStart + Msg.setEncryption2)
@@ -182,7 +201,9 @@ func readMessage() throws {
                 try handleRekey(payload)
             case 0x3f2:
                 let p = try prefixed(); mediaAnnounce = p
-                log("media announcement 0x3f2 (\(p.count) bytes): \(hexString(p))")
+                log("media message 0x3f2 rect \(x),\(y) \(w)x\(h) (\(p.count) bytes): \(hexString(p.prefix(48)))")
+                // Version 2 carries the answer: the AVConference answers follow a 16-byte header.
+                if p.count > 16 && p[1] == 2 { answerReceived = p }
             case 0x451, 0x453, 0x455, 0x456:
                 let p = try prefixed()
                 log(String(format: "pseudo 0x%x rect %d,%d %dx%d payload %d: %@", enc, x, y, w, h, p.count, hexString(p.prefix(96))))
@@ -202,6 +223,7 @@ func readMessage() throws {
             stateLock.lock()
             fbUpdates += 1; fbRects += rects.count; fbBytes += bytes
             updateLog.append((now(), rects.count, bytes, area)); lastUpdateRects = rects
+            if logRects { log("update: " + rects.map { "\($0.0),\($0.1) \($0.2)x\($0.3)" }.joined(separator: "; ") + " \(bytes) B") }
             stateLock.unlock()
         }
     case 2: log("bell")
@@ -235,12 +257,20 @@ if let d = displayArg {
 conn.send(Msg.setPixelFormat32())
 let encodings: [Int32] = [16, 6, 0, 1010, 0x451, 0x44f]
 conn.send(Msg.setEncodings(encodings))
+if let sd = setDisplay {
+    // SetDisplay (0x0d): `0d || u8 combine_all || u16 0 || u32 display_id`.
+    let id = UInt32(sd)!
+    var w = Writer(); w.u8(0x0d); w.u8(id == 0 ? 1 : 0); w.u16(0); w.u32(id)
+    conn.send(w.bytes)
+    log("sent SetDisplay \(hexString(w.bytes))")
+}
 conn.send(Msg.updateRequest(incremental: false, w: fbWidth, h: fbHeight))
 conn.send(Msg.autoUpdate(w: fbWidth, h: fbHeight))
 log("sent SetPixelFormat, SetEncodings \(encodings), FramebufferUpdateRequest, AutoFrameBufferUpdate")
 
+var finishing = false
 let reader = Thread {
-    do { while true { try readMessage() } } catch is ConnectionClosed {
+    do { while true { try readMessage() } } catch _ where finishing { return } catch is ConnectionClosed {
         log("server closed the connection"); flushLog(); exit(2)
     } catch { log("reader error: \(error)"); flushLog(); exit(3) }
 }
@@ -266,7 +296,7 @@ func rate(since start: Double) -> String {
 let tBase = now()
 requestLoop(until: tBase + (command == "login" ? seconds : 5))
 log("framebuffer before media: " + rate(since: tBase))
-if command == "login" { conn.close(); flushLog(); exit(0) }
+if command == "login" || command == "legacy" { conn.close(); flushLog(); exit(0) }
 
 // MARK: - Media
 
@@ -279,6 +309,9 @@ let videoKeyV2S = randomBytes(46), videoKeyS2V = randomBytes(46)
 let audioRx = SRTPReceiver(keys: SRTPKeys(masterBlob: audioKeyS2V))
 let videoRx = SRTPReceiver(keys: SRTPKeys(masterBlob: videoKeyS2V))
 let audioTx = SRTPSender(keys: SRTPKeys(masterBlob: audioKeyV2S))
+let videoTx = SRTPSender(keys: SRTPKeys(masterBlob: videoKeyV2S))
+var serverVideoSSRC: UInt32?
+var serverVideoPeer: sockaddr_in?
 var audioPayloads: [[UInt8]] = []
 var audioArrivals: [(t: Double, seq: UInt16, ts: UInt32, size: Int)] = []
 var serverAudioSSRC: UInt32?
@@ -297,6 +330,10 @@ func handleUDP(localPort: UInt16, _ p: [UInt8], from: sockaddr_in) {
     if isRTCP {
         for rx in [audioRx, videoRx] {
             if let clear = try? rx.unprotectRTCP(p) {
+                if rx === videoRx, clear.count >= 8 {
+                    serverVideoSSRC = UInt32(clear[4]) << 24 | UInt32(clear[5]) << 16 | UInt32(clear[6]) << 8 | UInt32(clear[7])
+                    serverVideoPeer = from
+                }
                 if rtcpSeen.count < 20 { rtcpSeen.append("port \(localPort) PT \(clear[1]) len \(clear.count): \(hexString(clear.prefix(48)))") }
                 break
             }
@@ -318,15 +355,15 @@ func handleUDP(localPort: UInt16, _ p: [UInt8], from: sockaddr_in) {
     }
 }
 
-// Bind UDP on the TCP client port and the next two, where a symmetric peer would expect media.
-for p in [tcpLocal, tcpLocal &+ 1, tcpLocal &+ 2] {
-    if let u = UDPPort(port: p) { udpPorts.append(u); u.start { handleUDP(localPort: p, $0, from: $1) } }
+// The agent sends audio to <client>:5900 and video to <client>:5901 (its log: "remoteAddress ... port 5900").
+for p in [udpBase, udpBase &+ 1, udpBase &+ 2] {
+    if let u = UDPPort(port: p, address: sourceAddr ?? "127.0.0.1") { udpPorts.append(u); u.start { handleUDP(localPort: p, $0, from: $1) } }
     else { log("could not bind UDP \(p)") }
 }
 log("listening on UDP \(udpPorts.map(\.port))")
 
 guard let audioNeg = AVC.Negotiator(mode: 8) else { fail("no AVConference audio negotiator") }
-let audioOffer = audioNeg.offer
+var audioOffer = audioNeg.offer
 log("audio offer (AVConference mode 8): \(audioOffer.count) bytes\n" + describeAVCBlob(audioOffer))
 var videoNeg: AVC.Negotiator?
 var videoOffer: [UInt8] = []
@@ -334,6 +371,32 @@ if let vm = videoMode {
     videoNeg = AVC.Negotiator(mode: vm)
     videoOffer = videoNeg?.offer ?? []
     log("video offer (AVConference mode \(vm)): \(videoOffer.count) bytes")
+}
+/// Checks that our own encoder reproduces AVConference's media blob given its SSRC and NTP time.
+func compareOwn(_ avcOffer: [UInt8], video: Bool) {
+    guard let plist = try? PropertyListSerialization.propertyList(from: Data(avcOffer), format: nil) as? [String: Any],
+          let blob = (plist["avcMediaStreamNegotiatorMediaBlob"] as? Data).flatMap({ zlibDecompress(Array($0)) }) else { return }
+    let f = ProtoReader.fields(blob)
+    let inner = ProtoReader.fields(f[video ? 5 : 3]?.first?.bytes ?? [])
+    let ssrc = UInt32(inner[1]?.first?.int ?? 0), ntp = f[13]?.first?.int ?? 0
+    let mine = video ? MediaOffer.videoBlob(ssrc: ssrc, ntp: ntp) : MediaOffer.audioBlob(ssrc: ssrc, ntp: ntp)
+    // Field 9 entries come in a different order each time; compare as multisets of top-level fields.
+    func canon(_ b: [UInt8]) -> [String] {
+        ProtoReader.fields(b).flatMap { k, vs in vs.map { "\(k):" + ($0.int.map { String($0) } ?? hexString($0.bytes ?? [])) } }.sorted()
+    }
+    log("own \(video ? "video" : "audio") blob vs AVConference: \(canon(mine) == canon(blob) ? "same fields and values" : "DIFFERENT")" +
+        " (\(mine.count) vs \(blob.count) bytes, byte-identical \(mine == blob))")
+}
+compareOwn(audioOffer, video: false)
+if videoMode == 1 { compareOwn(videoOffer, video: true) }
+if let own = ownOffer {
+    let minimal = own == "minimal"
+    let ep: [UInt8]? = minimal ? nil : MediaOffer.endpointInfo(model: "iPhone17,1", stackVersion: "2235.63.5.2", osBuild: "23A341")
+    audioOffer = try MediaOffer.offer(mode: 8, blob: MediaOffer.audioBlob(ssrc: UInt32.random(in: 1...UInt32.max), ntp: MediaOffer.ntpNow(), minimal: minimal),
+                                      callID: UUID(), endpoint: ep)
+    videoOffer = try MediaOffer.offer(mode: 1, blob: MediaOffer.videoBlob(ssrc: UInt32.random(in: 1...UInt32.max), ntp: MediaOffer.ntpNow(), minimal: minimal),
+                                      callID: UUID(), endpoint: ep)
+    log("using own offers (\(own)): audio \(audioOffer.count) bytes, video \(videoOffer.count) bytes")
 }
 let sessionUUID = randomBytes(16)
 var mso = MediaStreamOptions(sessionID: sessionUUID, audioKeys: (audioKeyV2S, audioKeyS2V), audioOffer: audioOffer,
@@ -344,10 +407,28 @@ let offerMsg = mso.encode()
 try? Data(offerMsg).write(to: URL(fileURLWithPath: "\(outDir)/\(tag)-offer.bin"))
 let tOffer = now()
 conn.send(offerMsg)
+log(String(format: "offer epoch %.3f", tOffer))
 log("sent MediaStreamOptions: \(offerMsg.count) bytes, version \(msgVersion), flags \(mediaFlags), audio \(audioOffer.count), video1 \(videoOffer.count)")
 
 // Receiver reports on the audio stream once packets arrive.
 var rtcpSent = 0
+if videoRTCP {
+    // Receiver report plus a PLI (RFC 4585 PSFB FMT 1) and a legacy FIR (PT 192) on the video port, once a second.
+    Thread.detachNewThread {
+        let mySSRC = UInt32.random(in: 1...UInt32.max)
+        while true {
+            pause(1)
+            mediaLock.lock(); let ssrc = serverVideoSSRC, peer = serverVideoPeer; mediaLock.unlock()
+            guard let ssrc, let peer, udpPorts.count > 1 else { continue }
+            var w = Writer()
+            w.u8(0x81); w.u8(201); w.u16(7); w.u32(mySSRC)
+            w.u32(ssrc); w.u32(0); w.u32(0); w.u32(0); w.u32(0); w.u32(0)
+            w.u8(0x81); w.u8(206); w.u16(2); w.u32(mySSRC); w.u32(ssrc)
+            w.u8(0x80); w.u8(192); w.u16(1); w.u32(ssrc)
+            udpPorts[1].send(videoTx.protectRTCP(w.bytes), to: peer)
+        }
+    }
+}
 if !noRTCP {
     Thread.detachNewThread {
         let mySSRC = UInt32.random(in: 1...UInt32.max)
@@ -364,14 +445,19 @@ if !noRTCP {
     }
 }
 
-if let k = keyArg {
+// KEYSYM[+KEYSYM...]@SEC[,SEC...][;...]: press the keys in order, release in reverse, at each time.
+for k in (keyArg ?? "").split(separator: ";") {
     let parts = k.split(separator: "@")
-    let sym = UInt32(parts[0].replacingOccurrences(of: "0x", with: ""), radix: 16)!
-    let at = Double(parts.count > 1 ? String(parts[1]) : "5")!
+    let syms = parts[0].split(separator: "+").map { UInt32($0.replacingOccurrences(of: "0x", with: ""), radix: 16)! }
+    let times = (parts.count > 1 ? parts[1].split(separator: ",").map { Double($0)! } : [5])
     Thread.detachNewThread {
-        pause(at)
-        conn.send(Msg.key(sym, down: true)); pause(0.05); conn.send(Msg.key(sym, down: false))
-        log(String(format: "sent key 0x%x", sym))
+        var last = 0.0
+        for at in times {
+            pause(at - last); last = at
+            for s in syms { conn.send(Msg.key(s, down: true)); pause(0.03) }
+            for s in syms.reversed() { conn.send(Msg.key(s, down: false)); pause(0.03) }
+            log("sent keys \(syms.map { String(format: "0x%x", $0) }.joined(separator: "+"))")
+        }
     }
 }
 
@@ -386,24 +472,20 @@ while now() < tEnd {
         answerLogged = true
         try? Data(a).write(to: URL(fileURLWithPath: "\(outDir)/\(tag)-answer.bin"))
         log(String(format: "answer after %.3f s: %d bytes: %@", now() - tOffer, a.count, hexString(a.prefix(160))))
-        if a.count > 0x80 {
-            let av = Int(a[10]) << 8 | Int(a[11]), v1 = Int(a[12]) << 8 | Int(a[13])
-            log("answer header: version \(Int(a[4]) << 8 | Int(a[5])) flags \(hexString(a[6..<10])) audio_len \(av) video1_len \(v1) video2_len \(Int(a[14]) << 8 | Int(a[15]))")
-            if let start = a.firstIndex(of: 0x62), a.count > start + 8, Array(a[start..<(start + 8)]) == Array("bplist00".utf8) {
-                // Split the answer at each embedded bplist and describe them.
-                var idx = start
-                let marker = Array("bplist00".utf8)
-                var starts: [Int] = []
-                while idx + 8 <= a.count { if Array(a[idx..<(idx + 8)]) == marker { starts.append(idx) }; idx += 1 }
-                for (i, s) in starts.enumerated() {
-                    let e = i + 1 < starts.count ? starts[i + 1] : a.count
-                    let blob = Array(a[s..<e])
-                    log("answer blob \(i) at \(s), \(blob.count) bytes:\n" + describeAVCBlob(blob))
-                }
-                if let first = starts.first {
-                    let audioAnswer = Array(a[first..<min(a.count, first + av)])
-                    log("client audio negotiator: " + audioNeg.setAnswer(audioAnswer))
-                }
+        let marker = Array("bplist00".utf8)
+        var starts: [Int] = []
+        var idx = 0
+        while idx + 8 <= a.count { if Array(a[idx..<(idx + 8)]) == marker { starts.append(idx) }; idx += 1 }
+        log("answer header (\(starts.first ?? 0) bytes): \(hexString(a.prefix(starts.first ?? 16)))")
+        for (i, st) in starts.enumerated() {
+            let e = i + 1 < starts.count ? starts[i + 1] : a.count
+            let blob = Array(a[st..<e])
+            log("answer blob \(i) at \(st), \(blob.count) bytes:\n" + describeAVCBlob(blob))
+        }
+        if let parsed = try? MediaAnswer.parse(a) {
+            log("MediaAnswer: version \(parsed.version) audio \(parsed.audio.count) video1 \(parsed.video1.count) video2 \(parsed.video2.count); audio settings \(MediaAnswer.audioSettings(parsed.audio).map { String(describing: $0.sorted { $0.key < $1.key }) } ?? "nil")")
+            if ownOffer == nil {
+                log("client audio negotiator: " + audioNeg.setAnswer(parsed.audio).prefix(200))
             }
         }
     }
@@ -426,6 +508,7 @@ while now() < tEnd {
     pause(0.1)
 }
 log("framebuffer during media (from offer): " + rate(since: tOffer))
+finishing = true
 if let t = inputSentAt { log(String(format: "pointer test: sent at +%.1f s", t - tOffer)) }
 conn.close()
 
@@ -454,6 +537,10 @@ if !payloads.isEmpty {
         .write(to: URL(fileURLWithPath: "\(outDir)/\(tag)-audio-payloads.bin"))
     let sizes = payloads.map(\.count).sorted()
     log("audio payload bytes: min \(sizes.first!) median \(sizes[sizes.count / 2]) max \(sizes.last!)")
+    mediaLock.lock()
+    let nonSilent = audioArrivals.enumerated().filter { $0.element.size > 26 }.map { String(format: "%.2f", $0.element.t - tOffer) }
+    mediaLock.unlock()
+    log("packets larger than 26 bytes: \(nonSilent.count), at +s: \(nonSilent.prefix(40).joined(separator: " "))")
     for (name, asc, sbr) in [("eld-sbr", "f8e65132e000", true), ("eld", "f8e65000", false)] {
         do {
             let dec = try AACELDDecoder(audioSpecificConfig: hexBytes(asc), sbr: sbr)

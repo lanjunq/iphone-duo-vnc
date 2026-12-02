@@ -7,17 +7,19 @@ var logLines: [String] = []
 let logLock = NSLock()
 func log(_ s: String) {
     let line = String(format: "[%8.3f] ", now() - t0) + s
-    logLock.lock(); logLines.append(line); logLock.unlock()
+    logLock.lock(); logLines.append(line)
+    if let p = logPath {
+        if logHandle == nil { FileManager.default.createFile(atPath: p, contents: nil); logHandle = FileHandle(forWritingAtPath: p) }
+        logHandle?.write((line + "\n").data(using: .utf8)!)
+    }
+    logLock.unlock()
     print(line)
     fflush(stdout)
 }
 func fail(_ s: String) -> Never { log("FATAL: " + s); flushLog(); exit(1) }
 var logPath: String?
-func flushLog() {
-    guard let p = logPath else { return }
-    logLock.lock(); let text = logLines.joined(separator: "\n") + "\n"; logLock.unlock()
-    try? text.write(toFile: p, atomically: true, encoding: .utf8)
-}
+var logHandle: FileHandle?
+func flushLog() { logLock.lock(); try? logHandle?.synchronize(); logLock.unlock() }
 
 struct ConnectionClosed: Error {}
 
@@ -35,12 +37,19 @@ final class Conn {
     var bytesIn = 0, recordsIn = 0
     var localPort: UInt16 = 0
 
-    init(host: String, port: UInt16) {
+    init(host: String, port: UInt16, source: String? = nil) {
         var hints = addrinfo(ai_flags: 0, ai_family: AF_INET, ai_socktype: SOCK_STREAM, ai_protocol: 0,
                              ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
         var res: UnsafeMutablePointer<addrinfo>?
         guard getaddrinfo(host, String(port), &hints, &res) == 0, let ai = res else { fail("resolve \(host)") }
         fd = socket(ai.pointee.ai_family, SOCK_STREAM, 0)
+        if let source {
+            var sa = sockaddr_in()
+            sa.sin_family = sa_family_t(AF_INET); sa.sin_addr.s_addr = inet_addr(source)
+            let ok = withUnsafePointer(to: &sa) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+            if ok != 0 { fail("bind source \(source): \(String(cString: strerror(errno)))") }
+        }
         guard connect(fd, ai.pointee.ai_addr, ai.pointee.ai_addrlen) == 0 else { fail("connect: \(String(cString: strerror(errno)))") }
         freeaddrinfo(res)
         var one: Int32 = 1
@@ -92,6 +101,8 @@ final class Conn {
         return rest
     }
 
+    func peekBuffered() throws -> [UInt8] { Array(raw[rawOff...]) }
+
     func u8() throws -> UInt8 { try read(1)[0] }
     func u16() throws -> Int { let b = try read(2); return Int(b[0]) << 8 | Int(b[1]) }
     func u32() throws -> UInt32 { try read(4).reduce(0) { $0 << 8 | UInt32($1) } }
@@ -121,7 +132,7 @@ final class UDPPort {
     let fd: Int32
     let port: UInt16
     var peer: sockaddr_in?
-    init?(port: UInt16, any: Bool = false) {
+    init?(port: UInt16, address: String = "127.0.0.1") {
         let fd = socket(AF_INET, SOCK_DGRAM, 0)
         self.fd = fd
         self.port = port
@@ -130,7 +141,7 @@ final class UDPPort {
         var sa = sockaddr_in()
         sa.sin_family = sa_family_t(AF_INET)
         sa.sin_port = port.bigEndian
-        sa.sin_addr.s_addr = any ? INADDR_ANY : inet_addr("127.0.0.1")
+        sa.sin_addr.s_addr = inet_addr(address)
         let ok = withUnsafePointer(to: &sa) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
             bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
         if ok != 0 { Darwin.close(fd); return nil }
