@@ -128,6 +128,7 @@ struct HostEditView: View {
                 }
             }
 
+            #if EXPERIMENTS
             if authKind == .macAccount {
                 Section {
                     Toggle("播放 Mac 的声音", isOn: $playsMacSound)
@@ -135,6 +136,7 @@ struct HostEditView: View {
                     Text("试验功能。需要 Apple 芯片的 Mac 和 macOS 14 以上。听到的是整台 Mac 的声音输出，不只是这个账号的。")
                 }
             }
+            #endif
 
             if let pinned = pinnedKey {
                 Section {
@@ -375,7 +377,9 @@ struct HostEditView: View {
         saved.authKind = authKind
         saved.username = authKind == .macAccount ? username.trimmingCharacters(in: .whitespaces) : nil
         saved.knownHostKeySHA256 = clearPinnedKey ? nil : pinnedKey
+        #if EXPERIMENTS
         saved.playsMacSound = authKind == .macAccount && playsMacSound
+        #endif
         model.save(saved, password: password)
         password = ""
         if connect { afterLeaving = .connect(saved) }

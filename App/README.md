@@ -32,6 +32,8 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `DuoHardware.swift` | the only file using the iOS 27.1 reserved-region and hinge API (`reservedRegions(kind:options:)`, `UIHingeInteraction`): occlusions on every iPhone, the fold only on a screen that reports one |
 | `DeviceOwnerAuthenticator.swift` | the Face ID / passcode check (LocalAuthentication) before 密码 types the saved Mac password |
 | `SessionPictureInPicture.swift` | experiment, only in builds with `EXPERIMENTS` (设置 > 试验：切到后台时画中画, off by default): feeds scaled frames to an `AVSampleBufferDisplayLayer` behind the Metal view and keeps the session open while the system PiP window is up; its events (supported, started or failed, a heartbeat a minute, closed, back to the app, fallback to disconnect) go to the picture diagnostics; Debug and Profile `DUOVNC_PIP_SIMULATE=1` shows that layer in a corner instead, since the simulator has no PiP |
+| `MacSoundOutput.swift` | experiment, only in builds with `EXPERIMENTS` (编辑页 > 播放 Mac 的声音, off by default, spec/sound.md): turns sound on for a session, plays it with `SoundPlayer` while it plays, the toasts when the start limit holds it back, and where the start history is kept |
+| `AudioSessionOwner.swift` | only in builds with `EXPERIMENTS`: the one place that sets and releases the audio session; Picture in Picture and the Mac's sound claim it |
 | `NetworkMonitor.swift` | NWPathMonitor → reconnect when the network comes back |
 | `WidgetGallery.swift` | Debug and Profile only: the widgets' views at widget sizes in light and dark, for screenshots (`-DuoVNCPage widgets`, `widgets-dark`) |
 | `PrivacyInfo.xcprivacy` (and `../Widget/PrivacyInfo.xcprivacy`) | privacy manifests: no tracking, no collected data; the app declares UserDefaults (`CA92.1`, its own defaults only) and system boot time (`35F9.1`, `systemUptime` for intervals inside the app); the widget calls no required reason API. Add a category here when new code calls one (Apple's list: UserDefaults, `systemUptime` / `mach_absolute_time`, file timestamps, disk space, active keyboards) |
@@ -212,7 +214,7 @@ vocabulary is documented in `Sources/RFBMockOracle/GestureRegression.swift` and 
 
 ## Experiments
 
-Experiments (now: Picture in Picture) are compiled only with the condition `EXPERIMENTS`, which the `Debug`,
+Experiments (now: Picture in Picture, the Mac's sound) are compiled only with the condition `EXPERIMENTS`, which the `Debug`,
 `Profile` and `Experimental` configurations set and `Release` (the App Store build) does not
 (spec/demo-and-tools.md). `Experimental` is Release plus `EXPERIMENTS`; `scripts/install-device.sh` uses it.
 To add an experiment:

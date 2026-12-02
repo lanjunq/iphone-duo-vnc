@@ -1,3 +1,5 @@
+// Used only by experiments (Picture in Picture, the Mac's sound): only in builds with EXPERIMENTS.
+#if EXPERIMENTS
 import AVFoundation
 import os
 
@@ -42,3 +44,4 @@ final class AudioSessionOwner {
         active = false
     }
 }
+#endif

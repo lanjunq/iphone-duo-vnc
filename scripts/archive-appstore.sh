@@ -26,10 +26,12 @@ ROOT=$PWD
 # Debug / Profile launch hooks (App/DebugLaunch.swift). Add an experiment's markers here.
 RELEASE_FORBIDDEN=(
   SessionPictureInPicture AVPictureInPictureController experimentPictureInPicture
+  MacSoundOutput AudioSessionOwner sound-starts.json
   DUOVNC_AUTO_HOST DUOVNC_AUTO_PASS DUOVNC_GESTURE_SCRIPT DUOVNC_OPEN_URL DuoVNCSampleHosts DuoVNCPerfTaps
 )
 # Markers an Experimental build must contain (the inverse check).
-EXPERIMENT_MARKERS=(SessionPictureInPicture AVPictureInPictureController experimentPictureInPicture)
+EXPERIMENT_MARKERS=(SessionPictureInPicture AVPictureInPictureController experimentPictureInPicture
+  MacSoundOutput AudioSessionOwner sound-starts.json)
 
 die() { print -u2 "archive-appstore: $*"; exit 1 }
 step() { print "== $*" }
