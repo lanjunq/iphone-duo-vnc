@@ -51,6 +51,19 @@ import Testing
         #expect(fqdn.kind == .unresolvedName && fqdn.decision == .warn)
     }
 
+    @Test func shortNameResolvedToTailscale() {
+        let ts = HostPolicy.classify("my-mac", resolvedAddresses: ["100.101.102.103", "fd7a:115c:a1e0::5"])
+        #expect(ts.kind == .tailscale && ts.decision == .allow && ts.note == nil && ts.normalizedHost == "my-mac")
+        // Unresolved, partly or not Tailscale: as without resolving.
+        for addrs in [[], ["192.168.1.20"], ["100.64.0.1", "192.168.1.20"]] {
+            #expect(HostPolicy.classify("my-mac", resolvedAddresses: addrs) == HostPolicy.classify("my-mac"), "\(addrs)")
+        }
+        // Only short names: a full name or an address keeps its own classification.
+        #expect(HostPolicy.classify("vnc.example.com", resolvedAddresses: ["100.64.0.1"]).kind == .unresolvedName)
+        #expect(HostPolicy.classify("my-mac.local", resolvedAddresses: ["100.64.0.1"]).kind == .privateLAN)
+        #expect(HostPolicy.classify("8.8.8.8", resolvedAddresses: ["100.64.0.1"]).kind == .publicInternet)
+    }
+
     @Test func invalid() {
         for h in ["", "   ", "0.0.0.0", "::", "224.0.0.1", "255.255.255.255", "ff02::1", "1.2.3", "1.2.3.4.5", "256.1.1.1",
                   "01.2.3.4", "a b", "host/path", "-bad.example", "bad-.example", "a..b", "::g", "1:2:3:4:5:6:7:8:9",

@@ -33,6 +33,8 @@ struct HostEditView: View {
     @StateObject private var nearby: NearbyMacBrowser = NearbyMacBrowser()
     /// The nearby Mac whose address is being looked up.
     @State private var resolving: NearbyMac? = nil
+    /// What the typed address resolved to, for the note under it only (`HostPolicy` with resolution).
+    @State private var resolved: (address: String, addresses: [String])? = nil
     /// What to do once the page is off screen: after its pop animation has finished (`onDisappear`),
     /// not after a guessed delay.
     @State private var afterLeaving: AfterLeaving? = nil
@@ -73,6 +75,7 @@ struct HostEditView: View {
                 addressFooter
             }
             .onChange(of: address) { pasteFailed = false }
+            .task(id: trimmedAddress) { await resolveShortName() }
 
             if isNew {
                 nearbySection
@@ -248,7 +251,7 @@ struct HostEditView: View {
             Label("剪贴板里没有可识别的地址或链接", systemImage: "doc.on.clipboard")
                 .foregroundStyle(.orange)
         } else if trimmedAddress.isEmpty {
-            Text("Mac 的 Tailscale 地址或机器名。")
+            Text("Mac 的 Tailscale 地址或机器名，例如 my-mac。")
         } else {
             let c: HostPolicy.Classification = policy
             switch c.decision {
@@ -297,7 +300,23 @@ struct HostEditView: View {
     }
 
     private var policy: HostPolicy.Classification {
-        HostPolicy.classify(address)
+        if let r = resolved, r.address == trimmedAddress {
+            return HostPolicy.classify(address, resolvedAddresses: r.addresses)
+        }
+        return HostPolicy.classify(address)
+    }
+
+    /// Looks a typed short name up once typing pauses, so a Tailscale machine name is labelled as one.
+    /// Only the note under the address uses it; connecting does not wait for it.
+    private func resolveShortName() async {
+        let name: String = trimmedAddress
+        let c: HostPolicy.Classification = HostPolicy.classify(name)
+        guard c.kind == .unresolvedName, !c.normalizedHost.contains(".") else { return }
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        guard !Task.isCancelled else { return }
+        let addresses: [String] = await NameResolver.addresses(of: c.normalizedHost)
+        guard !Task.isCancelled else { return }
+        resolved = (name, addresses)
     }
 
     private var hasSavedPassword: Bool {

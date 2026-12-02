@@ -48,6 +48,14 @@ public enum HostPolicy {
         return classify(name: norm)
     }
 
+    /// `classify(host)`, refined by what the host resolved to (`NameResolver`): a short name that resolves
+    /// only to Tailscale addresses is a Tailscale MagicDNS name. Everything else classifies as without.
+    public static func classify(_ host: String, resolvedAddresses: [String]) -> Classification {
+        let c: Classification = classify(host)
+        guard c.kind == .unresolvedName, !c.normalizedHost.contains("."), allTailscale(resolvedAddresses) else { return c }
+        return make(.tailscale, c.normalizedHost)
+    }
+
     /// True when there is at least one address and every one is a Tailscale address (what a name resolved
     /// to: `NameResolver`).
     public static func allTailscale(_ addresses: [String]) -> Bool {
