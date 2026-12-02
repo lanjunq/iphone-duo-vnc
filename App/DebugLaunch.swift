@@ -26,6 +26,9 @@ import RFBMockServer
 /// - `-DuoVNCSelfTest` (demo mode): drive the input path once connected (`runDemoSelfTest`).
 /// - `-DuoVNCPerfTaps N`, optional `-DuoVNCPerfTapDelay S` and `-DuoVNCPerfTapInterval S`: tap N
 ///   times once input flows (`scripts/perf.sh`).
+/// - Environment `DUOVNC_PIP_SIMULATE=1`: with 设置 > 试验：切到后台时画中画 on, stand in for Picture in
+///   Picture where the device has none (the simulator): the PiP source layer shows in a corner of the
+///   session and going to the background acts as if PiP started (`SessionPictureInPicture`).
 /// - Environment `DUOVNC_GESTURE_SCRIPT` (Debug only reads it): play a gesture script
 ///   (`GestureScriptPlayer`).
 ///
@@ -49,6 +52,10 @@ enum DebugLaunch {
         ProcessInfo.processInfo.environment["DUOVNC_OPEN_URL"].flatMap { (s: String) -> URL? in
             s.hasPrefix("/") ? URL(fileURLWithPath: s) : URL(string: s)
         }
+    }
+
+    static var pipSimulate: Bool {
+        ProcessInfo.processInfo.environment["DUOVNC_PIP_SIMULATE"] == "1"
     }
 
     static var nearbyDenied: Bool {

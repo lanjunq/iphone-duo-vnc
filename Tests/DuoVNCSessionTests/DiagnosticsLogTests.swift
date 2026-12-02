@@ -25,6 +25,24 @@ import Testing
         ])
     }
 
+    @Test func pictureInPictureEventsAreFixedWords() {
+        let log = DiagnosticsLog(url: nil, clock: { Self.fixed })
+        log.record(.pip(.available(supported: true, simulated: false)))
+        log.record(.pip(.background(kept: true)))
+        log.record(.pip(.failedToStart(code: -1001)))
+        log.record(.pip(.holding(minutes: 3, active: true, frames: 120, convertMilliseconds: 4)))
+        log.record(.pip(.fallback(.closed)))
+        log.record(.pip(.returned(seconds: 95)))
+        #expect(log.contents == [
+            "2027-01-15T08:00:00.000Z pip supported=yes simulated=no",
+            "2027-01-15T08:00:00.000Z pip background: session kept",
+            "2027-01-15T08:00:00.000Z pip failed to start code=-1001",
+            "2027-01-15T08:00:00.000Z pip holding 3 min active=yes frames=120 convert=4ms",
+            "2027-01-15T08:00:00.000Z pip fallback to disconnect: closed",
+            "2027-01-15T08:00:00.000Z pip returned after 95 s",
+        ])
+    }
+
     @Test func keepsTheLastLinesAcrossLaunches() throws {
         let url = temporaryURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

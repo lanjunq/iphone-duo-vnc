@@ -31,7 +31,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `KeyInputView.swift`, `SecureEntryViewController.swift`, `DictationViewController.swift`, `EntrySheetButtons.swift` | soft keyboard responder; password / 验证码 sheet; 口述 sheet (a draft dictated, typed or pasted, sent as key presses); the button row both sheets share |
 | `DuoHardware.swift` | the only file using the iOS 27.1 reserved-region and hinge API (`reservedRegions(kind:options:)`, `UIHingeInteraction`): occlusions on every iPhone, the fold only on a screen that reports one |
 | `DeviceOwnerAuthenticator.swift` | the Face ID / passcode check (LocalAuthentication) before 密码 types the saved Mac password |
-| `SessionPictureInPicture.swift` | experiment (设置 > 试验：切到后台时画中画, off by default): feeds scaled frames to an `AVSampleBufferDisplayLayer` behind the Metal view and keeps the session open while the system PiP window is up; Debug `DUOVNC_PIP_SIMULATE=1` shows that layer in a corner instead, since the simulator has no PiP |
+| `SessionPictureInPicture.swift` | experiment (设置 > 试验：切到后台时画中画, off by default): feeds scaled frames to an `AVSampleBufferDisplayLayer` behind the Metal view and keeps the session open while the system PiP window is up; its events (supported, started or failed, a heartbeat a minute, closed, back to the app, fallback to disconnect) go to the picture diagnostics; Debug and Profile `DUOVNC_PIP_SIMULATE=1` shows that layer in a corner instead, since the simulator has no PiP |
 | `NetworkMonitor.swift` | NWPathMonitor → reconnect when the network comes back |
 | `Base.xcconfig`, `Signing.xcconfig.example` | bundle id + optional signing settings |
 
@@ -115,6 +115,13 @@ simulator: launch with the environment variables `DUOVNC_AUTO_HOST`, `DUOVNC_AUT
 `SIMCTL_CHILD_` when passed through `simctl launch`. `DUOVNC_AUTO_VNC_PASS` instead of USER/PASS logs
 in with a VNC password; `DUOVNC_AUTO_PORT` overrides 5900.
 
+Picture in Picture (设置 > 试验：切到后台时画中画) needs a real phone: the simulator reports no PiP support.
+In Debug and Profile builds, `DUOVNC_PIP_SIMULATE=1` (with `SIMCTL_CHILD_`, and the setting on, for example
+`xcrun simctl spawn <simulator> defaults write com.lanjunq.duovnc experimentPictureInPicture -bool YES`)
+stands in for it: the frames meant for PiP show in a yellow-framed corner of the session, and going to the
+background keeps the session as if PiP had started, so the kept connection and the release of held input
+can be checked against `rfbmock`.
+
 Input oracle (checking gestures without screenshots): `rfbmock` serves the demo desktop over TCP and
 appends every pointer and key event it receives to a JSONL file; `scripts/oracle.sh` wires it to the
 simulator and checks the log.
@@ -153,7 +160,7 @@ the unified log under subsystem `com.lanjunq.duovnc`, category `Picture`.
 Picture diagnostics on the phone: every build, Release included, also keeps the last 500 picture events
 (connections and why they started and ended, each update's pixel count and whether the next request is
 for the whole picture, picture status, overlay changes, textures, skipped or failed draws, background
-and foreground) in `Library/Application Support/DuoVNC/picture-diagnostics.log` in the app's container,
+and foreground, and the Picture in Picture experiment's events) in `Library/Application Support/DuoVNC/picture-diagnostics.log` in the app's container,
 with no host names, addresses, user names, picture content or typed text. After a black screen on the
 phone, connect it (cable, or paired over the network), unlock it, and run
 

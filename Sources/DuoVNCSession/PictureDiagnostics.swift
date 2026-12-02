@@ -56,7 +56,47 @@ public enum PictureEvent: Equatable, Sendable {
         case redrawOnActive
     }
 
+    /// The Picture in Picture experiment (设置 > 试验：切到后台时画中画), reported by the app. Only fixed
+    /// words and numbers: no error texts, no picture content.
+    public enum PiPEvent: Equatable, Sendable {
+        /// Why a session kept open for PiP was dropped after all (the normal background rule applies).
+        public enum Fallback: String, Sendable {
+            /// PiP did not start within the grace period after entering the background.
+            case notStarted = "not-started"
+            /// PiP reported that it could not start.
+            case failed
+            /// The user closed the PiP window while the app was in the background.
+            case closed
+        }
+
+        /// The session screen set PiP up: whether the device supports it, whether the Debug stand-in is used.
+        case available(supported: Bool, simulated: Bool)
+        /// Automatic start allowed (connected with a picture) or not.
+        case armed(Bool)
+        /// The app went to the background: `kept` true keeps the session open for PiP, false disconnects.
+        case background(kept: Bool)
+        case willStart
+        case started
+        /// PiP could not start; `code` is the error's code (AVKit's, no text).
+        case failedToStart(code: Int)
+        /// Once a minute while the session is kept in the background: minutes so far, whether PiP is up,
+        /// frames fed and their mean conversion time in the last minute.
+        case holding(minutes: Int, active: Bool, frames: Int, convertMilliseconds: Int)
+        /// The window's play / pause button (pause freezes the picture).
+        case playing(Bool)
+        /// The window's size changed (pixels).
+        case renderSize(width: Int, height: Int)
+        /// The user tapped the window's button that returns to the app.
+        case restore
+        /// The window went away (`restoring`: because of a return to the app).
+        case stopped(restoring: Bool)
+        case fallback(Fallback)
+        /// The app is back in the foreground after `seconds` with the session kept open.
+        case returned(seconds: Int)
+    }
+
     case app(AppPhase)
+    case pip(PiPEvent)
     case connecting(connection: Int, attempt: Int, cause: ConnectCause)
     case connected(connection: Int, width: Int, height: Int)
     /// `updates`: updates received, `pixelUpdates`: those with pixels.
@@ -75,6 +115,8 @@ public enum PictureEvent: Equatable, Sendable {
         switch self {
         case .app(let phase):
             return "app \(phase.rawValue)"
+        case .pip(let event):
+            return "pip " + event.text
         case .connecting(let c, let attempt, let cause):
             return "c\(c) connecting attempt=\(attempt) cause=\(cause.rawValue)"
         case .connected(let c, let w, let h):
@@ -100,6 +142,29 @@ public enum PictureEvent: Equatable, Sendable {
             case .rebuilt: return "screen texture rebuilt"
             case .redrawOnActive: return "screen redraw on active"
             }
+        }
+    }
+}
+
+extension PictureEvent.PiPEvent {
+    var text: String {
+        func yesNo(_ b: Bool) -> String { b ? "yes" : "no" }
+        switch self {
+        case .available(let supported, let simulated):
+            return "supported=\(yesNo(supported)) simulated=\(yesNo(simulated))"
+        case .armed(let armed): return armed ? "armed" : "disarmed"
+        case .background(let kept): return kept ? "background: session kept" : "background: not armed, disconnecting"
+        case .willStart: return "will start"
+        case .started: return "started"
+        case .failedToStart(let code): return "failed to start code=\(code)"
+        case .holding(let minutes, let active, let frames, let ms):
+            return "holding \(minutes) min active=\(yesNo(active)) frames=\(frames) convert=\(ms)ms"
+        case .playing(let playing): return playing ? "play" : "pause"
+        case .renderSize(let w, let h): return "window \(w)x\(h)"
+        case .restore: return "restore to app"
+        case .stopped(let restoring): return "stopped restoring=\(yesNo(restoring))"
+        case .fallback(let reason): return "fallback to disconnect: \(reason.rawValue)"
+        case .returned(let seconds): return "returned after \(seconds) s"
         }
     }
 }

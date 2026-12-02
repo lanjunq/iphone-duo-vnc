@@ -6,6 +6,7 @@ import CoreVideo
 import UIKit
 import os
 import RFBCore
+import DuoVNCSession
 
 /// Experiment (设置 > 试验：切到后台时画中画, off by default): mirrors the session's picture into a
 /// system Picture in Picture window when the app goes to the background, and keeps the connection
@@ -21,11 +22,11 @@ import RFBCore
 /// The session screen talks to this class only; everything PiP-specific lives in this file.
 @MainActor
 final class SessionPictureInPicture: NSObject {
-    static let log: Logger = Logger(subsystem: "com.lanjunq.duovnc", category: "PiP")
+    nonisolated static let log: Logger = Logger(subsystem: "com.lanjunq.duovnc", category: "PiP")
 
     /// Longest edge, in pixels, of the frames fed to PiP. The window on a phone is at most a few hundred
     /// points wide (about 1200 px at 3x), so a 4K desktop is scaled down before it is handed over.
-    static let maxFeedEdge: Int = 1280
+    nonisolated static let maxFeedEdge: Int = 1280
     /// Seconds between frames while the app is in the foreground: only keeps the layer primed so the
     /// window has a picture the instant PiP starts.
     static let foregroundInterval: TimeInterval = 1.0
@@ -39,16 +40,20 @@ final class SessionPictureInPicture: NSObject {
     /// True when the device can show PiP at all (false in the iOS Simulator).
     static var isSupported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
 
-    /// Debug only, for the simulator (which has no PiP): `DUOVNC_PIP_SIMULATE=1` shows the source layer
-    /// as a small window in the corner and acts as if PiP started whenever the app goes to the
-    /// background, so the feed and the kept-open session can be watched without a phone.
+    /// Debug and Profile only, for the simulator (which has no PiP): `DUOVNC_PIP_SIMULATE=1`
+    /// (`DebugLaunch.pipSimulate`) shows the source layer as a small window in the corner and acts as if
+    /// PiP started whenever the app goes to the background, so the feed and the kept-open session can be
+    /// watched without a phone.
     static var simulates: Bool {
-        #if DEBUG
-        return ProcessInfo.processInfo.environment["DUOVNC_PIP_SIMULATE"] == "1"
+        #if DEBUG || TESTHOOKS
+        return DebugLaunch.pipSimulate
         #else
         return false
         #endif
     }
+    /// Seconds between lines of the unified-log heartbeat, and between the diagnostics file's.
+    static let heartbeatLogInterval: Int = 10
+    static let heartbeatDiagnosticsInterval: Int = 60
     private var simulated: Bool = false
     private var heartbeat: Task<Void, Never>?
     /// PiP can be used here: a real controller, or the simulator stand-in.
@@ -71,6 +76,12 @@ final class SessionPictureInPicture: NSObject {
     private var giveUp: (() -> Void)?
     private var graceTask: Task<Void, Never>?
     private var restoring: Bool = false
+    /// When the session started being kept in the background (system uptime).
+    private var holdStarted: TimeInterval?
+
+    private func record(_ event: PictureEvent.PiPEvent) {
+        DiagnosticsLog.app.record(.pip(event))
+    }
 
     /// The last framebuffer delivered while the session screen was not drawing (see `holdsDrawing`).
     private(set) var pendingFramebuffer: Framebuffer?
@@ -104,6 +115,7 @@ final class SessionPictureInPicture: NSObject {
                 ])
                 Self.log.notice("DuoVNC pip simulated")
             }
+            record(.available(supported: false, simulated: simulated))
             return
         }
         let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: hostView.displayLayer,
@@ -114,6 +126,7 @@ final class SessionPictureInPicture: NSObject {
         pip.canStartPictureInPictureAutomaticallyFromInline = false
         controller = pip
         Self.log.notice("DuoVNC pip installed")
+        record(.available(supported: true, simulated: false))
     }
 
     /// The session is connected with a picture (`true`) or not. PiP may start automatically only while live.
@@ -123,6 +136,7 @@ final class SessionPictureInPicture: NSObject {
         if isLive { activateAudio() }
         controller?.canStartPictureInPictureAutomaticallyFromInline = isLive
         Self.log.notice("DuoVNC pip live=\(isLive)")
+        if available { record(.armed(isLive)) }
     }
 
     /// While true the session screen should not touch Metal (the app is in the background with PiP up);
@@ -140,9 +154,12 @@ final class SessionPictureInPicture: NSObject {
     /// `onGiveUp` then runs later if PiP does not come up or is closed while still in the background.
     func appDidEnterBackground(onGiveUp: @escaping () -> Void) -> Bool {
         guard available, live, simulated || controller?.canStartPictureInPictureAutomaticallyFromInline == true else {
+            if available { record(.background(kept: false)) }
             return false
         }
+        record(.background(kept: true))
         isHoldingSession = true
+        holdStarted = ProcessInfo.processInfo.systemUptime
         giveUp = onGiveUp
         startHeartbeat()
         if simulated {
@@ -154,7 +171,7 @@ final class SessionPictureInPicture: NSObject {
                 try? await Task.sleep(nanoseconds: UInt64(Self.startGrace * 1_000_000_000))
                 guard let self, !Task.isCancelled, self.isHoldingSession, !self.isActive else { return }
                 Self.log.notice("DuoVNC pip did not start within the grace period")
-                self.dropSession()
+                self.dropSession(.notStarted)
             }
         }
         return true
@@ -164,6 +181,10 @@ final class SessionPictureInPicture: NSObject {
     func appWillEnterForeground() -> Framebuffer? {
         graceTask?.cancel()
         graceTask = nil
+        if isHoldingSession, let started = holdStarted {
+            record(.returned(seconds: Int(ProcessInfo.processInfo.systemUptime - started)))
+        }
+        holdStarted = nil
         isHoldingSession = false
         giveUp = nil
         heartbeat?.cancel()
@@ -190,21 +211,37 @@ final class SessionPictureInPicture: NSObject {
 
     // MARK: - Private
 
-    /// Logs once a second while the session is kept in the background, so the unified log shows how
-    /// long the process actually kept running (the lines stop when the system suspends it).
+    /// While the session is kept in the background: a unified-log line every `heartbeatLogInterval`
+    /// seconds and a diagnostics line every minute, so both show how long the process really kept
+    /// running (the lines stop when the system suspends it).
     private func startHeartbeat() {
         heartbeat?.cancel()
+        _ = feeder.takeStats()
         let started: Double = ProcessInfo.processInfo.systemUptime
         heartbeat = Task { @MainActor [weak self] in
+            var lastLog: Int = -1
+            var lastMinute: Int = 0
             while !Task.isCancelled, let self, self.isHoldingSession {
                 let t: Int = Int(ProcessInfo.processInfo.systemUptime - started)
-                Self.log.notice("DuoVNC pip holding \(t) s, active=\(self.isActive) state=\(UIApplication.shared.applicationState.rawValue)")
+                if t / Self.heartbeatLogInterval != lastLog {
+                    lastLog = t / Self.heartbeatLogInterval
+                    Self.log.notice("DuoVNC pip holding \(t) s, active=\(self.isActive)")
+                }
+                let minute: Int = t / Self.heartbeatDiagnosticsInterval
+                if minute > lastMinute {
+                    lastMinute = minute
+                    let stats = self.feeder.takeStats()
+                    self.record(.holding(minutes: minute, active: self.isActive, frames: stats.frames,
+                                         convertMilliseconds: stats.convertMilliseconds))
+                }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
     }
 
-    private func dropSession() {
+    private func dropSession(_ reason: PictureEvent.PiPEvent.Fallback) {
+        record(.fallback(reason))
+        holdStarted = nil
         graceTask?.cancel()
         graceTask = nil
         let action = giveUp
@@ -245,19 +282,24 @@ extension SessionPictureInPicture: AVPictureInPictureControllerDelegate {
             graceTask?.cancel()
             graceTask = nil
             Self.log.notice("DuoVNC pip will start")
+            record(.willStart)
         }
     }
 
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
-        MainActor.assumeIsolated { Self.log.notice("DuoVNC pip started") }
+        MainActor.assumeIsolated {
+            Self.log.notice("DuoVNC pip started")
+            record(.started)
+        }
     }
 
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController,
                                                 failedToStartPictureInPictureWithError error: Error) {
         MainActor.assumeIsolated {
             Self.log.error("DuoVNC pip failed to start: \(error.localizedDescription, privacy: .public)")
+            record(.failedToStart(code: (error as NSError).code))
             isActive = false
-            if isHoldingSession { dropSession() }
+            if isHoldingSession { dropSession(.failed) }
         }
     }
 
@@ -266,9 +308,10 @@ extension SessionPictureInPicture: AVPictureInPictureControllerDelegate {
             isActive = false
             paused = false
             Self.log.notice("DuoVNC pip stopped (restoring=\(self.restoring))")
+            record(.stopped(restoring: restoring))
             // Closed from the window (not "back to the app") while still in the background: the
             // normal background rule applies from here.
-            if isHoldingSession, !restoring { dropSession() }
+            if isHoldingSession, !restoring { dropSession(.closed) }
             restoring = false
         }
     }
@@ -280,6 +323,7 @@ extension SessionPictureInPicture: AVPictureInPictureControllerDelegate {
         MainActor.assumeIsolated {
             restoring = true
             Self.log.notice("DuoVNC pip restore")
+            record(.restore)
         }
         completionHandler(true)
     }
@@ -293,6 +337,7 @@ extension SessionPictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegat
         MainActor.assumeIsolated {
             paused = !playing
             Self.log.notice("DuoVNC pip setPlaying \(playing)")
+            record(.playing(playing))
             controller.invalidatePlaybackState()
         }
     }
@@ -309,6 +354,7 @@ extension SessionPictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegat
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController,
                                                 didTransitionToRenderSize newRenderSize: CMVideoDimensions) {
         Self.log.notice("DuoVNC pip render size \(newRenderSize.width)x\(newRenderSize.height)")
+        DiagnosticsLog.app.record(.pip(.renderSize(width: Int(newRenderSize.width), height: Int(newRenderSize.height))))
     }
 
     nonisolated func pictureInPictureController(_ controller: AVPictureInPictureController,
@@ -364,6 +410,19 @@ private final class FrameFeeder: @unchecked Sendable {
     private var convertSeconds: Double = 0
     /// Time spent scaling, from taking the framebuffer's lock to the end of the scale (no lock wait).
     private var scaleSeconds: Double = 0
+    /// Frames and conversion time since the last `takeStats` (under `lock`).
+    private var periodFrames: Int = 0
+    private var periodSeconds: Double = 0
+
+    /// Frames fed and their mean conversion time (ms) since the last call.
+    func takeStats() -> (frames: Int, convertMilliseconds: Int) {
+        lock.withLock {
+            let result = (periodFrames, periodFrames > 0 ? Int((periodSeconds / Double(periodFrames) * 1000).rounded()) : 0)
+            periodFrames = 0
+            periodSeconds = 0
+            return result
+        }
+    }
 
     init(layer: AVSampleBufferDisplayLayer) {
         renderer = layer.sampleBufferRenderer
@@ -407,8 +466,13 @@ private final class FrameFeeder: @unchecked Sendable {
             renderer.flush()
         }
         renderer.enqueue(sample)
+        let elapsed: Double = CACurrentMediaTime() - start
         frames += 1
-        convertSeconds += CACurrentMediaTime() - start
+        convertSeconds += elapsed
+        lock.withLock {
+            periodFrames += 1
+            periodSeconds += elapsed
+        }
         if frames == 1 || frames % 50 == 0 {
             let w = CVPixelBufferGetWidth(pixelBuffer), h = CVPixelBufferGetHeight(pixelBuffer)
             let ms: Double = convertSeconds / Double(frames) * 1000
