@@ -5,9 +5,10 @@
 //            [--trace] [--sessions N] [--gap S] [--full-after S] [--move-after S]
 //            [--early-setup | --late-setup] [--setup-delay S] [--reencode-after S]
 //            [--reencode-alt-after S] [--pixfmt-after S] [--full-every S] [--no-cursor]
-//   rfbprobe <host> ... --study 32,16,8 [--phase S] [--move-every S] [--study-out DIR]
+//   rfbprobe <host> ... --study 32,16,32q [--phase S] [--move-every S] [--study-out DIR]
 //            [--switch-reencode] [--switch-mode inline|reconnect] [--rate-mbit N]   (see PixelFormatStudy.swift)
 //   rfbprobe --zrle-emulate a.png ... [--emulate-level N] [--emulate-crop x,y,w,h]
+//   rfbprobe --decode-bench a.png   (times the app's ZRLE decoder per pixel format)
 //
 // --trace prints every update as it arrives (time since ServerInit, rects, pixel area, share of the
 // screen covered so far, whether the framebuffer still looks black), to see what a server sends a
@@ -70,6 +71,7 @@ struct Options {
     var emulate: [String] = []
     var emulateLevel: Int32 = 6
     var emulateCrop: (Int, Int, Int, Int)?
+    var decodeBench: String?
 }
 
 let usage = """
@@ -79,10 +81,11 @@ usage: rfbprobe <host> [--port N] [--user U --password-env VAR | --vnc-password-
                 [--trace] [--sessions N] [--gap S] [--full-after S] [--move-after S]
                 [--early-setup | --late-setup] [--setup-delay S] [--reencode-after S]
                 [--reencode-alt-after S] [--pixfmt-after S] [--full-every S] [--no-cursor]
-                [--study 32,16,15,8 [--phase S] [--move-every S] [--study-out DIR] [--switch-reencode]
+                [--study 32,32q,32q6,16,15 [--phase S] [--move-every S] [--study-out DIR] [--switch-reencode]
                  [--switch-mode inline|reconnect] [--rate-mbit N]
                  [--switch-force-after S]]
        rfbprobe --zrle-emulate a.png ... [--emulate-level N] [--emulate-crop x,y,w,h]
+       rfbprobe --decode-bench a.png
 Without credentials: prints the version line and the offered security types only.
 --no-auth runs a full session with security type None (servers that allow it).
 Env file keys: DUOVNC_USER + DUOVNC_PASS (macOS account), or DUOVNC_VNC_PASS (VNC password).
@@ -194,7 +197,7 @@ func parse(_ args: [String]) -> Options {
         case "--study":
             o.studyEnabled = true
             o.study.formats = value(a).split(separator: ",").map { name in
-                guard let f = StudyFormat.named(String(name)) else { fail("unknown format \(name) (32, 16, 15, 8)") }
+                guard let f = StudyFormat.named(String(name)) else { fail("unknown format \(name) (32, 32q, 32q6, 16, 15)") }
                 return f
             }
         case "--phase":
@@ -221,6 +224,7 @@ func parse(_ args: [String]) -> Options {
             i += 1
             while i < args.count, !args[i].hasPrefix("--") { o.emulate.append(args[i]); i += 1 }
             i -= 1
+        case "--decode-bench": o.decodeBench = value(a)
         case "--emulate-level":
             guard let l = Int32(value(a)), (0...9).contains(l) else { fail("bad --emulate-level") }
             o.emulateLevel = l
@@ -543,6 +547,10 @@ struct TileCoverage {
 // MARK: - Main
 
 let options = parse(Array(CommandLine.arguments.dropFirst()))
+if let bench = options.decodeBench {
+    await runDecodeBench(bench)
+    exit(0)
+}
 if !options.emulate.isEmpty {
     runEmulation(options.emulate, level: options.emulateLevel, crop: options.emulateCrop)
     exit(0)

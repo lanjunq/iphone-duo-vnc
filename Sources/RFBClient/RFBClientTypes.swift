@@ -28,6 +28,10 @@ public struct RFBClientConfiguration: Sendable {
     public var greetingObserver: (@Sendable () -> Void)? = nil
     /// When SetPixelFormat and SetEncodings go out. Default `.appleScreenSharing`.
     public var earlySetup: EarlySetup = .appleScreenSharing
+    /// The pixel format requested in SetPixelFormat, for the whole connection (it goes out with the
+    /// setup, see `earlySetup`; there is no switch mid-session). `rgb565` leaves Tight out of
+    /// SetEncodings. Default `.bgrx8888`.
+    public var pixelFormat: WirePixelFormat = .bgrx8888
     /// Diagnostics only: wait this many seconds after ServerInit before sending SetPixelFormat,
     /// SetEncodings and the first update request. Default 0.
     public var setupDelay: TimeInterval = 0

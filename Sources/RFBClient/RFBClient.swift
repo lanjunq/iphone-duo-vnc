@@ -165,13 +165,13 @@ public final class RFBClient: @unchecked Sendable {
 
     /// Sends SetEncodings again with this connection's encoding list, or with `encodings` when given.
     public func resendEncodings(_ encodings: [Int32]? = nil) {
-        let list = encodings ?? Self.encodingList(decoders: configuration.decoderFactory(), configuration: configuration)
+        let list = encodings ?? Self.encodingList(decoders: Self.makeDecoders(configuration), configuration: configuration)
         enqueue(ClientMessages.setEncodings(list))
     }
 
-    /// Sends SetPixelFormat (this client's fixed format) again.
+    /// Sends SetPixelFormat (this connection's format) again.
     public func resendPixelFormat() {
-        enqueue(ClientMessages.setPixelFormat(.bgrx8888))
+        enqueue(ClientMessages.setPixelFormat(configuration.pixelFormat.pixelFormat))
     }
 
     /// Non-incremental FramebufferUpdateRequest for the whole framebuffer.
@@ -275,9 +275,9 @@ public final class RFBClient: @unchecked Sendable {
         }
 
         let reader = RFBReader(stream: counted)
-        let decoders = configuration.decoderFactory()
+        let decoders = Self.makeDecoders(configuration)
         let encodings = Self.encodingList(decoders: decoders, configuration: configuration)
-        let setup = ClientMessages.setPixelFormat(.bgrx8888) + ClientMessages.setEncodings(encodings)
+        let setup = ClientMessages.setPixelFormat(configuration.pixelFormat.pixelFormat) + ClientMessages.setEncodings(encodings)
         let (info, early) = try await handshake(reader: reader, stream: counted, setup: setup)
         if configuration.setupDelay > 0 {
             try? await Task.sleep(nanoseconds: UInt64(configuration.setupDelay * 1_000_000_000))
@@ -303,6 +303,19 @@ public final class RFBClient: @unchecked Sendable {
         Task.detached(priority: .userInitiated) { [self] in await self.runWriter(outStream, stream: counted) }
         Task.detached(priority: .userInitiated) { await receiver.run() }
         return info
+    }
+
+    /// The connection's decoders, set up for `configuration.pixelFormat`. With a format other than
+    /// `bgrx8888`, decoders that cannot read it (Tight) are left out, so they are not advertised either.
+    static func makeDecoders(_ configuration: RFBClientConfiguration) -> [any RectDecoder] {
+        let all = configuration.decoderFactory()
+        let format = configuration.pixelFormat
+        if format == .bgrx8888 { return all }
+        return all.compactMap { decoder -> (any RectDecoder)? in
+            guard let d = decoder as? any PixelFormatDecoder else { return nil }
+            d.pixelFormat = format
+            return d
+        }
     }
 
     /// Builds the SetEncodings list: decoders in order, then the pseudo-encodings we handle.
@@ -719,14 +732,15 @@ private final class ReceiveLoop: @unchecked Sendable {
         client.requestUpdate(incremental: !awaitingPicture)
     }
 
-    /// Cursor pseudo-encoding: w*h pixels in our pixel format (B,G,R,X) then a 1-bpp mask,
+    /// Cursor pseudo-encoding: w*h pixels in the connection's pixel format then a 1-bpp mask,
     /// rows padded to whole bytes, most significant bit first. Hotspot = rect x/y.
     private func readCursor(_ rect: RFBRect) async throws -> RFBCursor {
         let w = rect.width, h = rect.height
         guard w <= RFBClient.Limits.maxCursorDimension, h <= RFBClient.Limits.maxCursorDimension else {
             throw RFBError.protocolViolation("cursor \(w)x\(h) too large")
         }
-        let pixels = try await reader.bytes(w * h * 4)
+        let format = client.configuration.pixelFormat
+        let pixels = format.bgrx(try await reader.bytes(w * h * format.bytesPerPixel))
         let maskRow = (w + 7) / 8
         let mask = try await reader.bytes(maskRow * h)
         var bgra = [UInt8](repeating: 0, count: w * h * 4)

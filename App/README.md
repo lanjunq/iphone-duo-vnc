@@ -179,7 +179,8 @@ of two connections in a row (`--full-after S` and `--move-after S` add a full re
 `rfbprobe <host> --env-file .test-account.env --study 32,16,32q --phase 8 --rate-mbit 20` measures what
 the server sends in other pixel formats (one line per update with bytes and timing, switching formats
 mid-session, optionally over a simulated slower link); `rfbprobe --zrle-emulate shot.png` estimates the
-same on any picture with a server-like ZRLE encoder.
+same on any picture with a server-like ZRLE encoder, and `rfbprobe --decode-bench shot.png` times the app's
+ZRLE decoder on it in each pixel format.
 `oracle.sh` alone still needs someone to inject the touches (for example the
 Claude iOS Simulator control tool, which needs the owner's one-time approval per simulator).
 

@@ -8,12 +8,19 @@ import Foundation
 /// Contract:
 /// - Called after the client has read the rectangle header (x, y, w, h, encoding).
 /// - Must consume exactly the bytes of this rectangle's payload from `reader`, no more, no less.
-/// - Pixel data on the wire is always in `PixelFormat.bgrx8888` (see its doc comment for TPIXEL/CPIXEL).
+/// - Pixel data on the wire is in `PixelFormat.bgrx8888` (see its doc comment for TPIXEL/CPIXEL), or
+///   in the `pixelFormat` of a `PixelFormatDecoder`.
 /// - Writes the result into `framebuffer` (which is at least as large as the rect; out-of-bounds throws).
 /// - Throws `RFBError.decodeFailed` / `.protocolViolation` on malformed data; never crashes on bad input.
 public protocol RectDecoder: AnyObject {
     var encoding: Int32 { get }
     func decode(rect: RFBRect, reader: RFBReader, framebuffer: Framebuffer) async throws
+}
+
+/// A decoder that can read pixels in any `WirePixelFormat`. The client sets `pixelFormat` before the
+/// first rectangle; decoders that do not adopt this protocol are only used with `bgrx8888`.
+public protocol PixelFormatDecoder: RectDecoder {
+    var pixelFormat: WirePixelFormat { get set }
 }
 
 /// Creates the per-connection decoder set, in the client's order of preference (most preferred first).

@@ -54,7 +54,7 @@ public struct PixelFormat: Equatable, Sendable {
         self.blueShift = blueShift
     }
 
-    /// The ONLY pixel format this client ever negotiates (via SetPixelFormat right after ServerInit).
+    /// The client's full-colour pixel format (see `WirePixelFormat` for the other one).
     /// 32 bpp, depth 24, little-endian, R<<16 G<<8 B<<0. On the wire a pixel is the 4 bytes B, G, R, X.
     /// With this format: Tight TPIXEL and ZRLE CPIXEL are 3 bytes — Tight sends R,G,B; ZRLE sends the
     /// low 3 bytes of the little-endian pixel, i.e. B,G,R.
@@ -124,7 +124,7 @@ public struct RFBButtonMask: OptionSet, Sendable, Hashable {
 public struct ServerInfo: Equatable, Sendable {
     public var width: Int
     public var height: Int
-    /// The server's native pixel format from ServerInit (we override it with `PixelFormat.bgrx8888`).
+    /// The server's native pixel format from ServerInit (we override it with SetPixelFormat).
     public var nativePixelFormat: PixelFormat
     public var name: String
     /// e.g. "003.889" as sent by the server.

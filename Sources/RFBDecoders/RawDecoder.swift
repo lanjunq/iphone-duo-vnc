@@ -1,9 +1,10 @@
 import Foundation
 import RFBBase
 
-/// Raw (0): width*height wire pixels (B,G,R,X). Read in bands of rows to bound memory.
-public final class RawDecoder: RectDecoder {
+/// Raw (0): width*height wire pixels. Read in bands of rows to bound memory.
+public final class RawDecoder: PixelFormatDecoder {
     public let encoding: Int32 = RFBEncoding.raw
+    public var pixelFormat: WirePixelFormat = .bgrx8888
     /// Target bytes per bulk read.
     static let bandBytes = 1 << 20
 
@@ -12,21 +13,24 @@ public final class RawDecoder: RectDecoder {
     public func decode(rect: RFBRect, reader: RFBReader, framebuffer: Framebuffer) async throws {
         try validate(rect, in: framebuffer)
         if rect.isEmpty { return }
-        let rowBytes = rect.width * 4
+        let rowBytes = rect.width * pixelFormat.bytesPerPixel
         let bandRows = max(1, Self.bandBytes / rowBytes)
         var y = 0
         while y < rect.height {
             let rows = min(bandRows, rect.height - y)
             let pixels = try await reader.bytes(rows * rowBytes)
-            try framebuffer.writeBGRX(RFBRect(x: rect.x, y: rect.y + y, width: rect.width, height: rows), pixels)
+            try framebuffer.writeBGRX(RFBRect(x: rect.x, y: rect.y + y, width: rect.width, height: rows),
+                                      pixelFormat.bgrx(pixels))
             y += rows
         }
     }
 }
 
 /// CopyRect (1): src-x, src-y (U16 each); copies an area already in the framebuffer.
-public final class CopyRectDecoder: RectDecoder {
+public final class CopyRectDecoder: PixelFormatDecoder {
     public let encoding: Int32 = RFBEncoding.copyRect
+    /// Unused: CopyRect carries no pixels.
+    public var pixelFormat: WirePixelFormat = .bgrx8888
 
     public init() {}
 
@@ -40,8 +44,9 @@ public final class CopyRectDecoder: RectDecoder {
 }
 
 /// RRE (2): U32 subrect count, background PIXEL, then count x (PIXEL, U16 x, y, w, h).
-public final class RREDecoder: RectDecoder {
+public final class RREDecoder: PixelFormatDecoder {
     public let encoding: Int32 = RFBEncoding.rre
+    public var pixelFormat: WirePixelFormat = .bgrx8888
     /// Subrectangles read per bulk read (12 bytes each).
     static let batch = 4096
 
@@ -50,23 +55,27 @@ public final class RREDecoder: RectDecoder {
     public func decode(rect: RFBRect, reader: RFBReader, framebuffer: Framebuffer) async throws {
         try validate(rect, in: framebuffer)
         let count = Int(try await reader.u32())
-        let bg = try await reader.bytes(4)
-        try framebuffer.fill(rect, blue: bg[0], green: bg[1], red: bg[2])
+        let bpp = pixelFormat.bytesPerPixel
+        let bg = try await reader.bytes(bpp)
+        let c = bg.withUnsafeBufferPointer { pixelFormat.color(at: $0.baseAddress!) }
+        try framebuffer.fill(rect, blue: c.b, green: c.g, red: c.r)
+        let stride = bpp + 8
         var left = count
         while left > 0 {
             let n = min(left, Self.batch)
-            let d = try await reader.bytes(n * 12)
+            let d = try await reader.bytes(n * stride)
             for i in 0..<n {
-                let o = i * 12
-                let sx = Int(d[o + 4]) << 8 | Int(d[o + 5])
-                let sy = Int(d[o + 6]) << 8 | Int(d[o + 7])
-                let sw = Int(d[o + 8]) << 8 | Int(d[o + 9])
-                let sh = Int(d[o + 10]) << 8 | Int(d[o + 11])
+                let o = i * stride
+                let sx = Int(d[o + bpp]) << 8 | Int(d[o + bpp + 1])
+                let sy = Int(d[o + bpp + 2]) << 8 | Int(d[o + bpp + 3])
+                let sw = Int(d[o + bpp + 4]) << 8 | Int(d[o + bpp + 5])
+                let sh = Int(d[o + bpp + 6]) << 8 | Int(d[o + bpp + 7])
                 guard sx + sw <= rect.width, sy + sh <= rect.height else {
                     throw RFBError.decodeFailed("RRE subrect (\(sx),\(sy) \(sw)x\(sh)) outside \(rect.width)x\(rect.height)")
                 }
+                let sc = d.withUnsafeBufferPointer { pixelFormat.color(at: $0.baseAddress! + o) }
                 try framebuffer.fill(RFBRect(x: rect.x + sx, y: rect.y + sy, width: sw, height: sh),
-                                     blue: d[o], green: d[o + 1], red: d[o + 2])
+                                     blue: sc.b, green: sc.g, red: sc.r)
             }
             left -= n
         }
@@ -74,8 +83,9 @@ public final class RREDecoder: RectDecoder {
 }
 
 /// Zlib (6): U32 length + zlib data that inflates to a Raw rectangle. One stream per connection.
-public final class ZlibDecoder: RectDecoder {
+public final class ZlibDecoder: PixelFormatDecoder {
     public let encoding: Int32 = RFBEncoding.zlib
+    public var pixelFormat: WirePixelFormat = .bgrx8888
     let stream = InflateStream()
 
     public init() {}
@@ -83,12 +93,12 @@ public final class ZlibDecoder: RectDecoder {
     public func decode(rect: RFBRect, reader: RFBReader, framebuffer: Framebuffer) async throws {
         try validate(rect, in: framebuffer)
         let length = Int(try await reader.u32())
-        let rawSize = rect.width * rect.height * 4
+        let rawSize = rect.width * rect.height * pixelFormat.bytesPerPixel
         guard length <= compressedLengthLimit(forUncompressed: rawSize) else {
             throw RFBError.decodeFailed("Zlib length \(length) too large for \(rect.width)x\(rect.height)")
         }
         let compressed = try await reader.bytes(length)
         let pixels = try stream.inflate(compressed, exactOutputSize: rawSize)
-        try framebuffer.writeBGRX(rect, pixels)
+        try framebuffer.writeBGRX(rect, pixelFormat.bgrx(pixels))
     }
 }

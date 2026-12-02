@@ -290,9 +290,10 @@ import RFBBase
     @Test func wrongPixelFormatClosesConnection() async throws {
         let h = Harness.start(MockServerConfiguration(width: 16, height: 16))
         try await withTimeout { try await h.client.handshake() }
-        let rgb565 = PixelFormat(bitsPerPixel: 16, depth: 16, bigEndian: false, trueColor: true, redMax: 31, greenMax: 63,
-                                 blueMax: 31, redShift: 11, greenShift: 5, blueShift: 0)
-        try await h.client.setPixelFormat(rgb565)
+        // 8 bpp BGR233: neither of the formats the client uses (bgrx8888, rgb565).
+        let bgr233 = PixelFormat(bitsPerPixel: 8, depth: 8, bigEndian: false, trueColor: true, redMax: 7, greenMax: 7,
+                                 blueMax: 3, redShift: 0, greenShift: 3, blueShift: 6)
+        try await h.client.setPixelFormat(bgr233)
         await h.serveTask.value
         guard case .disconnected(let reason)? = h.server.receivedEvents.last else { Issue.record("no disconnect"); return }
         #expect(reason?.contains("pixel format") == true)

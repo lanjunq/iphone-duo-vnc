@@ -2,7 +2,7 @@
 // than the app's fixed bgrx8888. It runs its own small RFB session (the app's RFBClient and decoders
 // only speak 32 bpp) with a decoder for any true-colour format of 8, 16 or 32 bits per pixel.
 //
-//   rfbprobe <host> --env-file PATH --study 32,16,8 [--phase S] [--move-every S] [--study-out DIR]
+//   rfbprobe <host> --env-file PATH --study 32,16,32q [--phase S] [--move-every S] [--study-out DIR]
 //            [--switch-reencode] [--switch-mode inline|reconnect]
 //
 // Each listed format is one phase of --phase seconds. The first format goes out with ClientInit
@@ -21,6 +21,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import RFBCore
+import RFBMockServer
 import zlib
 
 // MARK: - Formats
@@ -46,9 +47,6 @@ struct StudyFormat {
         case "32q6": return StudyFormat(name: "32q6", pf: PixelFormat(bitsPerPixel: 32, depth: 18, bigEndian: false, trueColor: true,
                                                          redMax: 63, greenMax: 63, blueMax: 63,
                                                          redShift: 18, greenShift: 10, blueShift: 2))
-        case "8", "233": return StudyFormat(name: "8", pf: PixelFormat(bitsPerPixel: 8, depth: 8, bigEndian: false, trueColor: true,
-                                                        redMax: 7, greenMax: 7, blueMax: 3,
-                                                        redShift: 0, greenShift: 3, blueShift: 6))
         default: return nil
         }
     }
@@ -683,7 +681,7 @@ func zrleTiles(_ px: [UInt32], w: Int, h: Int, cp: Int, rawOnly: Bool = false) -
 }
 
 func runEmulation(_ paths: [String], level: Int32, crop: (Int, Int, Int, Int)?) {
-    let formats = ["32", "32q6", "32q", "16", "15", "8"].compactMap(StudyFormat.named)
+    let formats = ["32", "32q6", "32q", "16", "15"].compactMap(StudyFormat.named)
     for path in paths {
         guard var img = loadARGB(path) else { print("cannot read \(path)"); continue }
         if let (cx, cy, cw, ch) = crop {
@@ -718,5 +716,39 @@ func runEmulation(_ paths: [String], level: Int32, crop: (Int, Int, Int, Int)?) 
                            Double(z) / Double(max(base, 1)) * 100, zl, rawBytes, Date().timeIntervalSince(t0))
         }
         print(line)
+    }
+}
+
+// MARK: - Decode benchmark
+
+/// `--decode-bench a.png`: encodes the picture once per client pixel format the way macOS Screen
+/// Sharing does (ZRLE, raw tiles, zlib level 1), then times the app's ZRLEDecoder on it (best of 10,
+/// each run on a fresh decoder so the zlib stream starts clean).
+func runDecodeBench(_ path: String) async {
+    guard let img = loadARGB(path) else { print("cannot read \(path)"); return }
+    let fb = Framebuffer(width: img.w, height: img.h)
+    fb.withMutablePixels { buf, _, _ in
+        img.px.withUnsafeBytes { src in buf.copyMemory(from: src) }
+    }
+    let rect = RFBRect(x: 0, y: 0, width: img.w, height: img.h)
+    for format in WirePixelFormat.allCases {
+        guard let encoded = try? MockZRLEEncoder(level: 1, forcedMode: .raw, format: format).encode(rect, from: fb).first else {
+            print("encode failed"); return
+        }
+        var best = Double.infinity
+        for _ in 0..<10 {
+            let decoder = ZRLEDecoder()
+            decoder.pixelFormat = format
+            let (a, b) = PipeByteStream.makePair()
+            try? await a.write(encoded.payload)
+            let reader = RFBReader(stream: b, chunkSize: 1 << 26)
+            let target = Framebuffer(width: img.w, height: img.h)
+            let t0 = Date()
+            do { try await decoder.decode(rect: rect, reader: reader, framebuffer: target) } catch { print("decode failed: \(error)"); return }
+            best = min(best, Date().timeIntervalSince(t0))
+            a.close()
+        }
+        print(String(format: "B %@ %@ %dx%d: %d bytes, ZRLE decode %.1f ms (best of 10)", (path as NSString).lastPathComponent,
+                     format.rawValue, img.w, img.h, encoded.payload.count, best * 1000))
     }
 }

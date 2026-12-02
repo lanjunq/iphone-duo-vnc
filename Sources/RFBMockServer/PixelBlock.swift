@@ -45,6 +45,30 @@ struct PixelBlock {
         return PixelBlock(width: w, height: h, px: out)
     }
 
+    /// The same block with every colour rounded to what `format` can carry (so palettes and runs
+    /// are computed on the colours the client will see). Unchanged for `bgrx8888`.
+    func quantized(to format: WirePixelFormat) -> PixelBlock {
+        if format == .bgrx8888 { return self }
+        var cache = [UInt32: UInt32]()
+        let out = px.map { v -> UInt32 in
+            if let q = cache[v] { return q }
+            let wire = format.encode(r: UInt8((v >> 16) & 0xff), g: UInt8((v >> 8) & 0xff), b: UInt8(v & 0xff))
+            let c = wire.withUnsafeBufferPointer { format.color(at: $0.baseAddress!) }
+            let q = UInt32(c.r) << 16 | UInt32(c.g) << 8 | UInt32(c.b)
+            cache[v] = q
+            return q
+        }
+        return PixelBlock(width: width, height: height, px: out)
+    }
+
+    /// Wire PIXEL bytes in `format`.
+    func wireBytes(_ format: WirePixelFormat) -> [UInt8] {
+        if format == .bgrx8888 { return bgrxBytes() }
+        var out = [UInt8](); out.reserveCapacity(px.count * format.bytesPerPixel)
+        for v in px { appendPixel(v, format, to: &out) }
+        return out
+    }
+
     /// Wire bytes in `bgrx8888`: B, G, R, 0 per pixel.
     func bgrxBytes() -> [UInt8] {
         var out = [UInt8](repeating: 0, count: px.count * 4)
@@ -78,6 +102,15 @@ struct PixelBlock {
 
 @inline(__always) func appendBGRX(_ v: UInt32, to out: inout [UInt8]) {
     out.append(UInt8(v & 0xff)); out.append(UInt8((v >> 8) & 0xff)); out.append(UInt8((v >> 16) & 0xff)); out.append(0)
+}
+
+/// One PIXEL (or, `compact`, one ZRLE CPIXEL) of `v` (`R<<16 | G<<8 | B`) in `format`.
+@inline(__always) func appendPixel(_ v: UInt32, _ format: WirePixelFormat, compact: Bool = false, to out: inout [UInt8]) {
+    switch format {
+    case .bgrx8888: if compact { appendCPIXEL(v, to: &out) } else { appendBGRX(v, to: &out) }
+    default: out.append(contentsOf: format.encode(r: UInt8((v >> 16) & 0xff), g: UInt8((v >> 8) & 0xff),
+                                                  b: UInt8(v & 0xff), compact: compact))
+    }
 }
 
 /// ZRLE CPIXEL for bgrx8888: the low three bytes of the little-endian pixel = B, G, R.

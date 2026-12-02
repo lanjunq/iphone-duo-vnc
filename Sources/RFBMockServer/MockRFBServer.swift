@@ -159,6 +159,9 @@ final class MockSession: @unchecked Sendable {
     // Shared state, guarded by `lock`.
     private let lock = NSLock()
     private var encodings: [Int32] = []
+    /// The client's pixel format; fixed once the first update was encoded.
+    private var wireFormat: WirePixelFormat = .bgrx8888
+    private var wireFormatFixed = false
     private var fullRequest: RFBRect?
     private var incrementalRequest: RFBRect?
     private var dirty: [RFBRect] = []
@@ -366,8 +369,15 @@ final class MockSession: @unchecked Sendable {
                 try await reader.skip(3)
                 let pf = try PixelFormat(decoding: try await reader.bytes(16))
                 server.record(.setPixelFormat(pf))
-                guard pf == .bgrx8888 else {
-                    throw RFBError.protocolViolation("unsupported pixel format \(pf); only bgrx8888 is accepted")
+                guard let format = WirePixelFormat(pf) else {
+                    throw RFBError.protocolViolation("unsupported pixel format \(pf); only bgrx8888 and rgb565 are accepted")
+                }
+                try lock.withLock {
+                    // Only before the first update: the zlib streams already carry the old format.
+                    guard format == wireFormat || !wireFormatFixed else {
+                        throw RFBError.protocolViolation("pixel format change after the first update is not supported")
+                    }
+                    wireFormat = format
                 }
             case 2: // SetEncodings
                 try await reader.skip(1)
@@ -601,15 +611,16 @@ final class MockSession: @unchecked Sendable {
             }
             return e
         }
+        let format = lock.withLock { () -> WirePixelFormat in wireFormatFixed = true; return wireFormat }
         let e: any MockRectEncoder
         switch encoding {
-        case RFBEncoding.hextile: e = MockHextileEncoder()
-        case RFBEncoding.zlib: e = MockZlibEncoder(level: compression)
-        case RFBEncoding.zrle: e = MockZRLEEncoder(level: compression)
+        case RFBEncoding.hextile: e = MockHextileEncoder(format: format)
+        case RFBEncoding.zlib: e = MockZlibEncoder(level: compression, format: format)
+        case RFBEncoding.zrle: e = MockZRLEEncoder(level: compression, format: format)
         case RFBEncoding.tight:
             e = MockTightEncoder(compressionLevel: compression,
                                  jpegQuality: plan.encodings.first { $0 >= -32 && $0 <= -23 }.map { Int($0 + 32) })
-        default: e = MockRawEncoder()
+        default: e = MockRawEncoder(format: format)
         }
         encoderCache[encoding] = e
         return e
@@ -623,7 +634,8 @@ final class MockSession: @unchecked Sendable {
         guard let plan = makePlan() else { return }
 
         var rects = [MockEncodedRect]()
-        if plan.cursor { rects.append(Self.encodeCursor(sceneLock.withLock { scene.cursor })) }
+        let format = lock.withLock { wireFormat }
+        if plan.cursor { rects.append(Self.encodeCursor(sceneLock.withLock { scene.cursor }, format: format)) }
         if let r = plan.resize {
             let fb = framebuffer
             sceneLock.withLock {
@@ -635,7 +647,11 @@ final class MockSession: @unchecked Sendable {
             lock.withLock { dirty = [RFBRect(x: 0, y: 0, width: r.width, height: r.height)] }
         } else {
             for c in plan.copies { rects.append(MockCopyRect.encode(dest: c.dest, srcX: c.srcX, srcY: c.srcY)) }
-            let chosen = plan.encodings.first { Self.realEncodings.contains($0) && config.supportedEncodings.contains($0) } ?? RFBEncoding.raw
+            // Tight is only spoken in bgrx8888 (its TPIXEL rules differ for other formats).
+            let chosen = plan.encodings.first {
+                Self.realEncodings.contains($0) && config.supportedEncodings.contains($0)
+                    && ($0 != RFBEncoding.tight || format == .bgrx8888)
+            } ?? RFBEncoding.raw
             let enc = encoder(for: chosen, plan: plan)
             for r in plan.rects { rects.append(contentsOf: try enc.encode(r, from: framebuffer)) }
         }
@@ -656,9 +672,9 @@ final class MockSession: @unchecked Sendable {
         server.recordSent(MockSentUpdate(rects: rects.map { MockSentRect(rect: $0.rect, encoding: $0.encoding, payloadBytes: $0.payload.count) }))
     }
 
-    /// Cursor pseudo-encoding (-239): x,y = hotspot; payload = w*h pixels (B,G,R,0) then a 1-bit mask,
-    /// rows padded to whole bytes, most significant bit first, 1 = opaque.
-    static func encodeCursor(_ c: RFBCursor) -> MockEncodedRect {
+    /// Cursor pseudo-encoding (-239): x,y = hotspot; payload = w*h pixels in the client's format then a
+    /// 1-bit mask, rows padded to whole bytes, most significant bit first, 1 = opaque.
+    static func encodeCursor(_ c: RFBCursor, format: WirePixelFormat = .bgrx8888) -> MockEncodedRect {
         let w = max(0, c.width), h = max(0, c.height)
         guard c.bgra.count >= w * h * 4 else {
             return MockEncodedRect(rect: RFBRect(x: 0, y: 0, width: 0, height: 0), encoding: RFBEncoding.cursor, payload: Data())
@@ -670,7 +686,7 @@ final class MockSession: @unchecked Sendable {
         for y in 0..<h {
             for x in 0..<w {
                 let i = (y * w + x) * 4
-                pixels.append(src[i]); pixels.append(src[i + 1]); pixels.append(src[i + 2]); pixels.append(0)
+                appendPixel(UInt32(src[i + 2]) << 16 | UInt32(src[i + 1]) << 8 | UInt32(src[i]), format, to: &pixels)
                 if src[i + 3] >= 128 { mask[y * rowBytes + x / 8] |= 0x80 >> UInt8(x % 8) }
             }
         }

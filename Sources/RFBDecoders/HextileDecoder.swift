@@ -6,8 +6,9 @@ import RFBBase
 /// Background and foreground carry over from tile to tile within a rectangle. When a server violates
 /// the spec by relying on a value that is formally undefined (after a raw tile, or the foreground
 /// after a SubrectsColoured tile), the last value seen is used, like libvncclient.
-public final class HextileDecoder: RectDecoder {
+public final class HextileDecoder: PixelFormatDecoder {
     public let encoding: Int32 = RFBEncoding.hextile
+    public var pixelFormat: WirePixelFormat = .bgrx8888
 
     public init() {}
 
@@ -17,6 +18,12 @@ public final class HextileDecoder: RectDecoder {
         var bg: (UInt8, UInt8, UInt8) = (0, 0, 0)
         var fg: (UInt8, UInt8, UInt8) = (0, 0, 0)
         var tile = [UInt8](repeating: 255, count: 16 * 16 * 4)
+        let format = pixelFormat
+        let bpp = format.bytesPerPixel
+        func colour(_ p: [UInt8], _ offset: Int = 0) -> (UInt8, UInt8, UInt8) {
+            let c = p.withUnsafeBufferPointer { format.color(at: $0.baseAddress! + offset) }
+            return (c.b, c.g, c.r)
+        }
 
         var ty = 0
         while ty < rect.height {
@@ -27,23 +34,17 @@ public final class HextileDecoder: RectDecoder {
                 let tileRect = RFBRect(x: rect.x + tx, y: rect.y + ty, width: tw, height: th)
                 let mask = try await reader.u8()
                 if mask & 1 != 0 {
-                    let px = try await reader.bytes(tw * th * 4)
-                    try framebuffer.writeBGRX(tileRect, px)
+                    let px = try await reader.bytes(tw * th * bpp)
+                    try framebuffer.writeBGRX(tileRect, format.bgrx(px))
                     tx += 16
                     continue
                 }
-                if mask & 2 != 0 {
-                    let p = try await reader.bytes(4)
-                    bg = (p[0], p[1], p[2])
-                }
-                if mask & 4 != 0 {
-                    let p = try await reader.bytes(4)
-                    fg = (p[0], p[1], p[2])
-                }
+                if mask & 2 != 0 { bg = colour(try await reader.bytes(bpp)) }
+                if mask & 4 != 0 { fg = colour(try await reader.bytes(bpp)) }
                 var count = 0
                 if mask & 8 != 0 { count = Int(try await reader.u8()) }
                 let coloured = mask & 16 != 0
-                let sub = try await reader.bytes(count * (coloured ? 6 : 2))
+                let sub = try await reader.bytes(count * (coloured ? bpp + 2 : 2))
 
                 // Paint the tile locally (tightly packed tw x th), then write it once.
                 var lastColour = fg
@@ -58,8 +59,8 @@ public final class HextileDecoder: RectDecoder {
                     for _ in 0..<count {
                         var c = fg
                         if coloured {
-                            c = (sub[o], sub[o + 1], sub[o + 2])
-                            o += 4
+                            c = colour(sub, o)
+                            o += bpp
                             lastColour = c
                         }
                         let xy = Int(sub[o]), wh = Int(sub[o + 1])

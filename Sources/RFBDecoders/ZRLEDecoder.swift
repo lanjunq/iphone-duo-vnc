@@ -2,10 +2,11 @@ import Foundation
 import RFBBase
 
 /// ZRLE (16): U32 length + zlib data (one stream per connection) that inflates to 64x64 tiles.
-/// CPIXEL is 3 bytes B,G,R for `PixelFormat.bgrx8888`.
+/// CPIXEL is 3 bytes B,G,R for `bgrx8888` and 2 bytes for `rgb565` (`WirePixelFormat.compactBytes`).
 /// Tile subencodings: 0 raw, 1 solid, 2...16 packed palette, 128 plain RLE, 130...255 palette RLE.
-public final class ZRLEDecoder: RectDecoder {
+public final class ZRLEDecoder: PixelFormatDecoder {
     public let encoding: Int32 = RFBEncoding.zrle
+    public var pixelFormat: WirePixelFormat = .bgrx8888
     let stream = InflateStream()
 
     public init() {}
@@ -35,7 +36,7 @@ public final class ZRLEDecoder: RectDecoder {
             try scratch.withUnsafeMutableBufferPointer { sb in
                 let tile = sb.baseAddress!
                 var cur = ByteCursor(src)
-                try Self.decodeTiles(rect: rect, cursor: &cur, scratch: tile) { tileRect in
+                try Self.decodeTiles(rect: rect, cursor: &cur, scratch: tile, format: pixelFormat) { tileRect in
                     try framebuffer.writeBGRX(tileRect, UnsafeRawBufferPointer(start: tile,
                                                                                count: tileRect.width * tileRect.height * 4))
                 }
@@ -47,11 +48,22 @@ public final class ZRLEDecoder: RectDecoder {
     /// tightly packed (stride = tile width) into `scratch` (at least 64*64*4 bytes), then `emit` is
     /// called with the tile's framebuffer rectangle.
     static func decodeTiles(rect: RFBRect, cursor cur: inout ByteCursor, scratch p: UnsafeMutablePointer<UInt8>,
-                            emit: (RFBRect) throws -> Void) throws {
-        // Palette scratch: up to 127 entries of B,G,R.
+                            format: WirePixelFormat = .bgrx8888, emit: (RFBRect) throws -> Void) throws {
+        let cp = format.compactBytes
+        // Palette scratch: up to 127 entries of B,G,R, plus one slot (127) for a single colour.
         var palette = [UInt8](repeating: 0, count: 128 * 3)
         try palette.withUnsafeMutableBufferPointer { palBuf in
             let pal = palBuf.baseAddress!
+            /// Reads `n` CPIXELs into the palette scratch as B,G,R triples, starting at entry `at`.
+            func loadColours(_ n: Int, at: Int = 0, _ cur: inout ByteCursor) throws -> UnsafePointer<UInt8> {
+                let src = try cur.take(n * cp)
+                for i in 0..<n {
+                    let c = format.color(at: src + i * cp)
+                    let d = pal + (at + i) * 3
+                    d[0] = c.b; d[1] = c.g; d[2] = c.r
+                }
+                return UnsafePointer(pal + at * 3)
+            }
             var ty = 0
             while ty < rect.height {
                 let th = min(64, rect.height - ty)
@@ -95,22 +107,16 @@ public final class ZRLEDecoder: RectDecoder {
                     let sub = Int(try cur.u8())
                     switch sub {
                     case 0:
-                        var s = try cur.take(total * 3)
+                        let s = try cur.take(total * cp)
                         for row in 0..<th {
-                            var q = p + ((oy + row) * fbw + ox) * 4
-                            for _ in 0..<tw {
-                                q[0] = s[0]; q[1] = s[1]; q[2] = s[2]; q[3] = 255
-                                q += 4
-                                s += 3
-                            }
+                            format.convert(s + row * tw * cp, stride: cp, count: tw, to: p + ((oy + row) * fbw + ox) * 4)
                         }
                     case 1:
-                        let c = try cur.take(3)
+                        let c = try loadColours(1, at: 127, &cur)
                         run(0, total, c)
                     case 2...16:
                         let n = sub
-                        let entries = try cur.take(n * 3)
-                        pal.update(from: entries, count: n * 3)
+                        _ = try loadColours(n, &cur)
                         let bits = n == 2 ? 1 : (n <= 4 ? 2 : 4)
                         let mask = (1 << bits) - 1
                         let rowBytes = (tw * bits + 7) / 8
@@ -132,15 +138,14 @@ public final class ZRLEDecoder: RectDecoder {
                     case 128:
                         var i = 0
                         while i < total {
-                            let c = try cur.take(3)
+                            let c = try loadColours(1, at: 127, &cur)
                             let len = try runLength(&cur, total - i)
                             run(i, len, c)
                             i += len
                         }
                     case 130...255:
                         let n = sub - 128
-                        let entries = try cur.take(n * 3)
-                        pal.update(from: entries, count: n * 3)
+                        _ = try loadColours(n, &cur)
                         var i = 0
                         while i < total {
                             let b = try cur.u8()
