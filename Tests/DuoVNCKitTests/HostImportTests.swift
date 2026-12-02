@@ -152,4 +152,24 @@ import Testing
         #expect(HostKeyTrust.evaluate(pinned: h?.knownHostKeySHA256, presented: String(repeating: "0", count: 64)) == .mismatch(pinned: fp))
         #expect(link("unfold://add?host=my-mac")?.savedHost.knownHostKeySHA256 == nil)
     }
+
+    // MARK: Filling the add page
+
+    @Test func eachSourceReplacesEveryField() {
+        // A link with everything, then a paste that carries only an address: nothing of the link stays.
+        var fill = HostFormFill(HostDraft(host: "my-mac", port: 5901, username: "alex", name: "My Mac",
+                                          hostKeySHA256: fp, droppedPassword: true))
+        #expect(fill.address == "my-mac" && fill.portText == "5901" && fill.username == "alex" && fill.name == "My Mac")
+        #expect(fill.pinnedKey == fp && fill.droppedPassword)
+        fill = HostFormFill(HostImport.draft(fromText: "vnc://other-mac.local:5944")!)
+        #expect(fill == HostFormFill(HostDraft(host: "other-mac.local", port: 5944)))
+        #expect(fill.name == "" && fill.username == "" && fill.pinnedKey == nil && !fill.droppedPassword)
+        #expect(fill.portText == "5944")
+    }
+
+    @Test func nearbyPickIsACompleteSourceToo() {
+        let fill = HostFormFill(HostDraft(host: "studio-mac", port: 5900, name: "Studio Mac"))
+        #expect(fill == HostFormFill(HostDraft(host: "studio-mac", name: "Studio Mac")))
+        #expect(fill.username == "" && fill.pinnedKey == nil && !fill.droppedPassword)
+    }
 }

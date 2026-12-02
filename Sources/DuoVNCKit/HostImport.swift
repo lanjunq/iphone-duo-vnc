@@ -31,6 +31,28 @@ public struct HostDraft: Hashable, Sendable {
     }
 }
 
+/// The add page's fields a source fills. Every source (a link, a `.vncloc` file, a paste, a nearby Mac)
+/// yields a complete set that replaces the previous one as a whole, so nothing from an earlier source is
+/// left behind under a new address. The password the user typed is not among them and stays.
+public struct HostFormFill: Equatable, Sendable {
+    public var address: String
+    public var portText: String
+    public var name: String
+    public var username: String
+    public var pinnedKey: String?
+    /// Show "the link's password was ignored" under the password.
+    public var droppedPassword: Bool
+
+    public init(_ draft: HostDraft) {
+        address = draft.host
+        portText = String(draft.port)
+        name = draft.name ?? ""
+        username = draft.username ?? ""
+        pinnedKey = draft.hostKeySHA256
+        droppedPassword = draft.droppedPassword
+    }
+}
+
 /// Every link the app is opened with. Each case is one thing the app can be asked to do from outside;
 /// a new kind of link is a new case here and a new branch where the app routes them.
 public enum AppLink: Hashable, Sendable {

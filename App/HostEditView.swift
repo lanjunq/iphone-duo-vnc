@@ -27,8 +27,8 @@ struct HostEditView: View {
     @State private var confirmDelete: Bool = false
     /// The last paste was not an address or link (shown under the address until it changes).
     @State private var pasteFailed: Bool = false
-    /// The last paste carried a password, which was ignored.
-    @State private var pasteDroppedPassword: Bool = false
+    /// The source that filled the form (link, file or paste) carried a password, which was ignored.
+    @State private var droppedPassword: Bool
     /// Bonjour Macs on the same Wi-Fi (new hosts only; browses while this page is open).
     @StateObject private var nearby: NearbyMacBrowser = NearbyMacBrowser()
     /// The nearby Mac whose address is being looked up.
@@ -51,6 +51,7 @@ struct HostEditView: View {
         _username = State(initialValue: host.username ?? "")
         _authKind = State(initialValue: host.authKind)
         _pinnedKey = State(initialValue: host.knownHostKeySHA256)
+        _droppedPassword = State(initialValue: reason == Self.droppedPasswordNote)
     }
 
     var body: some View {
@@ -105,7 +106,7 @@ struct HostEditView: View {
                         .textContentType(.password)
                 }
             } footer: {
-                if let reason = pasteDroppedPassword ? Self.droppedPasswordNote : reason {
+                if let reason = droppedPassword ? Self.droppedPasswordNote : (reason == Self.droppedPasswordNote ? nil : reason) {
                     Text(reason).foregroundStyle(.orange)
                 } else if authKind == .vncPassword {
                     Text("屏幕共享里设置的 VNC 密码，最多 8 位。")
@@ -226,7 +227,8 @@ struct HostEditView: View {
         }
     }
 
-    /// Fills the address (Tailscale name when it maps to one, else the `.local` name), port and name.
+    /// Fills the form for that Mac: the address (Tailscale name when it maps to one, else the `.local`
+    /// name), port and its computer name; nothing of an earlier source stays.
     private func pick(_ mac: NearbyMac) {
         resolving = mac
         Task { @MainActor in
@@ -236,11 +238,7 @@ struct HostEditView: View {
                 model.errorMessage = "找不到“\(mac.name)”的地址，请手动填写。"
                 return
             }
-            address = found.host
-            portText = String(found.port)
-            if name.trimmingCharacters(in: .whitespaces).isEmpty { name = mac.name }
-            // The fingerprint of whatever Mac was there before does not belong to this one.
-            pinnedKey = nil
+            fill(HostFormFill(HostDraft(host: found.host, port: found.port, name: mac.name)))
         }
     }
 
@@ -270,20 +268,24 @@ struct HostEditView: View {
     /// Shown under the password when a link, file or paste came with a password.
     static let droppedPasswordNote: String = "链接里的密码已忽略，请在这里填写。"
 
-    /// Fills the form from pasted text (an address, `unfold://` or `vnc://` link). Fields the text does
-    /// not carry keep what was typed.
+    /// Fills the form from pasted text (an address, `unfold://` or `vnc://` link), replacing what an
+    /// earlier source filled (see `HostFormFill`).
     private func paste(_ text: String) {
         guard let draft = HostImport.draft(fromText: text) else {
             pasteFailed = true
             return
         }
-        address = draft.host
-        portText = String(draft.port)
-        if let user = draft.username { username = user }
-        if let n = draft.name { name = n }
-        // A fingerprint belongs to the Mac the pasted text names; another Mac's would only block it.
-        pinnedKey = draft.hostKeySHA256
-        pasteDroppedPassword = draft.droppedPassword
+        fill(HostFormFill(draft))
+    }
+
+    /// One source's complete set of fields; the typed password stays.
+    private func fill(_ f: HostFormFill) {
+        address = f.address
+        portText = f.portText
+        name = f.name
+        username = f.username
+        pinnedKey = f.pinnedKey
+        droppedPassword = f.droppedPassword
         pasteFailed = false
     }
 
