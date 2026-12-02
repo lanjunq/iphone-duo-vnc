@@ -1,7 +1,12 @@
-// Build settings for the DuoVNC app target (referenced from project.yml).
-// Bundle id first, so App/Signing.xcconfig can override it (a free Apple ID may need a unique one).
-PRODUCT_BUNDLE_IDENTIFIER = com.lanjunq.duovnc
+// Build settings for the DuoVNC app target (referenced from project.yml; the widget extension includes it).
+// The app's bundle id is a variable, so App/Signing.xcconfig can override it (a free Apple ID may need a
+// unique one) and the widget extension's id and the shared App Group follow it.
+DUOVNC_BUNDLE_ID = com.lanjunq.duovnc
 
-// Optional, not committed: DEVELOPMENT_TEAM (and optionally PRODUCT_BUNDLE_IDENTIFIER).
+// Optional, not committed: DEVELOPMENT_TEAM (and optionally DUOVNC_BUNDLE_ID).
 // Copy App/Signing.xcconfig.example to App/Signing.xcconfig and fill in your Team ID.
 #include? "Signing.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(DUOVNC_BUNDLE_ID)
+// Shared by the app and the widget extension (spec/widgets.md); also in both Info.plists as DuoVNCAppGroup.
+DUOVNC_APP_GROUP = group.$(DUOVNC_BUNDLE_ID)

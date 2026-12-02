@@ -41,7 +41,10 @@ targets:
         buildPhase: resources
       - path: THIRD_PARTY_NOTICES.md
         buildPhase: resources
+      # The widgets' views, only for the Debug and Profile gallery page that renders them (-DuoVNCPage widgets).
+      - path: Widget/MacWidgetViews.swift
     dependencies:
+      - target: UnfoldWidget
       - package: DuoVNCPackage
         product: RFBCore
       - package: DuoVNCPackage
@@ -98,6 +101,13 @@ targets:
         # 附近的 Mac on the add page: Bonjour browsing for Screen Sharing.
         NSBonjourServices:
           - _rfb._tcp
+        # The App Group shared with the widget extension (SharedContainer reads it from here).
+        DuoVNCAppGroup: $(DUOVNC_APP_GROUP)
+    entitlements:
+      path: App/DuoVNC.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - $(DUOVNC_APP_GROUP)
     settings:
       base:
         PRODUCT_NAME: DuoVNC
@@ -113,3 +123,43 @@ targets:
         Profile:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: TESTHOOKS
     scheme: {}
+  # Home-screen widgets (spec/widgets.md): read the App Group the app writes; link only DuoVNCKit, never the
+  # RFB stack. Embedded in the app, so scripts/install-device.sh installs it with the app.
+  UnfoldWidget:
+    type: app-extension
+    platform: iOS
+    configFiles:
+      Debug: Widget/Widget.xcconfig
+      Profile: Widget/Widget.xcconfig
+      Release: Widget/Widget.xcconfig
+    sources:
+      - path: Widget
+        excludes:
+          - "*.xcconfig"
+          - "Info.plist"
+          - "*.entitlements"
+    dependencies:
+      - package: DuoVNCPackage
+        product: DuoVNCKit
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Unfold
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDevelopmentRegion: zh-Hans
+        DuoVNCAppGroup: $(DUOVNC_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/UnfoldWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - $(DUOVNC_APP_GROUP)
+    settings:
+      base:
+        PRODUCT_NAME: UnfoldWidget
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES

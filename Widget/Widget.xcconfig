@@ -1,0 +1,5 @@
+// Build settings for the UnfoldWidget extension (referenced from project.yml): the app's settings, with the
+// bundle id nested under the app's.
+#include "../App/Base.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(DUOVNC_BUNDLE_ID).widget

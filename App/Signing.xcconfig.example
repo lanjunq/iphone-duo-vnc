@@ -3,5 +3,6 @@
 // the first `xcodebuild -allowProvisioningUpdates` run. Paid account: developer.apple.com > Membership.
 DEVELOPMENT_TEAM = ABCDE12345
 
-// If a free Personal Team says the bundle id is not available, pick your own:
-// PRODUCT_BUNDLE_IDENTIFIER = com.yourname.duovnc
+// If a free Personal Team says the bundle id is not available, pick your own (the widget extension
+// becomes <id>.widget and the App Group group.<id>):
+// DUOVNC_BUNDLE_ID = com.yourname.duovnc

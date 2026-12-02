@@ -16,3 +16,6 @@ local/
 .swiftpm/
 xcuserdata/
 *.xcuserstate
+App/DuoVNC.entitlements
+Widget/Info.plist
+Widget/UnfoldWidget.entitlements
