@@ -15,7 +15,6 @@ public protocol SessionControllerDelegate: AnyObject {
     func session(_ session: SessionController, didResizeToWidth width: Int, height: Int)
     func session(_ session: SessionController, didChangeCursor cursor: RFBCursor)
     func sessionDidRingBell(_ session: SessionController)
-    func session(_ session: SessionController, didReceiveClipboard text: String)
     func session(_ session: SessionController, didChangeModifiers latch: ModifierLatch)
     /// First connection to a host that presents a key (type 33): show the fingerprint and ask.
     func session(_ session: SessionController, confirmNewHostKey fingerprint: String) async -> Bool
@@ -91,7 +90,6 @@ public final class SessionController {
     public private(set) var blankReconnectAvailable: Bool = true
     /// Whether an ending connection hands its last picture to the delegate as a `DesktopPreview`.
     public var capturesPreview: Bool = false
-    public var shiftStrategy: ShiftStrategy = .keysymOnly
     /// An owner check for `typeSavedPassword` is under way (a second press is ignored).
     private var isCheckingOwner: Bool = false
     public private(set) var modifiers = ModifierLatch() {
@@ -102,10 +100,6 @@ public final class SessionController {
     public private(set) var reconnectPolicy: ReconnectPolicy
     /// The live client (nil between connections).
     public private(set) var client: RFBClient?
-    /// Statistics of the live client.
-    public var statistics: RFBStatistics? { client?.statistics }
-    /// Last clipboard text received from the Mac.
-    public private(set) var remoteClipboard: String?
     /// Mac → phone clipboard: copies on the Mac go to `phonePasteboard` (see `startMacClipboardWatching`).
     /// Read when a connection's input opens.
     public var copiesMacClipboardToPhone: Bool = false
@@ -545,8 +539,6 @@ public final class SessionController {
         case .bell:
             delegate?.sessionDidRingBell(self)
         case .clipboard(let text):
-            remoteClipboard = text
-            delegate?.session(self, didReceiveClipboard: text)
             macClipboardArrived(text, on: source)
         case .macClipboardChanged:
             macClipboardChanged(on: source)
@@ -669,7 +661,7 @@ public final class SessionController {
     public func typeText(_ text: String) {
         guard state.isConnected, !isInputLocked else { return }
         var latch = modifiers
-        for group in KeyMapper.keystrokeGroups(for: text, shiftStrategy: shiftStrategy) {
+        for group in KeyMapper.keystrokeGroups(for: text) {
             send(latch.wrap(group))
         }
         modifiers = latch
@@ -681,7 +673,7 @@ public final class SessionController {
     @discardableResult
     public func typeEntry(_ text: String, thenReturn: Bool) -> Bool {
         guard state.isConnected, client != nil, !isInputLocked else { return false }
-        send(KeyMapper.keystrokes(for: text, shiftStrategy: shiftStrategy))
+        send(KeyMapper.keystrokes(for: text))
         if thenReturn { send(KeyMapper.keystroke(for: .returnKey)) }
         return true
     }
@@ -761,14 +753,8 @@ public final class SessionController {
         modifiers = latch
     }
 
-    /// Puts text on the Mac's clipboard (ClientCutText; Latin-1 only, others become "?").
-    public func sendClipboard(_ text: String) {
-        guard state.isConnected, !isInputLocked else { return }
-        client?.sendClipboard(text)
-    }
-
-    /// Test marker (gesture scripts): clipboard text that delimits scenarios on the wire. Goes straight
-    /// to the client like `sendClipboard`, but also while locked, since it is not user input.
+    /// Test marker (gesture scripts): clipboard text (ClientCutText) that delimits scenarios on the
+    /// wire. Goes straight to the client, also while locked, since it is not user input.
     public func sendTestMarker(_ text: String) {
         guard state.isConnected else { return }
         client?.sendClipboard(text)

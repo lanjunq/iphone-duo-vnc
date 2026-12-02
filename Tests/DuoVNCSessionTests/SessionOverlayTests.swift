@@ -127,7 +127,6 @@ final class StepRecorder: SessionControllerDelegate {
     func session(_ session: SessionController, didResizeToWidth width: Int, height: Int) {}
     func session(_ session: SessionController, didChangeCursor cursor: RFBCursor) {}
     func sessionDidRingBell(_ session: SessionController) {}
-    func session(_ session: SessionController, didReceiveClipboard text: String) {}
     func session(_ session: SessionController, didChangeModifiers latch: ModifierLatch) {}
     func session(_ session: SessionController, confirmNewHostKey fingerprint: String) async -> Bool { true }
     func session(_ session: SessionController, didPinHostKeyFor host: SavedHost) {}

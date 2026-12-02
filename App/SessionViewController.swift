@@ -942,10 +942,6 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         notificationFeedback.notificationOccurred(.warning)
     }
 
-    func session(_ session: SessionController, didReceiveClipboard text: String) {
-        // The session controls offer no clipboard actions.
-    }
-
     func session(_ session: SessionController, didChangeModifiers latch: ModifierLatch) {
         controls.latch = latch
         refreshControls()

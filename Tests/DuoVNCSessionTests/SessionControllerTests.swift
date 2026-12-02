@@ -13,7 +13,6 @@ final class RecordingDelegate: SessionControllerDelegate {
     var sizes: [String] = []
     var cursors = 0
     var bells = 0
-    var clipboards: [String] = []
     var modifierChanges = 0
     var confirmAnswer = true
     var confirmations: [String] = []
@@ -31,7 +30,6 @@ final class RecordingDelegate: SessionControllerDelegate {
     func session(_ session: SessionController, didResizeToWidth width: Int, height: Int) { sizes.append("\(width)x\(height)") }
     func session(_ session: SessionController, didChangeCursor cursor: RFBCursor) { cursors += 1 }
     func sessionDidRingBell(_ session: SessionController) { bells += 1 }
-    func session(_ session: SessionController, didReceiveClipboard text: String) { clipboards.append(text) }
     func session(_ session: SessionController, didChangeModifiers latch: ModifierLatch) { modifierChanges += 1 }
     func session(_ session: SessionController, confirmNewHostKey fingerprint: String) async -> Bool {
         confirmations.append(fingerprint)
@@ -234,19 +232,6 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         c.close()
     }
 
-    @Test func explicitShiftStrategy() async {
-        let (c, d) = make(smallMock())
-        c.shiftStrategy = .explicitShift
-        c.start()
-        #expect(await waitUntil { d.updates > 0 })
-        c.typeEntry("A", thenReturn: false)
-        let s = server(of: c)!
-        #expect(await waitUntil { keyEvents(s).count >= 4 })
-        #expect(keyEvents(s) == [KeyEvent(keysym: 0xffe1, down: true), KeyEvent(keysym: 0x41, down: true),
-                                 KeyEvent(keysym: 0x41, down: false), KeyEvent(keysym: 0xffe1, down: false)])
-        c.close()
-    }
-
     @Test func inputDroppedWhileNotConnected() async {
         let (c, _) = make(smallMock())
         #expect(!c.typeEntry("x", thenReturn: false))
@@ -336,17 +321,12 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         #expect(c.state == .closed)
     }
 
-    @Test func clipboardAndBell() async {
+    @Test func bell() async {
         let (c, d) = make(smallMock())
         c.start()
         #expect(await waitUntil { d.updates > 0 })
-        let s = server(of: c)!
-        s.sendBell()
-        s.sendServerCutText("hello")
-        #expect(await waitUntil { d.bells == 1 && d.clipboards == ["hello"] })
-        #expect(c.remoteClipboard == "hello")
-        c.sendClipboard("from phone")
-        #expect(await waitUntil { s.receivedEvents.contains(.cutText("from phone")) })
+        server(of: c)!.sendBell()
+        #expect(await waitUntil { d.bells == 1 })
         c.close()
     }
 }
@@ -484,7 +464,6 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         c.press(.escape)
         c.sendKeyEvents([KeyEvent(keysym: 0x61, down: true)])
         #expect(!c.typeEntry("pw", thenReturn: true))
-        c.sendClipboard("x")
         c.tapModifier(.command)
         #expect(c.modifiers.state(of: .command) == .off)
         #expect(c.pacer.pendingCount == 0)
