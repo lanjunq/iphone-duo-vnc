@@ -82,3 +82,11 @@ import Testing
         #expect(logged == [true, true, false, true, false, false, true, true])
     }
 }
+
+@Test func soundEventTextsAreFixedWordsAndNumbers() {
+    let e = PictureEvent.sound(connection: 3, .minute(packets: 6000, lost: 2, reordered: 1, late: 0, underruns: 0,
+                                                      depthMilliseconds: 61, targetMilliseconds: 60, jitterMilliseconds: 3))
+    #expect(e.text == "c3 sound minute packets=6000 lost=2 reordered=1 late=0 underruns=0 depth=61ms target=60ms jitter=3ms")
+    #expect(PictureEvent.sound(connection: 1, .refused(type: 2, subCode: 0)).text == "c1 sound refused type=2 sub=0")
+    #expect(PictureEvent.sound(connection: 1, .limited(reason: "too-many", waitSeconds: 412)).text == "c1 sound limited reason=too-many wait=412s")
+}

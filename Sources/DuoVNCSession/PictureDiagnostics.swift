@@ -100,8 +100,32 @@ public enum PictureEvent: Equatable, Sendable {
         case returned(seconds: Int)
     }
 
+    /// The Mac's sound (see `SessionController+Sound`). Only fixed words and numbers.
+    public enum SoundEvent: Equatable, Sendable {
+        /// The connection asks for the encrypted session that sound needs.
+        case requested
+        /// Sound was wanted but the start limit held it back (`quick-reconnect` or `too-many`, with the
+        /// seconds until a start is allowed again).
+        case limited(reason: String, waitSeconds: Int)
+        case offered
+        /// The Mac answered after this many milliseconds.
+        case answered(milliseconds: Int)
+        /// The Mac refused the offer with this error type and sub-code.
+        case refused(type: Int, subCode: Int)
+        /// The first authentic audio packet, this many milliseconds after the offer.
+        case firstAudio(milliseconds: Int)
+        /// Once a minute while sound plays: packets in the last minute, lost / reordered / late packets,
+        /// output underruns so far, the playout buffer's depth and target.
+        case minute(packets: Int, lost: Int, reordered: Int, late: Int, underruns: Int, depthMilliseconds: Int,
+                    targetMilliseconds: Int, jitterMilliseconds: Int)
+        /// Sound ended on this connection (`connection-ended`, `no-answer`, `no-audio`, `refused`,
+        /// `unexpected-video`, `local-error`, `stalled`, `encrypted-session-failed`).
+        case ended(reason: String)
+    }
+
     case app(AppPhase)
     case pip(PiPEvent)
+    case sound(connection: Int, SoundEvent)
     case connecting(connection: Int, attempt: Int, cause: ConnectCause)
     case connected(connection: Int, width: Int, height: Int)
     /// `updates`: updates received, `pixelUpdates`: those with pixels.
@@ -122,6 +146,18 @@ public enum PictureEvent: Equatable, Sendable {
             return "app \(phase.rawValue)"
         case .pip(let event):
             return "pip " + event.text
+        case .sound(let c, let event):
+            switch event {
+            case .requested: return "c\(c) sound requested"
+            case .limited(let reason, let wait): return "c\(c) sound limited reason=\(reason) wait=\(wait)s"
+            case .offered: return "c\(c) sound offered"
+            case .answered(let ms): return "c\(c) sound answered after=\(ms)ms"
+            case .refused(let type, let sub): return "c\(c) sound refused type=\(type) sub=\(sub)"
+            case .firstAudio(let ms): return "c\(c) sound first-audio after=\(ms)ms"
+            case .minute(let p, let lost, let re, let late, let under, let depth, let target, let jitter):
+                return "c\(c) sound minute packets=\(p) lost=\(lost) reordered=\(re) late=\(late) underruns=\(under) depth=\(depth)ms target=\(target)ms jitter=\(jitter)ms"
+            case .ended(let reason): return "c\(c) sound ended reason=\(reason)"
+            }
         case .connecting(let c, let attempt, let cause):
             return "c\(c) connecting attempt=\(attempt) cause=\(cause.rawValue)"
         case .connected(let c, let w, let h):

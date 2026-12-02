@@ -17,6 +17,12 @@ public final class AudioReceiver: @unchecked Sendable {
         public var videoBytes = 0
         public var decodeErrors = 0
         public var reportsSent = 0
+        /// Packets declared lost (silence played instead), put back in order, or arriving too late.
+        public var lost = 0
+        public var reordered = 0
+        public var late = 0
+        /// RFC 3550 interarrival jitter, seconds.
+        public var jitter: TimeInterval = 0
         public var firstAudioAt: Date?
         public init() {}
     }
@@ -38,6 +44,10 @@ public final class AudioReceiver: @unchecked Sendable {
     private var serverSSRC: UInt32?
     private var highestSequence: UInt32 = 0
     private let localSSRC = UInt32.random(in: 1...UInt32.max)
+    private var order = PacketOrder()
+    private var jitter = JitterEstimate()
+    /// 10 ms of stereo silence, played for a lost packet.
+    private static let silence = [Float](repeating: 0, count: 960)
 
     /// - Parameters:
     ///   - toViewerKey: the audio key blob the server encrypts with (the second audio key of the offer).
@@ -66,7 +76,11 @@ public final class AudioReceiver: @unchecked Sendable {
         sources = [makeSource(audio, isAudio: true), makeSource(video, isAudio: false)]
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 1, repeating: 1)
-        timer.setEventHandler { [weak self] in self?.sendReport() }
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.play(self.order.expire(at: ProcessInfo.processInfo.systemUptime))
+            self.sendReport()
+        }
         timer.resume()
         reportTimer = timer
     }
@@ -149,11 +163,29 @@ public final class AudioReceiver: @unchecked Sendable {
         peerLength = fromLength
         serverSSRC = header.ssrc
         highestSequence = UInt32(header.sequence)
-        do {
-            let pcm = try decoder.decode(payload)
-            if !pcm.isEmpty { onPCM(pcm) }
-        } catch {
-            lock.withLock { _stats.decodeErrors += 1 }
+        let now = ProcessInfo.processInfo.systemUptime
+        jitter.add(arrival: now, timestamp: header.timestamp)
+        play(order.push(sequence: header.sequence, payload: payload, at: now))
+        let (lost, reordered, late, j) = (order.lost, order.reordered, order.late, jitter.jitter)
+        lock.withLock {
+            _stats.lost = lost; _stats.reordered = reordered; _stats.late = late; _stats.jitter = j
+        }
+    }
+
+    /// Decodes and hands on packets in order; silence for lost ones (the decoder carries on after a gap).
+    private func play(_ items: [PacketOrder.Item]) {
+        for item in items {
+            switch item {
+            case .missing:
+                onPCM(Self.silence)
+            case .audio(let payload):
+                do {
+                    let pcm = try decoder.decode(payload)
+                    if !pcm.isEmpty { onPCM(pcm) }
+                } catch {
+                    lock.withLock { _stats.decodeErrors += 1 }
+                }
+            }
         }
     }
 

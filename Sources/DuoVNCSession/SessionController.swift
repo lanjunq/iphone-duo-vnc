@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 import os
 import RFBCore
+import RFBMedia
 import RFBMockServer
 import DuoVNCKit
 
@@ -115,8 +116,12 @@ public final class SessionController {
     /// The per-Mac start history that keeps sound from making the Mac's media daemon throttle. Sound
     /// is never tried without it.
     public var soundStarts: SoundStartStore?
-    /// Receives the sound: interleaved stereo Float32 at 48 kHz, 480 frames at a time, on a background queue.
+    /// Also receives the sound: interleaved stereo Float32 at 48 kHz, 480 frames at a time, on a background
+    /// queue (tests; the app plays from `soundBuffer`).
     public var soundOutput: (@Sendable ([Float]) -> Void)?
+    /// What the audio output plays from (`SoundPlayer`): filled as packets are decoded, its target
+    /// following the measured jitter.
+    public let soundBuffer = PlayoutBuffer()
     /// UDP ports the Mac sends audio and video to (fixed by macOS; tests use free ports).
     public var soundPorts: (audio: UInt16, video: UInt16) = (5900, 5901)
     /// How long after a sound offer the Mac may send no picture before the session reconnects without sound.

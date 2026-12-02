@@ -79,6 +79,8 @@ func freeUDPPorts() -> (UInt16, UInt16) {
 
     @Test func soundPlaysAlongsideThePicture() async throws {
         let t = try make()
+        let log = DiagnosticsLog(url: nil)
+        t.controller.diagnostics = log
         t.controller.start()
         #expect(await waitUntil(15) { t.controller.soundStatus == .playing })
         #expect(await waitUntil(5) { t.sink.all.count >= 48000 })        // half a second of stereo
@@ -92,8 +94,14 @@ func freeUDPPorts() -> (UInt16, UInt16) {
         #expect(abs(crossings - 220) < 15)       // 440 Hz over 0.25 s
         #expect(t.delegate.updates > 0)
         #expect(t.store.record(host: t.controller.soundHostID).starts.count == 1)
+        // The app plays from the playout buffer.
+        #expect(t.controller.soundBuffer.stats.depthFrames > 0)
         t.controller.close()
         #expect(t.store.record(host: t.controller.soundHostID).lastEnd != nil)
+        let lines = log.contents.map { $0.split(separator: " ", maxSplits: 1).last.map(String.init) ?? "" }
+        for expected in ["sound requested", "sound offered", "sound answered after=", "sound first-audio after=", "sound ended reason=connection-ended"] {
+            #expect(lines.contains { $0.contains(expected) }, "missing \(expected)")
+        }
     }
 
     @Test func offMeansNoEncryptedSession() async throws {
@@ -127,10 +135,13 @@ func freeUDPPorts() -> (UInt16, UInt16) {
 
     @Test func quickReconnectGetsNoSound() async throws {
         let t = try make()
+        let log = DiagnosticsLog(url: nil)
+        t.controller.diagnostics = log
         t.store.recordEnd(host: t.controller.soundHostID, now: Date())
         t.controller.start()
         #expect(await waitUntil(10) { t.delegate.updates > 0 })
         #expect(t.controller.soundStatus == .limited(.quickReconnect))
+        #expect(log.contents.contains { $0.hasSuffix("sound limited reason=quick-reconnect wait=15s") })
         t.controller.close()
     }
 
