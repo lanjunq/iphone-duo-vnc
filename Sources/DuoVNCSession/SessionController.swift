@@ -30,6 +30,8 @@ public protocol SessionControllerDelegate: AnyObject {
     /// A connection that showed a real picture is ending (closed, suspended for the background, or
     /// lost): its last picture, shrunk. Only while `capturesPreview` is on. Optional.
     func session(_ session: SessionController, didCapturePreview preview: DesktopPreview)
+    /// The Mac's sound changed state (see `SessionController.soundEnabled`). Optional.
+    func session(_ session: SessionController, didChangeSound status: SoundStatus)
 }
 
 public extension SessionControllerDelegate {
@@ -37,6 +39,7 @@ public extension SessionControllerDelegate {
     func session(_ session: SessionController, didChangeConnectStep step: ConnectStep) {}
     func session(_ session: SessionController, didChangePicture picture: PictureStatus) {}
     func session(_ session: SessionController, didCapturePreview preview: DesktopPreview) {}
+    func session(_ session: SessionController, didChangeSound status: SoundStatus) {}
 }
 
 /// One remote-desktop session: connection lifecycle, automatic reconnect, host-key trust, and input.
@@ -105,6 +108,23 @@ public final class SessionController {
     public var copiesMacClipboardToPhone: Bool = false
     public var phonePasteboard: (any PhonePasteboard)?
     var macClipboardSync = MacClipboardSync()
+    /// Try to play the Mac's sound (macOS Screen Sharing with a Mac account login; see
+    /// `SessionController+Sound`). Off by default: then the connection is exactly as without sound.
+    /// Read at each connection.
+    public var soundEnabled: Bool = false
+    /// The per-Mac start history that keeps sound from making the Mac's media daemon throttle. Sound
+    /// is never tried without it.
+    public var soundStarts: SoundStartStore?
+    /// Receives the sound: interleaved stereo Float32 at 48 kHz, 480 frames at a time, on a background queue.
+    public var soundOutput: (@Sendable ([Float]) -> Void)?
+    /// UDP ports the Mac sends audio and video to (fixed by macOS; tests use free ports).
+    public var soundPorts: (audio: UInt16, video: UInt16) = (5900, 5901)
+    /// How long after a sound offer the Mac may send no picture before the session reconnects without sound.
+    public var soundStallLimit: TimeInterval = 45
+    public var soundStatus: SoundStatus { sound.status }
+    var sound = SoundSessionState()
+    var soundClock: () -> Date = Date.init
+    let inProcessSoundID = UUID()
     /// Performance numbers for the stats overlay; nil, and nothing is recorded, unless turned on with
     /// `setStatsEnabled`. Survives reconnects.
     public private(set) var stats: SessionStatsRecorder?
@@ -235,6 +255,7 @@ public final class SessionController {
     /// connection still holds down on the Mac is released first (see `closeReleasingHeld`).
     private func invalidate(ending cause: PictureEvent.EndCause) {
         if client != nil { recordEnd(cause) }
+        soundConnectionEnded()
         generation &+= 1
         retryTask?.cancel()
         retryTask = nil
@@ -320,6 +341,7 @@ public final class SessionController {
         pacer.isOpen = true
         delegate?.session(self, didChangeInputReady: true)
         startMacClipboardWatching()
+        startSoundIfReady(generation: gen)
     }
 
     private func deliver(_ input: PacedInput) {
@@ -397,6 +419,7 @@ public final class SessionController {
                                                       hostKeyVerifier: makeVerifier(generation: gen))
             cfg.greetingObserver = greeted
             cfg.pixelFormat = pixelFormat
+            cfg.appleEncryptedSession = soundWanted()
             newClient = RFBClient(configuration: cfg)
         case .inProcess(let mockConfiguration, let credential):
             let server: MockRFBServer
@@ -413,6 +436,7 @@ public final class SessionController {
             var cfg = RFBClientConfiguration.standard(host: "demo", credential: credential)
             cfg.greetingObserver = greeted
             cfg.pixelFormat = pixelFormat
+            cfg.appleEncryptedSession = soundWanted()
             newClient = RFBClient(configuration: cfg, stream: clientEnd)
         }
         newClient.setUpdateObserver(updateObserver(for: newClient, connection: gen))
@@ -516,6 +540,7 @@ public final class SessionController {
         case .framebufferUpdated(let rects):
             // The n-th event is the client's update with sequence n (`RFBUpdateTiming.sequence`).
             updatesReceived += 1
+            soundNotePicture()
             stats?.handedToScreen(SessionStats.UpdateID(connection: gen, sequence: updatesReceived))
             // Only pixels make a picture; a cursor-only update leaves the framebuffer as it was.
             guard !rects.isEmpty else { return }
@@ -542,8 +567,8 @@ public final class SessionController {
             macClipboardArrived(text, on: source)
         case .macClipboardChanged:
             macClipboardChanged(on: source)
-        case .appleMedia:
-            break
+        case .appleMedia(let payload):
+            soundMediaMessage(payload, generation: gen)
         case .closed(let error):
             // nil = closed by us; that path already moved the state on.
             if let error { connectionEnded(error, generation: gen) }
@@ -552,6 +577,8 @@ public final class SessionController {
 
     private func connectionEnded(_ error: RFBError, generation gen: Int) {
         guard gen == generation else { return }
+        soundConnectionEnded()
+        soundConnectionFailed(error, hadPicture: hasPixels)
         let lost = SessionErrorDescription.describe(error, hostKeyEvent: hostKeyEvent).kind == .transient
         recordEnd(lost ? .lost : .failed)
         if let client { capturePreview(of: client) }
@@ -572,6 +599,15 @@ public final class SessionController {
             state = .failed(failure.afterReconnectsGaveUp())
         }
     }
+
+    /// The Mac stopped sending pictures after a sound offer (see `soundStallLimit`): a fresh connection,
+    /// without sound.
+    func reconnectAfterSoundStall() {
+        connect(cause: .soundStalled)
+    }
+
+    /// Input is being delivered on the current connection.
+    var inputReady: Bool { pacer.isOpen }
 
     private func retryAfterDelay(generation gen: Int) {
         guard gen == generation, case .waitingToReconnect = state else { return }

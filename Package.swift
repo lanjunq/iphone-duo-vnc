@@ -9,6 +9,8 @@ let package = Package(
         // for demo mode, and the pure app logic.
         .library(name: "RFBCore", targets: ["RFBCore"]),
         .library(name: "RFBMockServer", targets: ["RFBMockServer"]),
+        // macOS Screen Sharing's sound (offers, SRTP, AAC-ELD); used by DuoVNCSession and the spike tools.
+        .library(name: "RFBMedia", targets: ["RFBMedia"]),
         .library(name: "DuoVNCKit", targets: ["DuoVNCKit"]),
         // UIKit-free session logic of the app (connection lifecycle, reconnect, TOFU, typing).
         .library(name: "DuoVNCSession", targets: ["DuoVNCSession"]),
@@ -21,12 +23,12 @@ let package = Package(
         .target(name: "RFBSecurity", dependencies: ["RFBBase"]),
         .target(name: "RFBDecoders", dependencies: ["RFBBase"], linkerSettings: [.linkedLibrary("z")]),
         .target(name: "RFBClient", dependencies: ["RFBBase"]),
-        .target(name: "RFBMockServer", dependencies: ["RFBBase"], linkerSettings: [.linkedLibrary("z")]),
+        .target(name: "RFBMockServer", dependencies: ["RFBBase", "RFBMedia"], linkerSettings: [.linkedLibrary("z")]),
         .target(name: "RFBCore", dependencies: ["RFBBase", "RFBSecurity", "RFBDecoders", "RFBClient"]),
         // macOS Screen Sharing's media path (High Performance mode): offers, SRTP, AAC-ELD. Sound only.
         .target(name: "RFBMedia", linkerSettings: [.linkedLibrary("z")]),
         .target(name: "DuoVNCKit"),
-        .target(name: "DuoVNCSession", dependencies: ["RFBCore", "RFBMockServer", "DuoVNCKit"]),
+        .target(name: "DuoVNCSession", dependencies: ["RFBCore", "RFBMedia", "RFBMockServer", "DuoVNCKit"]),
         .executableTarget(name: "rfbprobe", dependencies: ["RFBCore", "RFBMockServer"], linkerSettings: [.linkedLibrary("z")]),
         .target(name: "RFBMockOracle", dependencies: ["RFBMockServer"]),
         .executableTarget(name: "rfbmock", dependencies: ["RFBMockServer", "RFBMockOracle"]),
@@ -38,8 +40,8 @@ let package = Package(
         .testTarget(name: "RFBMockServerTests", dependencies: ["RFBMockServer"]),
         .testTarget(name: "RFBMockOracleTests", dependencies: ["RFBMockOracle", "RFBMockServer", "RFBCore"]),
         .testTarget(name: "DuoVNCKitTests", dependencies: ["DuoVNCKit"]),
-        .testTarget(name: "DuoVNCSessionTests", dependencies: ["DuoVNCSession", "RFBCore", "RFBMockServer", "DuoVNCKit"]),
-        .testTarget(name: "RFBCoreTests", dependencies: ["RFBCore", "RFBMockServer"]),
+        .testTarget(name: "DuoVNCSessionTests", dependencies: ["DuoVNCSession", "RFBCore", "RFBMedia", "RFBMockServer", "DuoVNCKit"]),
+        .testTarget(name: "RFBCoreTests", dependencies: ["RFBCore", "RFBMedia", "RFBMockServer"]),
     ],
     swiftLanguageModes: [.v5]
 )

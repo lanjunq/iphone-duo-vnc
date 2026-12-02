@@ -12,6 +12,7 @@ public final class AudioReceiver: @unchecked Sendable {
         public var audioPackets = 0
         public var audioBytes = 0
         public var rtcpPackets = 0
+        /// RTP packets dropped: forged, replayed or malformed.
         public var rejectedPackets = 0
         public var videoBytes = 0
         public var decodeErrors = 0
@@ -131,8 +132,8 @@ public final class AudioReceiver: @unchecked Sendable {
 
     private func handleAudioPort(_ packet: [UInt8], from: sockaddr_storage, fromLength: socklen_t) {
         if RTPHeader.isRTCP(packet) {
-            let ok = (try? rx.unprotectRTCP(packet)) != nil
-            lock.withLock { if ok { _stats.rtcpPackets += 1 } else { _stats.rejectedPackets += 1 } }
+            // The server's reports are not used; counted only.
+            lock.withLock { _stats.rtcpPackets += 1 }
             return
         }
         guard let (header, payload) = try? rx.unprotectRTP(packet) else {

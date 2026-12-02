@@ -23,6 +23,8 @@ public enum PictureEvent: Equatable, Sendable {
         case backoff
         /// A fresh connection because the picture stayed black (see `SessionController.pictureDeadline`).
         case blankPicture = "blank-picture"
+        /// A fresh connection without sound because the Mac stopped sending pictures after a sound offer.
+        case soundStalled = "sound-stalled"
         /// The user asked to reload the picture while it was black or missing.
         case reload
     }

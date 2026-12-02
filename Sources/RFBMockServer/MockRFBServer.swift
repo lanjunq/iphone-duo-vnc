@@ -178,7 +178,9 @@ final class MockSession: @unchecked Sendable {
     /// Encrypted session: the AES key of a type 33 login (first wrap key) and the pending receive cipher.
     private var wrapKey: [UInt8]?
     private var pendingReceive: AppleRecordCipher?
-
+    private var audioSender: MockAudioSender?
+    /// `MockSound.stallsAfterOffer`: the connection sends nothing more.
+    private var stalled = false
     /// Apple clipboard: the client declared status message 20 (ViewerInfo) and turned watching on.
     private var understandsStatus = false
     private var watchesMacClipboard = false
@@ -227,7 +229,12 @@ final class MockSession: @unchecked Sendable {
         } catch {
             reason = "\(error)"
         }
-        lock.withLock { closed = true }
+        let sending: MockAudioSender? = lock.withLock {
+            closed = true
+            defer { audioSender = nil }
+            return audioSender
+        }
+        sending?.stop()
         stream.close()
         wakeContinuation.finish()
         await sender?.value
@@ -421,6 +428,12 @@ final class MockSession: @unchecked Sendable {
                     encodings = list
                     if list.contains(RFBEncoding.cursor) && !cursorSent { cursorPending = true }
                 }
+                // Like macOS: media is announced when the viewer lists encoding 1010 (sound configured
+                // and a type 33 login, whose key the encrypted session needs).
+                if list.contains(AppleMessages.mediaEncoding), config.sound != nil, isAppleScreenSharing,
+                   lock.withLock({ wrapKey != nil }) {
+                    enqueue(MockMedia.mediaUpdate(MockMedia.announcement))
+                }
                 wake()
             case 3: // FramebufferUpdateRequest
                 let incremental = try await reader.u8() != 0
@@ -491,6 +504,11 @@ final class MockSession: @unchecked Sendable {
                 server.record(.macClipboardWatch(command == 1))
             case AppleMessages.setEncryptionType where isAppleScreenSharing:
                 try await setEncryption()
+            case AppleMessages.mediaStreamOptionsType where isAppleScreenSharing && records.isEncrypted:
+                _ = try await reader.u8()
+                let size = Int(try await reader.u16())
+                let body = try await reader.bytes(size)
+                mediaOffer([AppleMessages.mediaStreamOptionsType, 0, UInt8(size >> 8), UInt8(size & 0xff)] + body)
             case AppleMessages.viewerInfoType where isAppleScreenSharing:
                 let body = try await reader.bytes(65)
                 let t = Int(AppleClipboard.statusType)
@@ -532,6 +550,30 @@ final class MockSession: @unchecked Sendable {
         default:
             throw RFBError.protocolViolation("unknown SetEncryption command \(command)")
         }
+    }
+
+    /// MediaStreamOptions: answer (or refuse, per `MockSound`) and start sending the tone.
+    private func mediaOffer(_ message: [UInt8]) {
+        guard let sound = config.sound, let offer = MockMedia.parseOffer(message) else { return }
+        server.record(.mediaOffer(audioBytes: offer.audio, videoBytes: offer.video))
+        if sound.stallsAfterOffer {
+            lock.withLock { stalled = true }
+            return
+        }
+        // Like macOS: no video offer, no media.
+        if sound.refuses || offer.video == 0 {
+            enqueue(MockMedia.mediaUpdate(MockMedia.refusal))
+            return
+        }
+        enqueue(MockMedia.mediaUpdate(MockMedia.answer()))
+        guard !sound.silentAfterAnswer, let sender = MockAudioSender(key: offer.key, port: sound.audioPort,
+                                                                    frequency: sound.frequency) else { return }
+        let previous: MockAudioSender? = lock.withLock {
+            defer { audioSender = sender }
+            return audioSender
+        }
+        previous?.stop()
+        sender.start()
     }
 
     private var isAppleScreenSharing: Bool {
@@ -694,6 +736,7 @@ final class MockSession: @unchecked Sendable {
     static let realEncodings: Set<Int32> = [RFBEncoding.raw, RFBEncoding.hextile, RFBEncoding.zlib, RFBEncoding.tight, RFBEncoding.zrle]
 
     private func flush() async throws {
+        if lock.withLock({ stalled }) { return }
         let messages: [(Data, AppleRecordCipher?)] = lock.withLock { let m = outbox; outbox = []; return m }
         for (m, cipher) in messages {
             try await stream.write(m)

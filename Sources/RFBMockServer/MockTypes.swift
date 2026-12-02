@@ -73,6 +73,9 @@ public struct MockServerConfiguration: Sendable {
     /// screen buffer became ready; otherwise the connection stays black and the next one, on the
     /// still-running server, gets the real picture (see `docs/macos-screen-sharing-notes.md`).
     public var blackAfterIdle: TimeInterval?
+    /// macOS Screen Sharing's sound (needs the Apple version line and a type 33 login, so the client can
+    /// start the encrypted session): nil = the server never announces media.
+    public var sound: MockSound?
 
     public init(width: Int = 1280, height: Int = 800, desktopName: String = "Duo VNC Mock",
                 versionLine: String = "RFB 003.008\n", security: MockSecurity = .none,
@@ -105,6 +108,31 @@ public struct MockServerConfiguration: Sendable {
         MockServerConfiguration(width: width, height: height, desktopName: "演示 Mac",
                                 versionLine: "RFB 003.889\n", security: .none, eventLogLimit: 0,
                                 sceneFactory: { w, h in DemoDesktopScene(width: w, height: h) })
+    }
+}
+
+/// How the mock answers a media offer (see `MockSession.mediaOffer`).
+public struct MockSound: Sendable, Equatable {
+    /// UDP port on 127.0.0.1 the mock sends the audio to (macOS sends to the client's port 5900; tests
+    /// pick a free port and give the client's receiver the same one).
+    public var audioPort: UInt16
+    /// Tone the mock plays, in Hz (stereo, half amplitude).
+    public var frequency: Double
+    /// Answer offers with a media error (type 2, as macOS does for an offer without video).
+    public var refuses: Bool
+    /// Answer, then send nothing.
+    public var silentAfterAnswer: Bool
+    /// After an offer, send nothing at all on that connection (no answer, no pictures), like macOS while
+    /// launchd holds its media daemon back.
+    public var stallsAfterOffer: Bool
+
+    public init(audioPort: UInt16, frequency: Double = 440, refuses: Bool = false, silentAfterAnswer: Bool = false,
+                stallsAfterOffer: Bool = false) {
+        self.audioPort = audioPort
+        self.frequency = frequency
+        self.refuses = refuses
+        self.silentAfterAnswer = silentAfterAnswer
+        self.stallsAfterOffer = stallsAfterOffer
     }
 }
 
@@ -149,7 +177,8 @@ public enum MockEvent: Sendable, Equatable {
     case clientInitFlags(UInt8)
     /// macOS Screen Sharing mode: both directions switched to the encrypted session's record layer.
     case encryptedSession
-
+    /// macOS Screen Sharing mode: a media offer (MediaStreamOptions) with these offer sizes.
+    case mediaOffer(audioBytes: Int, videoBytes: Int)
     /// The connection ended; the reason is nil for a clean EOF.
     case disconnected(String?)
 }
