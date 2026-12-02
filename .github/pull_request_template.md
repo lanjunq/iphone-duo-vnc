@@ -10,7 +10,7 @@
 ## Testing
 
 - [ ] `scripts/test.sh` passes
-- [ ] `scripts/typecheck-app.sh` passes (if `App/` changed)
+- [ ] `scripts/build-app.sh` passes (if `App/`, `Widget/` or `project.yml` changed)
 - [ ] `scripts/gesture-regression.sh` passes (if gestures, input or layout changed)
 - [ ] Tried in the simulator or on a device (if UI changed): <!-- what you checked -->
 - [ ] Screenshot matrix attached below (if UI or layout changed)

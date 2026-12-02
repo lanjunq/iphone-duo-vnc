@@ -1,0 +1,28 @@
+#!/bin/zsh
+# Builds the iOS app (with its widget extension) for the iOS Simulator in each build configuration,
+# without signing and without booting a simulator, so it needs no simulator slot. Debug, Profile and
+# Release compile different code (`#if DEBUG`, `TESTHOOKS`), so a change to the app is checked in all
+# three. The builds run one after another (memory), into build/DerivedData-check.
+#
+#   zsh scripts/build-app.sh                 # Debug, Profile and Release
+#   zsh scripts/build-app.sh Release         # only the named configurations
+#
+# Exit 0 = every configuration built; on failure the errors and the log path are printed.
+set -u
+cd "$(dirname "$0")/.."
+configs=("$@")
+(( $#configs )) || configs=(Debug Profile Release)
+mkdir -p build
+xcodegen generate > /dev/null || { echo "xcodegen failed" >&2; exit 1; }
+for config in $configs; do
+  log=build/build-app-$config.log
+  if xcodebuild -project DuoVNC.xcodeproj -scheme DuoVNC -configuration $config \
+      -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData-check \
+      CODE_SIGNING_ALLOWED=NO build > $log 2>&1; then
+    echo "$config: OK"
+  else
+    grep -E 'error:' $log | sort -u >&2
+    echo "$config: FAILED (log: $log)" >&2
+    exit 1
+  fi
+done
