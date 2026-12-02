@@ -54,6 +54,8 @@ public struct OracleEvent: Codable, Equatable, Sendable {
         case .macClipboardRequest: self.init(seq: seq, t: t, type: "macclip-request")
         case .macClipboard(let s): self.init(seq: seq, t: t, type: "macclip", text: s)
         case .macClipboardWatch(let on): self.init(seq: seq, t: t, type: "macclip-watch", ok: on)
+        case .clientInitFlags(let f): self.init(seq: seq, t: t, type: "init-flags", value: Int(f))
+        case .encryptedSession: self.init(seq: seq, t: t, type: "encrypted")
         case .disconnected(let reason): self.init(seq: seq, t: t, type: "disconnect", text: reason)
         case .setPixelFormat, .setEncodings, .updateRequest: return nil
         }

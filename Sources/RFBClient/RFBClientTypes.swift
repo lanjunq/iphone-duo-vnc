@@ -35,6 +35,11 @@ public struct RFBClientConfiguration: Sendable {
     /// Diagnostics only: wait this many seconds after ServerInit before sending SetPixelFormat,
     /// SetEncodings and the first update request. Default 0.
     public var setupDelay: TimeInterval = 0
+    /// Ask macOS Screen Sharing for its encrypted session, which its media (sound) needs. Takes effect
+    /// only with Apple's `RFB 003.889` and a type 33 login; then ClientInit carries the Apple flag,
+    /// the request for encryption goes out with it, and every later message travels in the record
+    /// layer. Default false: the wire is exactly as without this option.
+    public var appleEncryptedSession: Bool = false
 
     public init(host: String,
                 port: UInt16 = 5900,
@@ -94,6 +99,9 @@ public enum RFBEvent: Sendable, Equatable {
     case clipboard(String)
     /// Something was copied on the Mac (macOS Screen Sharing, after `setMacClipboardWatching(true)`).
     case macClipboardChanged
+    /// A media message from macOS Screen Sharing (the payload of an encoding 1010 rectangle; see
+    /// `RFBMedia.MediaMessage`). Only in the encrypted session.
+    case appleMedia([UInt8])
     /// The session ended. nil = closed by us (`disconnect()` or task cancellation).
     case closed(RFBError?)
 }

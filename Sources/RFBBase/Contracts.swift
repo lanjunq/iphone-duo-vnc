@@ -36,6 +36,9 @@ public struct SecurityContext: Sendable {
     public var hostKeyVerifier: (@Sendable (_ publicKeyDER: Data) async -> Bool)?
     /// The protocol version line the SERVER sent, without the trailing newline, e.g. "RFB 003.889".
     public var serverVersion: String
+    /// Called by schemes that agree on a secret with the server (type 33: the AES key the client sent),
+    /// for macOS Screen Sharing's encrypted session. nil = not needed.
+    public var sessionKeySink: (@Sendable (_ key: [UInt8]) -> Void)?
 
     public init(serverVersion: String, hostKeyVerifier: (@Sendable (_ publicKeyDER: Data) async -> Bool)? = nil) {
         self.serverVersion = serverVersion

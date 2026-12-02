@@ -146,7 +146,10 @@ public final class MockRFBServer: @unchecked Sendable {
 /// sender task performs every write to the stream, so server messages never interleave.
 final class MockSession: @unchecked Sendable {
     unowned let server: MockRFBServer
+    /// The connection, through a record stream that passes bytes through until the client starts the
+    /// encrypted session (macOS Screen Sharing mode).
     let stream: ByteStream
+    let records: AppleRecordStream
     let config: MockServerConfiguration
     let reader: RFBReader
     let framebuffer: Framebuffer
@@ -170,7 +173,12 @@ final class MockSession: @unchecked Sendable {
     private var answeredFirstRequest = false
     private var pendingResize: (width: Int, height: Int)?
     private var pendingCopies: [(srcX: Int, srcY: Int, dest: RFBRect)] = []
-    private var outbox: [Data] = []
+    /// Messages for the sender; a cipher after a message switches sending to the record layer.
+    private var outbox: [(Data, AppleRecordCipher?)] = []
+    /// Encrypted session: the AES key of a type 33 login (first wrap key) and the pending receive cipher.
+    private var wrapKey: [UInt8]?
+    private var pendingReceive: AppleRecordCipher?
+
     /// Apple clipboard: the client declared status message 20 (ViewerInfo) and turned watching on.
     private var understandsStatus = false
     private var watchesMacClipboard = false
@@ -186,9 +194,11 @@ final class MockSession: @unchecked Sendable {
     /// `cold`: see `MockServerConfiguration.blackAfterIdle`.
     init(server: MockRFBServer, stream: ByteStream, cold: Bool) {
         self.server = server
-        self.stream = stream
+        let records = AppleRecordStream(stream, framing: .chunks)
+        self.records = records
+        self.stream = records
         self.config = server.configuration
-        self.reader = RFBReader(stream: stream)
+        self.reader = RFBReader(stream: records)
         let w = max(1, min(65535, config.width)), h = max(1, min(65535, config.height))
         self.framebuffer = Framebuffer(width: w, height: h)
         self.cold = cold
@@ -232,8 +242,8 @@ final class MockSession: @unchecked Sendable {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
-    func enqueue(_ data: Data) {
-        lock.withLock { outbox.append(data) }
+    func enqueue(_ data: Data, thenEncryptWith cipher: AppleRecordCipher? = nil) {
+        lock.withLock { outbox.append((data, cipher)) }
         wake()
     }
 
@@ -325,10 +335,27 @@ final class MockSession: @unchecked Sendable {
             server.record(.authentication(succeeded: ok))
             try await sendSecurityResult(ok: ok, version: version, reason: "Authentication failed")
             if !ok { throw RFBError.authenticationFailed("Authentication failed") }
+        case .macAccountRSA(let username, let password):
+            guard try await reader.bytes(14) == MockAppleRSAAuth.keyRequest, let pair = MockAppleRSAAuth.keyPair else {
+                throw RFBError.protocolViolation("bad type 33 key request")
+            }
+            try await stream.write(MockAppleRSAAuth.keyPacket(pair.spki))
+            let length = Int(try await reader.u32())
+            guard length <= 4096 else { throw RFBError.protocolViolation("type 33 packet too long") }
+            let key = MockAppleRSAAuth.check(try await reader.bytes(length), privateKey: pair.privateKey,
+                                             username: username, password: password)
+            server.record(.authentication(succeeded: key != nil))
+            // Like macOS: an acknowledgement, then the result, and no reason string on failure.
+            var b = ByteBuilder(); b.u32(0); b.u32(key == nil ? 1 : 0)
+            await Self.pause(config.stalls.beforeSecurityResult)
+            try await stream.write(b.data)
+            guard let key else { throw RFBError.authenticationFailed("Authentication failed") }
+            lock.withLock { wrapKey = key }
         }
 
         let shared = try await reader.u8()
-        server.record(.clientInit(shared: shared != 0))
+        server.record(.clientInit(shared: shared & 1 != 0))
+        if shared & ~1 != 0 { server.record(.clientInitFlags(shared)) }
         if cold && reader.bufferedCount > 0 {
             // The client's SetPixelFormat / SetEncodings arrived with ClientInit: the real picture.
             let real = config.sceneFactory(framebuffer.width, framebuffer.height)
@@ -341,7 +368,11 @@ final class MockSession: @unchecked Sendable {
         var si = ByteBuilder()
         si.u16(UInt16(framebuffer.width)); si.u16(UInt16(framebuffer.height))
         si.bytes(PixelFormat.bgrx8888.encoded())
-        let name = Array(config.desktopName.utf8)
+        var name = Array(config.desktopName.utf8)
+        if shared & AppleMessages.clientInitAppleFlag != 0 && isAppleScreenSharing {
+            // Like macOS: with the Apple flag the name field starts with a 22-byte binary block.
+            name = [0, 0, 0, 0, 0, 0x52, 0xa0, 0xb1, 0xc2, 0x2f, 0xd3] + [UInt8](repeating: 0, count: 11) + name
+        }
         si.u32(UInt32(name.count)); si.bytes(name)
         try await stream.write(si.data)
     }
@@ -458,7 +489,9 @@ final class MockSession: @unchecked Sendable {
                 guard command == 1 || command == 2 else { continue }
                 lock.withLock { watchesMacClipboard = command == 1 }
                 server.record(.macClipboardWatch(command == 1))
-            case AppleClipboard.viewerInfoType where isAppleScreenSharing:
+            case AppleMessages.setEncryptionType where isAppleScreenSharing:
+                try await setEncryption()
+            case AppleMessages.viewerInfoType where isAppleScreenSharing:
                 let body = try await reader.bytes(65)
                 let t = Int(AppleClipboard.statusType)
                 let declared = body[33 + t / 8] & UInt8(0x80 >> (t % 8)) != 0
@@ -466,6 +499,38 @@ final class MockSession: @unchecked Sendable {
             default:
                 throw RFBError.protocolViolation("unknown client message type \(type)")
             }
+        }
+    }
+
+    /// SetEncryption. Command 1 (`12 00 0001 0001 0001 00000001`): send fresh keys wrapped with the login's
+    /// AES key in a rekey rectangle, in the clear, and encrypt everything after it. Command 2: decrypt
+    /// everything received after it. Like macOS, the 8-byte form of command 1 is refused.
+    private func setEncryption() async throws {
+        let head = try await reader.bytes(3)
+        let command = Int(head[1]) << 8 | Int(head[2])
+        switch command {
+        case 1:
+            let rest = try await reader.bytes(8)
+            guard rest == [0, 1, 0, 1, 0, 0, 0, 1], let wrap = lock.withLock({ wrapKey }) else {
+                throw RFBError.protocolViolation("no valid encryption method")
+            }
+            var key = [UInt8](repeating: 0, count: 16), iv = [UInt8](repeating: 0, count: 16)
+            _ = SecRandomCopyBytes(kSecRandomDefault, 16, &key)
+            _ = SecRandomCopyBytes(kSecRandomDefault, 16, &iv)
+            var b = ByteBuilder()
+            b.u8(0); b.u8(0); b.u16(1)
+            b.u16(0); b.u16(0); b.u16(0); b.u16(0); b.i32(AppleMessages.rekeyEncoding)
+            b.bytes(try AppleRecordCipher.wrapRekey(key: key, iv: iv, wrapKey: wrap))
+            let send = try AppleRecordCipher(key: key, iv: iv, encrypt: true)
+            lock.withLock { pendingReceive = try? AppleRecordCipher(key: key, iv: iv, encrypt: false) }
+            enqueue(b.data, thenEncryptWith: send)
+        case 2:
+            _ = try await reader.bytes(4)
+            guard let rx = lock.withLock({ pendingReceive }) else { throw RFBError.protocolViolation("SetEncryption 2 before 1") }
+            records.startReceiving(rx, pushback: reader.takeBuffered())
+            server.record(.encryptedSession)
+        default:
+            throw RFBError.protocolViolation("unknown SetEncryption command \(command)")
         }
     }
 
@@ -629,8 +694,11 @@ final class MockSession: @unchecked Sendable {
     static let realEncodings: Set<Int32> = [RFBEncoding.raw, RFBEncoding.hextile, RFBEncoding.zlib, RFBEncoding.tight, RFBEncoding.zrle]
 
     private func flush() async throws {
-        let messages: [Data] = lock.withLock { let m = outbox; outbox = []; return m }
-        for m in messages { try await stream.write(m) }
+        let messages: [(Data, AppleRecordCipher?)] = lock.withLock { let m = outbox; outbox = []; return m }
+        for (m, cipher) in messages {
+            try await stream.write(m)
+            if let cipher { records.startSending(cipher) }
+        }
         guard let plan = makePlan() else { return }
 
         var rects = [MockEncodedRect]()

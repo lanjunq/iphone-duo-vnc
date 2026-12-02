@@ -11,6 +11,10 @@ public enum MockSecurity: Sendable, Equatable {
     /// Security type 30 (Apple Remote Desktop: Diffie-Hellman, then the Mac account's user name and
     /// password AES encrypted), checked against these values; see `MockARDAuth`.
     case macAccount(username: String, password: String)
+    /// Security type 33 (macOS's Mac account login: RSA, then the user name and password AES encrypted),
+    /// checked against these values; see `MockAppleRSAAuth`. With the Apple version line its AES key
+    /// lets a client start the encrypted session.
+    case macAccountRSA(username: String, password: String)
 
     /// The RFB security type number.
     public var securityType: UInt8 {
@@ -18,6 +22,7 @@ public enum MockSecurity: Sendable, Equatable {
         case .none: return 1
         case .vncPassword: return 2
         case .macAccount: return 30
+        case .macAccountRSA: return 33
         }
     }
 }
@@ -140,6 +145,11 @@ public enum MockEvent: Sendable, Equatable {
     case macClipboard(String)
     /// macOS Screen Sharing mode: the client turned pasteboard watching on or off (Apple message 21).
     case macClipboardWatch(Bool)
+    /// The raw ClientInit byte (recorded only when it carries more than the shared flag).
+    case clientInitFlags(UInt8)
+    /// macOS Screen Sharing mode: both directions switched to the encrypted session's record layer.
+    case encryptedSession
+
     /// The connection ended; the reason is nil for a clean EOF.
     case disconnected(String?)
 }

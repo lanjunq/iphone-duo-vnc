@@ -39,7 +39,7 @@ private func readClipboard(_ c: TestClient) async throws -> (UInt32, String?) {
         try await c.stream.write(AppleClipboard.autoPasteboard(watch: true))
         #expect(await h.server.waitForEvents { $0.contains(.macClipboardWatch(true)) })
         #expect(h.server.copyOnMac("a") == 0)       // watching, but status 20 not declared
-        try await c.stream.write(AppleClipboard.viewerInfo(understoodServerTypes: [20, 31]))
+        try await c.stream.write(AppleMessages.viewerInfo(understoodServerTypes: [20, 31]))
         try await c.stream.write(AppleClipboard.clipboardRequest(id: 1))   // a fence: answered after the info
         _ = try await withTimeout { try await readClipboard(c) }
         #expect(h.server.copyOnMac("b") == 1)

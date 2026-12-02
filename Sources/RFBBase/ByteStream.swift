@@ -47,6 +47,13 @@ public final class RFBReader {
     /// Bytes currently buffered and not yet consumed.
     public var bufferedCount: Int { buffer.count - offset }
 
+    /// Removes and returns the buffered bytes not yet consumed (for a stream that changes how it reads
+    /// from here on, such as `AppleRecordStream.startReceiving`).
+    public func takeBuffered() -> [UInt8] {
+        defer { buffer.removeAll(keepingCapacity: true); offset = 0 }
+        return Array(buffer[offset...])
+    }
+
     private func fill(atLeast n: Int) async throws {
         if bufferedCount >= n { return }
         if offset > 0 {

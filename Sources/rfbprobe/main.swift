@@ -60,6 +60,7 @@ struct Options {
     var fullAfter: Double?
     var moveAfter: Double?
     var earlySetup: EarlySetup = .appleScreenSharing
+    var appleEncrypted = false
     var setupDelay: Double = 0
     var reencodeAfter: Double?
     var reencodeAltAfter: Double?
@@ -80,7 +81,7 @@ usage: rfbprobe <host> [--port N] [--user U --password-env VAR | --vnc-password-
                 [--seconds N] [--expect-key SHA256HEX] [--no-auth]
                 [--trace] [--sessions N] [--gap S] [--full-after S] [--move-after S]
                 [--early-setup | --late-setup] [--setup-delay S] [--reencode-after S]
-                [--reencode-alt-after S] [--pixfmt-after S] [--full-every S] [--no-cursor]
+                [--reencode-alt-after S] [--pixfmt-after S] [--full-every S] [--no-cursor] [--apple-encrypted]
                 [--study 32,32q,32q6,16,15 [--phase S] [--move-every S] [--study-out DIR] [--switch-reencode]
                  [--switch-mode inline|reconnect] [--rate-mbit N]
                  [--switch-force-after S]]
@@ -88,6 +89,7 @@ usage: rfbprobe <host> [--port N] [--user U --password-env VAR | --vnc-password-
        rfbprobe --decode-bench a.png
 Without credentials: prints the version line and the offered security types only.
 --no-auth runs a full session with security type None (servers that allow it).
+--apple-encrypted asks macOS Screen Sharing for its encrypted session (type 33 login only).
 Env file keys: DUOVNC_USER + DUOVNC_PASS (macOS account), or DUOVNC_VNC_PASS (VNC password).
 """
 
@@ -176,6 +178,7 @@ func parse(_ args: [String]) -> Options {
         case "--move-after":
             guard let f = Double(value(a)), f >= 0 else { fail("bad --move-after") }
             o.moveAfter = f
+        case "--apple-encrypted": o.appleEncrypted = true
         case "--early-setup": o.earlySetup = .always
         case "--late-setup": o.earlySetup = .never
         case "--no-cursor": o.cursor = false
@@ -376,6 +379,7 @@ func runSession(host: String, port: UInt16, credential: RFBCredential, options o
     if let e = o.encodings { cfg.decoderFactory = DefaultDecoders.factory(only: e) }
     if !o.jpeg { cfg.jpegQuality = nil }
     cfg.earlySetup = o.earlySetup
+    cfg.appleEncryptedSession = o.appleEncrypted
     cfg.setupDelay = o.setupDelay
     cfg.requestRemoteCursor = o.cursor
     let client = RFBClient(configuration: cfg)
@@ -418,6 +422,7 @@ func runSession(host: String, port: UInt16, credential: RFBCredential, options o
             case .bell: print("event: bell")
             case .clipboard(let t): print("event: clipboard (\(t.count) characters)")
             case .macClipboardChanged: print("event: mac clipboard changed")
+            case .appleMedia(let p): print("event: media message (\(p.count) bytes)")
             case .closed(let err):
                 log.lock.withLock { log.closed = .some(err) }
                 if let err { print("event: closed with error \(err)") }

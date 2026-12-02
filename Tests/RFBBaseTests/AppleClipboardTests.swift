@@ -86,7 +86,7 @@ private func pack(_ flavors: [(String, [UInt8])]) -> Data {
         #expect([UInt8](AppleClipboard.clipboardRequest(id: 0x0102_0304)) == [11, 0, 0, 0, 1, 2, 3, 4])
         #expect([UInt8](AppleClipboard.autoPasteboard(watch: true)) == [21, 0, 0, 1, 0, 0, 0, 0])
         #expect([UInt8](AppleClipboard.statusMessage(command: 2)) == [20, 0, 0, 4, 0, 1, 0, 2])
-        let info = [UInt8](AppleClipboard.viewerInfo(understoodServerTypes: [0, 20, 31]))
+        let info = [UInt8](AppleMessages.viewerInfo(understoodServerTypes: [0, 20, 31]))
         #expect(info.count == 66 && info[0] == 33 && info[5] == 1)
         #expect(info[34] == 0x80 && info[36] == 0x08 && info[37] == 0x01)
         #expect(ServerInfo.isAppleScreenSharing(serverVersion: "003.889"))

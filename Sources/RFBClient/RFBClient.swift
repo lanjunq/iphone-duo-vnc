@@ -44,6 +44,8 @@ public final class RFBClient: @unchecked Sendable {
     private var updateObserver: (@Sendable (RFBUpdateTiming) -> Void)?
     /// The server is macOS Screen Sharing (`ServerInfo.isAppleScreenSharing`); set at ServerInit.
     private var appleServer = false
+    /// The encrypted session was requested at ClientInit (`configuration.appleEncryptedSession`).
+    private var appleEncrypted = false
     private var nextClipboardRequestID: UInt32 = 1
 
     private let eventLock = NSLock()
@@ -59,6 +61,8 @@ public final class RFBClient: @unchecked Sendable {
         static let maxColourMapEntries = 65536
         static let maxScrollSteps = 100
         static let reasonReadTimeoutNanos: UInt64 = 3_000_000_000
+        /// How long the server may take to send the encrypted session's keys after it was asked.
+        static let rekeyTimeoutNanos: UInt64 = 10_000_000_000
     }
 
     /// - Parameter stream: inject an already connected stream (tests, in-process demo server);
@@ -165,7 +169,8 @@ public final class RFBClient: @unchecked Sendable {
 
     /// Sends SetEncodings again with this connection's encoding list, or with `encodings` when given.
     public func resendEncodings(_ encodings: [Int32]? = nil) {
-        let list = encodings ?? Self.encodingList(decoders: Self.makeDecoders(configuration), configuration: configuration)
+        let list = encodings ?? Self.encodingList(decoders: Self.makeDecoders(configuration), configuration: configuration,
+                                                  media: lock.withLock { appleEncrypted })
         enqueue(ClientMessages.setEncodings(list))
     }
 
@@ -216,7 +221,7 @@ public final class RFBClient: @unchecked Sendable {
     public func setMacClipboardWatching(_ on: Bool) {
         guard lock.withLock({ appleServer }) else { return }
         if on {
-            enqueue(AppleClipboard.viewerInfo(understoodServerTypes: [AppleClipboard.statusType, AppleClipboard.clipboardType])
+            enqueue(AppleMessages.viewerInfo(understoodServerTypes: [AppleClipboard.statusType, AppleClipboard.clipboardType])
                     + AppleClipboard.autoPasteboard(watch: true))
         } else {
             enqueue(AppleClipboard.autoPasteboard(watch: false))
@@ -227,6 +232,20 @@ public final class RFBClient: @unchecked Sendable {
         lock.withLock {
             if dropped { stats.macClipboardDropped += 1 } else { stats.macClipboardReceived += 1 }
         }
+    }
+
+    // MARK: - Media (macOS Screen Sharing's encrypted session only)
+
+    /// Whether this session asked for macOS Screen Sharing's encrypted session (and so can carry media).
+    public var isAppleEncryptedSession: Bool { lock.withLock { appleEncrypted } }
+
+    /// Sends a media message (MediaStreamOptions, built by `RFBMedia`). Returns false (and sends
+    /// nothing) outside the encrypted session.
+    @discardableResult
+    public func sendAppleMedia(_ message: [UInt8]) -> Bool {
+        guard lock.withLock({ appleEncrypted }) else { return false }
+        enqueue(Data(message))
+        return true
     }
 
     /// Snapshot of the counters.
@@ -274,11 +293,20 @@ public final class RFBClient: @unchecked Sendable {
             throw RFBError.connectionClosed
         }
 
-        let reader = RFBReader(stream: counted)
+        // With the encrypted session option the transport goes through a record stream, which passes
+        // bytes through unchanged until the server's keys arrive.
+        let secure = configuration.appleEncryptedSession ? AppleRecordStream(counted, framing: .clientMessages) : nil
+        let transport: ByteStream = secure ?? counted
+        let reader = RFBReader(stream: transport)
         let decoders = Self.makeDecoders(configuration)
-        let encodings = Self.encodingList(decoders: decoders, configuration: configuration)
-        let setup = ClientMessages.setPixelFormat(configuration.pixelFormat.pixelFormat) + ClientMessages.setEncodings(encodings)
-        let (info, early) = try await handshake(reader: reader, stream: counted, setup: setup)
+        let cfg = configuration
+        let makeSetup: @Sendable (Bool) -> Data = { encrypted in
+            ClientMessages.setPixelFormat(cfg.pixelFormat.pixelFormat)
+                + ClientMessages.setEncodings(Self.encodingList(decoders: decoders, configuration: cfg, media: encrypted))
+        }
+        let sessionKey = SessionKeyBox()
+        let (info, early, encrypted, setup) = try await handshake(reader: reader, stream: transport, makeSetup: makeSetup,
+                                                                  secure: secure, sessionKey: sessionKey)
         if configuration.setupDelay > 0 {
             try? await Task.sleep(nanoseconds: UInt64(configuration.setupDelay * 1_000_000_000))
         }
@@ -288,6 +316,7 @@ public final class RFBClient: @unchecked Sendable {
             phase = .connected
             outgoing = outCont
             appleServer = info.isAppleScreenSharing
+            appleEncrypted = encrypted
             stats.serverInitAt = Date()
             // Queued under the lock so they precede any input message.
             if !early { outCont.yield(setup) }
@@ -298,9 +327,17 @@ public final class RFBClient: @unchecked Sendable {
             outCont.finish()
             throw RFBError.connectionClosed
         }
-        let receiver = ReceiveLoop(client: self, reader: reader, stream: counted, decoders: decoders)
+        let receiver = ReceiveLoop(client: self, reader: reader, stream: counted, decoders: decoders,
+                                   secure: encrypted ? secure : nil, wrapKey: encrypted ? sessionKey.key : nil)
+        if encrypted, let secure {
+            // The server answers SetEncryption with its keys at once; without them nothing can be sent.
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: Limits.rekeyTimeoutNanos)
+                if !secure.isEncrypted { self?.finish(error: .protocolViolation("no keys for the encrypted session")) }
+            }
+        }
         // Detached so decoding never runs on the caller's actor (e.g. the main actor in the app).
-        Task.detached(priority: .userInitiated) { [self] in await self.runWriter(outStream, stream: counted) }
+        Task.detached(priority: .userInitiated) { [self] in await self.runWriter(outStream, stream: transport) }
         Task.detached(priority: .userInitiated) { await receiver.run() }
         return info
     }
@@ -318,8 +355,9 @@ public final class RFBClient: @unchecked Sendable {
         }
     }
 
-    /// Builds the SetEncodings list: decoders in order, then the pseudo-encodings we handle.
-    static func encodingList(decoders: [any RectDecoder], configuration: RFBClientConfiguration) -> [Int32] {
+    /// Builds the SetEncodings list: decoders in order, then the pseudo-encodings we handle. `media`:
+    /// in the encrypted session, also the media encoding (1010), which makes the server announce media.
+    static func encodingList(decoders: [any RectDecoder], configuration: RFBClientConfiguration, media: Bool = false) -> [Int32] {
         var list: [Int32] = []
         for d in decoders where !list.contains(d.encoding) { list.append(d.encoding) }
         if configuration.requestRemoteCursor { list.append(RFBEncoding.cursor) }
@@ -329,13 +367,16 @@ public final class RFBClient: @unchecked Sendable {
             if let q = configuration.jpegQuality { list.append(RFBEncoding.jpegQuality(q)) }
             if let c = configuration.compressionLevel { list.append(RFBEncoding.compressionLevel(c)) }
         }
+        if media { list.append(AppleMessages.mediaEncoding) }
         return list
     }
 
     private enum ProtocolLevel { case v33, v37, v38 }
 
-    /// Returns the server's init and whether `setup` was already written together with ClientInit.
-    private func handshake(reader: RFBReader, stream: ByteStream, setup: Data) async throws -> (ServerInfo, Bool) {
+    /// Returns the server's init, whether the setup was already written together with ClientInit,
+    /// whether the encrypted session was requested, and the setup (to send later when not early).
+    private func handshake(reader: RFBReader, stream: ByteStream, makeSetup: (Bool) -> Data,
+                           secure: AppleRecordStream?, sessionKey: SessionKeyBox) async throws -> (ServerInfo, Bool, Bool, Data) {
         // 1. ProtocolVersion
         let versionBytes = try await reader.bytes(12)
         guard let (major, minor) = Self.parseVersion(versionBytes) else {
@@ -365,7 +406,10 @@ public final class RFBClient: @unchecked Sendable {
 
         // 2. Security
         let credential = configuration.credential
-        let context = SecurityContext(serverVersion: serverVersionLine, hostKeyVerifier: configuration.hostKeyVerifier)
+        var sink: (@Sendable ([UInt8]) -> Void)? = nil
+        if secure != nil { sink = { key in sessionKey.set(key) } }
+        var context = SecurityContext(serverVersion: serverVersionLine, hostKeyVerifier: configuration.hostKeyVerifier)
+        context.sessionKeySink = sink
         var offered: [UInt8]
         let handler: any SecurityHandler
         if level == .v33 {
@@ -423,16 +467,39 @@ public final class RFBClient: @unchecked Sendable {
         case .always: early = true
         case .appleScreenSharing: early = ServerInfo.isAppleScreenSharing(serverVersion: serverVersion)
         }
-        try await stream.write(Data([configuration.shared ? 1 : 0]) + (early ? setup : Data()))
+        // The encrypted session (macOS Screen Sharing with a type 33 login, when configured): ClientInit
+        // carries the Apple flag and the request for encryption follows in the same write, after the
+        // early setup. Every later write waits for the server's keys.
+        let encrypted = secure != nil && ServerInfo.isAppleScreenSharing(serverVersion: serverVersion) && sessionKey.key != nil
+        let setup = makeSetup(encrypted)
+        var first = Data([(configuration.shared ? 1 : 0) | (encrypted ? AppleMessages.clientInitAppleFlag : 0)])
+        if early { first += setup }
+        if encrypted {
+            first += AppleMessages.viewerInfo(understoodServerTypes: [])
+                + AppleMessages.startEncryption + AppleMessages.confirmEncryption
+        }
+        try await stream.write(first)
+        if encrypted { secure?.holdWrites() }
         let width = Int(try await reader.u16())
         let height = Int(try await reader.u16())
         let pf = try PixelFormat(decoding: try await reader.bytes(16))
-        let name = try await readString(reader)
+        let name: String
+        if encrypted {
+            // With the Apple flag in ClientInit the name field starts with a binary block (22 bytes on
+            // macOS 27) before the computer name; keep what follows the last zero byte.
+            let n = Int(try await reader.u32())
+            guard n <= Limits.maxStringLength else { throw RFBError.protocolViolation("string length \(n) too large") }
+            let raw = try await reader.bytes(n)
+            let start = raw.lastIndex(of: 0).map { $0 + 1 } ?? 0
+            name = String(decoding: raw[start...], as: UTF8.self)
+        } else {
+            name = try await readString(reader)
+        }
         try Self.validateSize(width: width, height: height)
         framebuffer.resize(width: width, height: height)
         return (ServerInfo(width: width, height: height, nativePixelFormat: pf, name: name,
                            serverVersion: serverVersion, securityType: handler.securityType,
-                           offeredSecurityTypes: offered), early)
+                           offeredSecurityTypes: offered), early, encrypted, setup)
     }
 
     /// Parses "RFB xxx.yyy\n" strictly.
@@ -582,11 +649,19 @@ private final class ReceiveLoop: @unchecked Sendable {
     private var awaitingPicture = true
     /// FramebufferUpdates read so far (`RFBUpdateTiming.sequence`).
     private var updates = 0
+    /// The encrypted session: the record stream to switch, and the key that unwraps the next rekey.
+    private let secure: AppleRecordStream?
+    private var wrapKey: [UInt8]?
+    private var rxCipher: AppleRecordCipher?
+    private var txCipher: AppleRecordCipher?
 
-    init(client: RFBClient, reader: RFBReader, stream: CountingByteStream, decoders: [any RectDecoder]) {
+    init(client: RFBClient, reader: RFBReader, stream: CountingByteStream, decoders: [any RectDecoder],
+         secure: AppleRecordStream? = nil, wrapKey: [UInt8]? = nil) {
         self.client = client
         self.reader = reader
         self.stream = stream
+        self.secure = secure
+        self.wrapKey = wrapKey
         for d in decoders where self.decoders[d.encoding] == nil { self.decoders[d.encoding] = d }
     }
 
@@ -681,6 +756,7 @@ private final class ReceiveLoop: @unchecked Sendable {
         let count = Int(try await reader.u16())
         var rects: [RFBRect] = []
         var resized = false
+        var appleOnly = count > 0
         rectLoop: for _ in 0..<count {
             let x = Int(try await reader.u16())
             let y = Int(try await reader.u16())
@@ -689,9 +765,15 @@ private final class ReceiveLoop: @unchecked Sendable {
             let encoding = try await reader.i32()
             let rect = RFBRect(x: x, y: y, width: w, height: h)
             client.recordRect(encoding: encoding)
+            if encoding != AppleMessages.rekeyEncoding && encoding != AppleMessages.mediaEncoding { appleOnly = false }
             switch encoding {
             case RFBEncoding.lastRect:
                 break rectLoop
+            case AppleMessages.rekeyEncoding where secure != nil:
+                try await rekey()
+            case AppleMessages.mediaEncoding where secure != nil:
+                let length = Int(try await reader.u16())
+                client.emit(.appleMedia(try await reader.bytes(length)))
             case RFBEncoding.cursor:
                 let cursor = try await readCursor(rect)
                 client.emit(.cursorChanged(cursor))
@@ -715,6 +797,8 @@ private final class ReceiveLoop: @unchecked Sendable {
             }
         }
         signposter.endInterval(PerfSignposts.receiveAndDecode, signpost, "rects=\(rects.count) pixels=\(pixels)")
+        // Keys and media messages ride in updates of their own; they are not pictures and need no request.
+        if appleOnly { return }
         let decodedAt = PerfClock.now()
         let after = stream.receiveCounters
         let dominant = pixelsByEncoding.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }?.key
@@ -730,6 +814,26 @@ private final class ReceiveLoop: @unchecked Sendable {
                                             sequence: updates, followedByFullRequest: awaitingPicture))
         client.emit(.framebufferUpdated(rects))
         client.requestUpdate(incremental: !awaitingPicture)
+    }
+
+    /// The encrypted session's keys (`u32 generation || key || IV`, 36 bytes, no length prefix): the first
+    /// rekey switches both directions to the record layer, later ones rotate the keys.
+    private func rekey() async throws {
+        let payload = try await reader.bytes(36)
+        guard let secure, let wrap = wrapKey else { throw RFBError.protocolViolation("unexpected rekey") }
+        let (key, iv) = try AppleRecordCipher.unwrapRekey(payload, wrapKey: wrap)
+        wrapKey = key
+        if let rxCipher, let txCipher {
+            try rxCipher.rekey(key: key, iv: iv)
+            try txCipher.rekey(key: key, iv: iv)
+            return
+        }
+        let rx = try AppleRecordCipher(key: key, iv: iv, encrypt: false)
+        let tx = try AppleRecordCipher(key: key, iv: iv, encrypt: true)
+        rxCipher = rx
+        txCipher = tx
+        secure.startReceiving(rx, pushback: reader.takeBuffered())
+        secure.startSending(tx)
     }
 
     /// Cursor pseudo-encoding: w*h pixels in the connection's pixel format then a 1-bpp mask,
@@ -761,6 +865,14 @@ private final class ReceiveLoop: @unchecked Sendable {
                          hotspotY: h > 0 ? min(rect.y, h - 1) : 0,
                          bgra: Data(bgra))
     }
+}
+
+/// The secret a type 33 login hands over for the encrypted session.
+final class SessionKeyBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: [UInt8]?
+    func set(_ key: [UInt8]) { lock.withLock { value = key } }
+    var key: [UInt8]? { lock.withLock { value } }
 }
 
 /// A one-way event that can be awaited with a time limit.

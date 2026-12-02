@@ -199,6 +199,7 @@ case "serve":
     case .none: auth = "no authentication"
     case .vncPassword: auth = "VNC password"
     case .macAccount: auth = "Mac account"
+    case .macAccountRSA: auth = "Mac account (type 33)"
     }
     Task {
         do {

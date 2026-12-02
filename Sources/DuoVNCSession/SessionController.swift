@@ -542,6 +542,8 @@ public final class SessionController {
             macClipboardArrived(text, on: source)
         case .macClipboardChanged:
             macClipboardChanged(on: source)
+        case .appleMedia:
+            break
         case .closed(let error):
             // nil = closed by us; that path already moved the state on.
             if let error { connectionEnded(error, generation: gen) }

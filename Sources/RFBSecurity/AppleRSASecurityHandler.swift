@@ -19,6 +19,7 @@ import CryptoKit
 /// 4. Client → `u32 len`, `01 00`, `"RSA1"`, `00 01`, AES-128-ECB(random key, user[64] ‖ pass[64])
 ///    (each field: UTF-8, NUL, random filler), `00 01`, RSA-PKCS#1-v1.5(server key, AES key).
 /// 5. Server → 4-byte acknowledgement `00 00 00 00`, then a u32 result: 0 = OK, non-zero = failed.
+///    On success the AES key goes to `context.sessionKeySink` (the encrypted session's first wrap key).
 ///    On failure macOS 27.0.1 sends NO reason string (observed: `00000000 00000001`, then silence),
 ///    so a client that reads an RFB 3.8 reason string after it would block.
 ///
@@ -84,7 +85,9 @@ public struct AppleRSASecurityHandler: CoalescedSelectionSecurityHandler {
             guard await verify(Data(keyDER)) else { throw RFBError.hostKeyRejected }
         }
 
-        let response = try Self.makeResponse(publicKeyDER: keyDER, username: username, password: password)
+        var aesKey = try CryptoSupport.randomBytes(16)
+        defer { CryptoSupport.wipe(&aesKey) }
+        let response = try Self.makeResponse(publicKeyDER: keyDER, username: username, password: password, aesKey: aesKey)
         try await stream.write(Data(response))
 
         let ack = try await reader.bytes(4)
@@ -94,6 +97,8 @@ public struct AppleRSASecurityHandler: CoalescedSelectionSecurityHandler {
         }
         let result = try await reader.u32()
         guard result == 0 else { throw RFBError.authenticationFailed(nil) }
+        // The AES key also seeds macOS Screen Sharing's encrypted session (it unwraps the first rekey).
+        context.sessionKeySink?(aesKey)
         return .completed
     }
 

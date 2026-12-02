@@ -13,7 +13,6 @@ public enum AppleClipboard {
     /// Client message types.
     public static let clipboardRequestType: UInt8 = 11
     public static let autoPasteboardType: UInt8 = 21
-    public static let viewerInfoType: UInt8 = 33
     /// Clipboard message type, in both directions.
     public static let clipboardType: UInt8 = 31
     /// Server status message type; command `pasteboardChangedCommand` = the Mac's pasteboard changed.
@@ -157,17 +156,6 @@ public enum AppleClipboard {
                 }
             }
         }
-    }
-
-    /// ViewerInfo (client type 33, 66 bytes): u16 version 1 at offset 4, and from offset 34 a 256-bit map
-    /// of the server message types this viewer understands (type t is bit `0x80 >> (t % 8)` of byte
-    /// t / 8). Offsets 6 to 33 are not understood and sent as zeros, which works.
-    public static func viewerInfo(understoodServerTypes: [UInt8]) -> Data {
-        var m = [UInt8](repeating: 0, count: 66)
-        m[0] = viewerInfoType
-        m[5] = 1
-        for t in understoodServerTypes { m[34 + Int(t) / 8] |= UInt8(0x80 >> (Int(t) % 8)) }
-        return Data(m)
     }
 
     /// AutoPasteboard (client type 21, 8 bytes): command 1 starts watching the pasteboard, 2 stops.
