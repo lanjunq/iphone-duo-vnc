@@ -181,6 +181,14 @@ struct HostEditView: View {
             }
             if isNew { nearby.start() }
         }
+        .onChange(of: host) {
+            // A link or file arrived while this add page was open: its draft replaces the fields.
+            guard isNew else { return }
+            fill(HostFormFill(HostDraft(host: host.host, port: host.port, username: host.username,
+                                        name: host.displayName.isEmpty ? nil : host.displayName,
+                                        hostKeySHA256: host.knownHostKeySHA256,
+                                        droppedPassword: reason == Self.droppedPasswordNote)))
+        }
         .onChange(of: avoidsFold) {
             // The posture became known (or changed) after the page opened.
             if avoidsFold && focusedOnOpen && address.isEmpty { addressFocused = false }
