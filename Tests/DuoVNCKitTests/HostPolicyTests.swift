@@ -53,7 +53,7 @@ import Testing
 
     @Test func shortNameResolvedToTailscale() {
         let ts = HostPolicy.classify("my-mac", resolvedAddresses: ["100.101.102.103", "fd7a:115c:a1e0::5"])
-        #expect(ts.kind == .tailscale && ts.decision == .allow && ts.note == "Tailscale 地址，经加密隧道连接" && ts.normalizedHost == "my-mac")
+        #expect(ts.kind == .tailscale && ts.decision == .allow && ts.note == "Tailscale address, connected through an encrypted tunnel" && ts.normalizedHost == "my-mac")
         // Unresolved, partly or not Tailscale: as without resolving.
         for addrs in [[], ["192.168.1.20"], ["100.64.0.1", "192.168.1.20"]] {
             #expect(HostPolicy.classify("my-mac", resolvedAddresses: addrs) == HostPolicy.classify("my-mac"), "\(addrs)")

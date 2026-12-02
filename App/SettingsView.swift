@@ -19,70 +19,70 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("打开时连接上次的 Mac", isOn: $autoConnect)
+                Toggle("Connect to Last Mac on Launch", isOn: $autoConnect)
             } footer: {
-                Text("密码已保存、连接时不需要再确认任何提示，才会自动连接。")
+                Text("Connects automatically only when the password is saved and nothing needs confirming.")
             }
 
             Section {
-                Toggle("在首页显示桌面预览", isOn: Binding<Bool>(get: { model.previewsEnabled },
+                Toggle("Show Desktop Previews", isOn: Binding<Bool>(get: { model.previewsEnabled },
                                                           set: { (on: Bool) in model.setPreviewsEnabled(on) }))
             } footer: {
-                Text("断开或切到后台时，把最后的画面缩成看不清文字的小图，只存在这台手机上，不进备份。关掉会删除已存的预览。")
+                Text("When you disconnect or switch apps, the last picture is shrunk to a small image too blurry to read, kept only on this iPhone and not backed up. Turning this off deletes the saved previews.")
             }
 
             Section {
-                Toggle("Mac 上拷贝的文字放进手机剪贴板", isOn: $copiesMacClipboard)
+                Toggle("Copy Mac Text to iPhone Clipboard", isOn: $copiesMacClipboard)
             } footer: {
-                Text("连接期间在 Mac 上拷贝文字，手机上就能直接粘贴。只在这台手机上，不经通用剪贴板传到别的设备。")
+                Text("During a session, text you copy on the Mac can be pasted on the iPhone right away. It stays on this iPhone and isn't passed to your other devices.")
             }
 
             Section {
-                LabeledContent("画质") {
-                    Picker("画质", selection: $pixelFormat) {
-                        Text("完整").tag(WirePixelFormat.bgrx8888)
-                        Text("省流量").tag(WirePixelFormat.rgb565)
+                LabeledContent("Quality") {
+                    Picker("Quality", selection: $pixelFormat) {
+                        Text("Full").tag(WirePixelFormat.bgrx8888)
+                        Text("Data Saver").tag(WirePixelFormat.rgb565)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
                 }
             } header: {
-                Text("画面")
+                Text("Picture")
             } footer: {
-                Text("网络慢、画面跟不上时用省流量：改用 16 位色，数据量大约降到四分之一到七成（渐变、照片多的画面省得多，纯文字省得少）。渐变和照片上会有色带，文字不受影响。下次连接时生效。")
+                Text("Use Data Saver when the network is slow and the picture lags: it switches to 16-bit color, which cuts the data to between a quarter and 70% (more on gradients and photos, less on plain text). Gradients and photos show banding; text is unaffected. Takes effect at the next connection.")
             }
 
-            Section("触控板") {
-                Toggle("自然滚动", isOn: $naturalScrolling)
+            Section("Trackpad") {
+                Toggle("Natural Scrolling", isOn: $naturalScrolling)
             }
 
             Section {
-                Toggle("显示性能数据", isOn: $showsStats)
+                Toggle("Show Performance Data", isOn: $showsStats)
             } footer: {
-                Text("在画面一角显示帧率、延迟和各段耗时，用来看卡顿是网络慢还是手机慢。")
+                Text("Shows the frame rate, latency and the time of each stage in a corner of the picture, to tell whether a slow picture comes from the network or the phone.")
             }
 
             #if EXPERIMENTS
             Section {
-                Toggle("试验：切到后台时画中画", isOn: $pictureInPicture)
+                Toggle("Experimental: Picture in Picture in the Background", isOn: $pictureInPicture)
             } footer: {
-                Text("已连接时切到别的 app，桌面缩成画中画浮窗继续显示，期间保持连接、不能操作；关掉浮窗就断开。下次连接时生效。")
+                Text("When you switch to another app during a session, the desktop stays visible in a Picture in Picture window and the connection stays open, but you can't control the Mac; closing the window disconnects. Takes effect at the next connection.")
             }
             #endif
 
             Section {
-                Button("演示模式") { startDemo() }
-                NavigationLink("使用方法", value: HomeRoute.help)
+                Button("Demo Mode") { startDemo() }
+                NavigationLink("How to Use", value: HomeRoute.help)
             }
 
             Section {
                 NavigationLink(value: HomeRoute.about) {
-                    LabeledContent("关于", value: AboutView.version)
+                    LabeledContent("About", value: AboutView.version)
                 }
             }
         }
-        .navigationTitle("设置")
+        .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -92,36 +92,36 @@ struct HelpView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("单指滑动", value: "移动光标")
-                LabeledContent("轻点", value: "单击")
-                LabeledContent("快速点两下", value: "双击")
-                LabeledContent("点一下再按住滑动", value: "拖拽")
-                LabeledContent("双指轻点", value: "右键")
-                LabeledContent("双指滑动", value: "滚动")
-                LabeledContent("双指捏合", value: "放大画面")
+                LabeledContent("Slide one finger", value: "Move the pointer")
+                LabeledContent("Tap", value: "Click")
+                LabeledContent("Tap twice quickly", value: "Double-click")
+                LabeledContent("Tap, then hold and slide", value: "Drag")
+                LabeledContent("Tap with two fingers", value: "Right-click")
+                LabeledContent("Slide two fingers", value: "Scroll")
+                LabeledContent("Pinch", value: "Zoom the picture")
             } header: {
-                Text("触控板")
+                Text("Trackpad")
             } footer: {
-                Text("整个画面就是触控板，在光标所在处点击，和手指在哪里无关。工具栏旁的空白处也能当触控板用。")
+                Text("The whole picture is a trackpad: clicks land where the pointer is, not where your finger is. The empty space next to the toolbar works as a trackpad too.")
             }
 
-            Section("添加 Mac") {
-                Text("扫 Mac 上出的二维码或点链接、粘贴地址、在“附近的 Mac”里选，或手动填 Mac 的 Tailscale 地址或机器名。")
+            Section("Add a Mac") {
+                Text("Scan the QR code shown on the Mac or open its link, paste an address, pick it under “Nearby Macs”, or type the Mac’s Tailscale address or machine name.")
             }
 
             Section {
-                LabeledContent("手势", value: "单击、双击、右键、上滑、下滑")
-                LabeledContent("键盘", value: "打字、填入密码、口述")
-                LabeledContent("缩小 / 放大", value: "以光标为中心缩放画面")
-                LabeledContent("锁定", value: "只看不操作")
-                LabeledContent("断开", value: "回到首页")
+                LabeledContent("Gestures", value: "Click, double-click, right-click, swipe up, swipe down")
+                LabeledContent("Keyboard", value: "Type, fill in the password, dictate")
+                LabeledContent("Zoom Out / Zoom In", value: "Zoom the picture around the pointer")
+                LabeledContent("Lock", value: "Watch without controlling")
+                LabeledContent("Disconnect", value: "Back to the list of Macs")
             } header: {
-                Text("工具栏")
+                Text("Toolbar")
             } footer: {
-                Text("密码：过面容 ID 后，在 Mac 的密码框里填入已保存的登录密码并回车；长按可以手动输入其他密码或验证码。上滑、下滑是 Mac 触控板的调度中心和 App 窗口一览。打字时键盘上方有 esc、tab、方向键和修饰键；修饰键点一次只作用于下一个键，点两次锁定，再点一次松开。")
+                Text("Password: after Face ID, types the saved login password into the Mac’s password field and presses Return; touch and hold it to type another password or a verification code by hand. Swipe up and swipe down are Mission Control and App Exposé from the Mac’s trackpad. While you type, the bar above the keyboard has esc, tab, the arrow keys and the modifier keys; tap a modifier once for the next key only, twice to lock it, and once more to release it.")
             }
         }
-        .navigationTitle("使用方法")
+        .navigationTitle("How to Use")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -140,15 +140,15 @@ struct AboutView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("名称", value: "Unfold: Remote Desktop")
-                LabeledContent("版本", value: AboutView.version)
+                LabeledContent("Name", value: "Unfold: Remote Desktop")
+                LabeledContent("Version", value: AboutView.version)
             }
             Section {
-                Link("源代码", destination: AboutView.sourceURL)
-                NavigationLink("开源许可", value: HomeRoute.licenses)
+                Link("Source Code", destination: AboutView.sourceURL)
+                NavigationLink("Open Source Licenses", value: HomeRoute.licenses)
             }
         }
-        .navigationTitle("关于")
+        .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -161,12 +161,12 @@ struct LicensesView: View {
                 Text(LicensesView.load("LICENSE"))
                     .font(.footnote)
             }
-            Section("第三方代码") {
+            Section("Third-Party Code") {
                 Text(LicensesView.load("THIRD_PARTY_NOTICES.md"))
                     .font(.footnote)
             }
         }
-        .navigationTitle("开源许可")
+        .navigationTitle("Open Source Licenses")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -174,7 +174,7 @@ struct LicensesView: View {
     /// joined so the text reflows to the screen width.
     static func load(_ name: String) -> String {
         guard let url = Bundle.main.url(forResource: name, withExtension: nil),
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return "（找不到 \(name)）" }
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return String(localized: "(\(name) not found)") }
         var paragraphs: [String] = []
         var current: [String] = []
         for raw in text.components(separatedBy: "\n") {

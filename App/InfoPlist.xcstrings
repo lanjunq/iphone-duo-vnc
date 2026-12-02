@@ -1,0 +1,28 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSFaceIDUsageDescription" : {
+      "comment" : "Privacy - Face ID Usage Description",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认是你本人后，Unfold 才会在 Mac 上填入已保存的登录密码。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "comment" : "Privacy - Local Network Usage Description",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unfold 用本地网络查找同一 Wi‑Fi 下打开了屏幕共享的 Mac，并连接家里或局域网里 Mac 的屏幕共享。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

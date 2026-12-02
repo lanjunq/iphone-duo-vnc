@@ -36,7 +36,7 @@ public enum SavedPasswordResult: Equatable, Sendable {
 public enum SavedPassword {
     /// The text of the owner check's prompt.
     public static func reason(macName: String) -> String {
-        "在“\(macName)”上填入登录密码"
+        String(localized: "Type the login password on “\(macName)”", bundle: .module)
     }
 
     /// The Mac login password a session holds: the password of a Mac account credential. A VNC

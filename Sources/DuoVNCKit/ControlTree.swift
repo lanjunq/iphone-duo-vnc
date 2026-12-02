@@ -261,22 +261,24 @@ public struct ToolbarState: Equatable, Sendable {
 
     public func label(for action: ControlAction) -> KeyLabel {
         switch action {
-        case .toggleCategory(.gestures): return .symbol("hand.tap", "手势")
-        case .toggleCategory(.keyboard): return .symbol("keyboard", "键盘")
-        case .click: return .text("单击")
-        case .doubleClick: return .text("双击")
-        case .rightClick: return .text("右键")
-        case .swipeUp: return KeyLabel(name: "上滑", symbol: "arrow.up", text: "上滑")
-        case .swipeDown: return KeyLabel(name: "下滑", symbol: "arrow.down", text: "下滑")
-        case .showKeyboard: return .text("键盘")
-        case .password: return .text("密码")
-        case .manualPassword: return .text("手动输入密码")
-        case .dictation: return .text("口述")
-        case .zoomOut: return .symbol("minus.magnifyingglass", "缩小")
-        case .zoomIn: return .symbol("plus.magnifyingglass", "放大")
-        case .toggleLock: return inputLocked ? .symbol("lock.fill", "已锁定") : .symbol("lock.open", "锁定")
-        case .disconnect: return .text("断开")
-        case .hideKeyboard: return .symbol("keyboard.chevron.compact.down", "收起键盘")
+        case .toggleCategory(.gestures): return .symbol("hand.tap", String(localized: "Gestures", bundle: .module))
+        case .toggleCategory(.keyboard): return .symbol("keyboard", String(localized: "Keyboard", bundle: .module))
+        case .click: return .text(String(localized: "Click", bundle: .module))
+        case .doubleClick: return .text(String(localized: "Double-Click", bundle: .module))
+        case .rightClick: return .text(String(localized: "Right-Click", bundle: .module))
+        case .swipeUp: return KeyLabel(name: String(localized: "Swipe Up", bundle: .module), symbol: "arrow.up", text: String(localized: "Swipe Up", bundle: .module))
+        case .swipeDown: return KeyLabel(name: String(localized: "Swipe Down", bundle: .module), symbol: "arrow.down", text: String(localized: "Swipe Down", bundle: .module))
+        case .showKeyboard: return .text(String(localized: "Keyboard", bundle: .module))
+        case .password: return .text(String(localized: "Password", bundle: .module))
+        case .manualPassword: return .text(String(localized: "Enter Password", bundle: .module))
+        case .dictation: return .text(String(localized: "Dictate", bundle: .module))
+        case .zoomOut: return .symbol("minus.magnifyingglass", String(localized: "Zoom Out", bundle: .module))
+        case .zoomIn: return .symbol("plus.magnifyingglass", String(localized: "Zoom In", bundle: .module))
+        case .toggleLock: return inputLocked ? .symbol("lock.fill", String(localized: "Locked", bundle: .module)) : .symbol("lock.open", String(localized: "Lock", bundle: .module))
+        // The key shows a short word ("Disconnect" does not fit a key on one line); its spoken name is the full one.
+        case .disconnect: return .text(String(localized: "End", bundle: .module, comment: "The disconnect key's short title"),
+                                       String(localized: "Disconnect", bundle: .module))
+        case .hideKeyboard: return .symbol("keyboard.chevron.compact.down", String(localized: "Hide Keyboard", bundle: .module))
         case .key(let key): return SpecialKey.label(key)
         case .modifier(let m): return m.label
         }
@@ -320,11 +322,11 @@ public extension SpecialKey {
         switch key {
         case .escape: return .text("esc")
         case .tab: return .text("tab")
-        case .returnKey: return .symbol("return", "回车")
-        case .left: return .symbol("arrow.left", "左方向键")
-        case .up: return .symbol("arrow.up", "上方向键")
-        case .right: return .symbol("arrow.right", "右方向键")
-        case .down: return .symbol("arrow.down", "下方向键")
+        case .returnKey: return .symbol("return", String(localized: "Return", bundle: .module))
+        case .left: return .symbol("arrow.left", String(localized: "Left Arrow", bundle: .module))
+        case .up: return .symbol("arrow.up", String(localized: "Up Arrow", bundle: .module))
+        case .right: return .symbol("arrow.right", String(localized: "Right Arrow", bundle: .module))
+        case .down: return .symbol("arrow.down", String(localized: "Down Arrow", bundle: .module))
         default: return .text(String(describing: key))
         }
     }

@@ -75,7 +75,7 @@ extension SessionStats {
         #expect(abs((s.inputAnsweredAt ?? 0) - 9.216) < 1e-9)
         // Input → first byte (0.2) plus the transfer (0.01).
         #expect(abs((s.data ?? 0) - 0.21) < 1e-9)
-        #expect(s.rows.last == .init("结论", .text("主要耗时：等数据")))
+        #expect(s.rows.last == .init("Verdict", .text("Slowest: Data wait")))
     }
 
     @Test func slowDecodingWithoutInput() {
@@ -96,7 +96,7 @@ extension SessionStats {
         var stats = SessionStats(startedAt: 0)
         stats.recordDrawn(timing(at: 9, transfer: 0.003, decode: 0.008), drawAfter: 0.01)
         #expect(stats.summary(at: 10).verdict == .fine(largest: .draw))
-        #expect(stats.summary(at: 10).verdict.text == "都快，最大：绘制")
+        #expect(stats.summary(at: 10).verdict.text == "All fast, largest: Draw")
     }
 
     @Test func idleWaitForAnIncrementalUpdateIsNotSlowness() {
@@ -187,14 +187,14 @@ extension SessionStats {
         stats.recordDrawn(timing(at: 9.04, transfer: 0.0031, decode: 0.0042, bytes: 2_400_000), drawAfter: 0.006)
         let rows = stats.summary(now: 10, remoteWidth: 3840, remoteHeight: 2160).rows
         #expect(rows == [
-            .init("帧率", .number("0", unit: "fps", trend: .framesPerSecond)),
-            .init("输入→画面", .number("53", unit: "ms", trend: .inputToFrame)),
-            .init("等数据", .number("43", unit: "ms", trend: .data)),
-            .init("解码", .number("4.2", unit: "ms", trend: nil)),
-            .init("绘制", .number("6.0", unit: "ms", trend: nil)),
-            .init("流量", .number("1.20", unit: "MB/s", trend: .bytesPerSecond)),
-            .init("画面", .text("3840×2160 ZRLE")),
-            .init("结论", .text("主要耗时：等数据")),
+            .init("Frame rate", .number("0", unit: "fps", trend: .framesPerSecond)),
+            .init("Input→frame", .number("53", unit: "ms", trend: .inputToFrame)),
+            .init("Data wait", .number("43", unit: "ms", trend: .data)),
+            .init("Decode", .number("4.2", unit: "ms", trend: nil)),
+            .init("Draw", .number("6.0", unit: "ms", trend: nil)),
+            .init("Traffic", .number("1.20", unit: "MB/s", trend: .bytesPerSecond)),
+            .init("Picture", .text("3840×2160 ZRLE")),
+            .init("Verdict", .text("Slowest: Data wait")),
         ])
     }
 
@@ -203,7 +203,7 @@ extension SessionStats {
         stats.recordDrawn(timing(at: 9.04, transfer: 0.0031, decode: 0.0042, bytes: 2_400_000), drawAfter: 0.006)
         var summary = stats.summary(now: 10, remoteWidth: 3840, remoteHeight: 2160)
         summary.pixelFormat = .rgb565
-        #expect(summary.rows.first { $0.label == "画面" }?.value == .text("3840×2160 ZRLE 16 位"))
+        #expect(summary.rows.first { $0.label == "Picture" }?.value == .text("3840×2160 ZRLE 16-bit"))
     }
 
     @Test func missingNumbersShowADash() {
@@ -216,7 +216,7 @@ extension SessionStats {
             .number("—", unit: "ms", trend: nil),
             .number("0.00", unit: "MB/s", trend: .bytesPerSecond),
             .text("— —"),
-            .text("画面没有变化"),
+            .text("Nothing changed"),
         ])
     }
 

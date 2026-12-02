@@ -121,10 +121,10 @@ private func host(_ name: String, _ address: String = "100.64.0.10", auth: HostA
     @Test func formats() {
         let now = date(2026, 11, 25, 10, 30)
         #expect(LastConnectedText.describe(nil, now: now, calendar: calendar) == nil)
-        #expect(LastConnectedText.describe(date(2026, 11, 25, 9, 5), now: now, calendar: calendar) == "上次连接 今天 09:05")
-        #expect(LastConnectedText.describe(date(2026, 11, 24, 21, 40), now: now, calendar: calendar) == "上次连接 昨天 21:40")
-        #expect(LastConnectedText.describe(date(2026, 11, 20, 8), now: now, calendar: calendar) == "上次连接 11月20日")
-        #expect(LastConnectedText.describe(date(2025, 3, 4), now: now, calendar: calendar) == "上次连接 2025年3月4日")
+        #expect(LastConnectedText.describe(date(2026, 11, 25, 9, 5), now: now, calendar: calendar) == "Last connected today 09:05")
+        #expect(LastConnectedText.describe(date(2026, 11, 24, 21, 40), now: now, calendar: calendar) == "Last connected yesterday 21:40")
+        #expect(LastConnectedText.describe(date(2026, 11, 20, 8), now: now, calendar: calendar) == "Last connected 11/20")
+        #expect(LastConnectedText.describe(date(2025, 3, 4), now: now, calendar: calendar) == "Last connected 3/4/2025")
     }
 }
 

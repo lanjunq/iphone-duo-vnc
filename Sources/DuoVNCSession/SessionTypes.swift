@@ -46,7 +46,8 @@ public struct SessionFailure: Equatable, Sendable {
     public func afterReconnectsGaveUp() -> SessionFailure {
         guard kind == .transient else { return self }
         var f = self
-        f.message = message + "。已多次重连失败，请稍后点“重试”"
+        let base: String = message.trimmingCharacters(in: CharacterSet(charactersIn: ".\u{3002}"))
+        f.message = String(localized: "\(base). Several reconnects failed. Tap “Retry” later.", bundle: .module)
         return f
     }
 }
@@ -102,44 +103,43 @@ public enum SessionState: Equatable, Sendable {
 /// Maps client errors to user-facing text and a reconnect decision.
 public enum SessionErrorDescription {
     public static func describe(_ error: RFBError, hostKeyEvent: HostKeyEvent? = nil) -> SessionFailure {
+        // Only fixed advice reaches the screen; the underlying reason (the system's, the server's or the
+        // decoder's, usually in English) stays in `error` for the logs.
         switch error {
         case .connectionClosed:
-            return SessionFailure(kind: .transient, message: "连接已断开", error: error)
+            return SessionFailure(kind: .transient, message: String(localized: "Connection lost", bundle: .module), error: error)
         case .connectionFailed:
-            // The system's reason ("connection refused", ...) stays in `error`; the screen gets the advice.
-            return SessionFailure(kind: .transient, message: "无法连接到 Mac。请确认 Mac 已开机、屏幕共享已打开、手机已连上 Tailscale", error: error)
+            return SessionFailure(kind: .transient, message: String(localized: "Can't connect to the Mac. Check that the Mac is on, Screen Sharing is turned on, and this iPhone is connected to Tailscale.", bundle: .module), error: error)
         case .timeout:
-            return SessionFailure(kind: .transient, message: "连接超时。请确认 Mac 在线、手机已连上 Tailscale", error: error)
-        case .protocolViolation(let s):
-            return SessionFailure(kind: .permanent, message: "服务器返回了无法识别的数据（\(s)）", error: error)
+            return SessionFailure(kind: .transient, message: String(localized: "The connection timed out. Check that the Mac is online and this iPhone is connected to Tailscale.", bundle: .module), error: error)
+        case .protocolViolation:
+            return SessionFailure(kind: .permanent, message: String(localized: "The Mac sent data Unfold doesn't understand", bundle: .module), error: error)
         case .unsupportedProtocolVersion(let s):
-            return SessionFailure(kind: .permanent, message: "不支持的 VNC 协议版本：\(s)", error: error)
+            return SessionFailure(kind: .permanent, message: String(localized: "Unsupported VNC protocol version: \(s)", bundle: .module), error: error)
         case .noUsableSecurityType(let offered):
             let list = offered.map { String($0) }.joined(separator: ", ")
             return SessionFailure(kind: .permanent,
-                                  message: "服务器不接受这种登录方式（服务器提供：\(list)）。Mac 账号需要类型 33 或 30，VNC 密码需要类型 2",
+                                  message: String(localized: "The server doesn't accept this sign-in method (it offers \(list)). A Mac account needs type 33 or 30; a VNC password needs type 2.", bundle: .module),
                                   error: error)
-        case .authenticationFailed(let reason):
-            var m = "登录失败：用户名或密码不对，或这个账号没有屏幕共享权限"
-            if let reason, !reason.isEmpty { m += "（服务器：\(reason)）" }
-            return SessionFailure(kind: .authentication, message: m, error: error)
+        case .authenticationFailed:
+            return SessionFailure(kind: .authentication, message: String(localized: "Login failed: wrong user name or password, or this account isn't allowed to use Screen Sharing", bundle: .module), error: error)
         case .hostKeyRejected:
             switch hostKeyEvent {
             case .declined?:
-                return SessionFailure(kind: .hostKey, message: "你没有信任这台 Mac 的主机指纹，已取消连接", error: error)
+                return SessionFailure(kind: .hostKey, message: String(localized: "You didn't trust this Mac's key fingerprint, so the connection was canceled", bundle: .module), error: error)
             case .mismatch(let presented)?:
                 return SessionFailure(kind: .hostKey,
-                                      message: "这台 Mac 的主机指纹和记住的不一致，已阻止连接。可能是重装了系统、添加时链接里的指纹不对，也可能有人冒充。新指纹：\(HostKeyTrust.formatted(presented))。确认没问题后，在主机设置里清除已记住的指纹再连接",
+                                      message: String(localized: "This Mac's key fingerprint doesn't match the one remembered, so the connection was blocked. The Mac may have been reinstalled, the link it was added from may have had a wrong fingerprint, or someone may be impersonating it. New fingerprint: \(HostKeyTrust.formatted(presented)). If you're sure it's fine, clear the remembered fingerprint in “Edit Mac” and connect again.", bundle: .module),
                                       error: error)
             case nil:
-                return SessionFailure(kind: .hostKey, message: "主机指纹验证失败，已阻止连接", error: error)
+                return SessionFailure(kind: .hostKey, message: String(localized: "Couldn't verify the Mac's key fingerprint, so the connection was blocked", bundle: .module), error: error)
             }
-        case .unsupportedEncoding(let e):
-            return SessionFailure(kind: .permanent, message: "服务器使用了不支持的编码（\(e)）", error: error)
-        case .decodeFailed(let s):
-            return SessionFailure(kind: .transient, message: "画面解码失败（\(s)）", error: error)
-        case .cryptoFailed(let s):
-            return SessionFailure(kind: .permanent, message: "加密握手失败（\(s)）", error: error)
+        case .unsupportedEncoding:
+            return SessionFailure(kind: .permanent, message: String(localized: "The Mac used a picture encoding Unfold doesn't support", bundle: .module), error: error)
+        case .decodeFailed:
+            return SessionFailure(kind: .transient, message: String(localized: "Couldn't decode the picture", bundle: .module), error: error)
+        case .cryptoFailed:
+            return SessionFailure(kind: .permanent, message: String(localized: "The encrypted login failed", bundle: .module), error: error)
         }
     }
 }

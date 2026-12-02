@@ -243,13 +243,13 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
     }
 
     @Test func wrongVNCPasswordFailsWithoutRetry() async {
-        let (c, _) = make(smallMock(security: .vncPassword("secret")), credential: .vncPassword("wrong"))
+        let (c, _) = make(smallMock(security: .vncPassword("secret")), credential: .vncPassword("not-it"))
         c.start()
         #expect(await waitUntil { if case .failed = c.state { return true } else { return false } })
         guard case .failed(let f) = c.state else { Issue.record("not failed"); return }
         #expect(f.kind == .authentication)
-        #expect(f.message.contains("登录失败"))
-        #expect(!f.message.contains("wrong"))
+        #expect(f.message.contains("Login failed"))
+        #expect(!f.message.contains("not-it"))
         c.close()
     }
 
@@ -296,7 +296,7 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         #expect(await waitUntil { if case .failed = c.state { return true } else { return false } })
         if case .failed(let f) = c.state {
             #expect(f.kind == .transient)
-            #expect(f.message.contains("重试"))
+            #expect(f.message.contains("Retry"))
         }
         // The user retries; it works again.
         c.retryNow()
@@ -423,9 +423,24 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         // The system's English reason is not put on screen.
         #expect(!SessionErrorDescription.describe(.connectionFailed("connection refused")).message.contains("refused"))
         #expect(SessionErrorDescription.describe(.authenticationFailed(nil)).kind == .authentication)
-        #expect(SessionErrorDescription.describe(.authenticationFailed("bad")).message.contains("bad"))
+        // Underlying reasons (the system's, the server's, the decoder's) stay in `error`, never on screen.
+        let underlying: [(RFBError, String)] = [
+            (.authenticationFailed("Authentication failure: bad"), "bad"),
+            (.protocolViolation("unexpected message type 0x42"), "0x42"),
+            (.unsupportedEncoding(1_464_686_185), "464"),
+            (.decodeFailed("zlib stream error -3"), "zlib"),
+            (.cryptoFailed("SecKeyCreateEncryptedData failed (-50)"), "SecKey"),
+            (.connectionFailed("POSIXErrorCode: Connection refused"), "refused"),
+        ]
+        for (error, leak) in underlying {
+            let f = SessionErrorDescription.describe(error)
+            #expect(!f.message.contains(leak), "\(error)")
+            #expect(f.error == error)
+        }
+        // The remembered fingerprint is cleared on the page called "Edit Mac".
+        #expect(SessionErrorDescription.describe(.hostKeyRejected, hostKeyEvent: .mismatch(presented: "ab12")).message.contains("“Edit Mac”"))
         #expect(SessionErrorDescription.describe(.hostKeyRejected).kind == .hostKey)
-        #expect(SessionErrorDescription.describe(.hostKeyRejected, hostKeyEvent: .declined).message.contains("没有信任"))
+        #expect(SessionErrorDescription.describe(.hostKeyRejected, hostKeyEvent: .declined).message.contains("didn't trust"))
         #expect(SessionErrorDescription.describe(.noUsableSecurityType(offered: [30, 33])).message.contains("30, 33"))
         #expect(SessionErrorDescription.describe(.protocolViolation("x")).kind == .permanent)
         #expect(SessionErrorDescription.describe(.unsupportedEncoding(99)).kind == .permanent)

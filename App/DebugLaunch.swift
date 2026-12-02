@@ -131,10 +131,10 @@ enum DebugLaunch {
         let now: Date = Date()
         let key: String = String(repeating: "3f2a9c41", count: 8)
         let all: [SavedHost] = [
-            SavedHost(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, displayName: "我的 Mac mini",
+            SavedHost(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, displayName: String(localized: "My Mac mini"),
                       host: "100.64.0.10", username: "example", authKind: .macAccount, knownHostKeySHA256: key,
                       lastConnectedAt: now.addingTimeInterval(-5 * 60)),
-            SavedHost(id: UUID(uuidString: "00000000-0000-4000-8000-000000000002")!, displayName: "工作室的 iMac",
+            SavedHost(id: UUID(uuidString: "00000000-0000-4000-8000-000000000002")!, displayName: String(localized: "Studio iMac"),
                       host: "100.64.0.11", username: "example", authKind: .macAccount, knownHostKeySHA256: key,
                       lastConnectedAt: now.addingTimeInterval(-26 * 3600)),
             SavedHost(id: UUID(uuidString: "00000000-0000-4000-8000-000000000003")!, displayName: "MacBook Air",
@@ -162,7 +162,7 @@ enum DebugLaunch {
         guard let address = env["DUOVNC_SEED_HOST"], let password = env["DUOVNC_SEED_VNC_PASS"] else { return }
         let port: UInt16 = env["DUOVNC_SEED_PORT"].flatMap { (s: String) -> UInt16? in UInt16(s) } ?? 5900
         let host: SavedHost = SavedHost(id: UUID(uuidString: "00000000-0000-4000-8000-00000000000a")!,
-                                        displayName: "测试服务端", host: address, port: port, authKind: .vncPassword)
+                                        displayName: String(localized: "Test Server"), host: address, port: port, authKind: .vncPassword)
         do {
             try store.save([host])
             try secrets.setSecret(password, for: host.secretAccount)

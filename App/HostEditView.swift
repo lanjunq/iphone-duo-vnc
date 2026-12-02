@@ -62,8 +62,8 @@ struct HostEditView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("地址") {
-                    TextField("地址", text: $address, prompt: Text("100.x.x.x 或主机名"))
+                LabeledContent("Address") {
+                    TextField("Address", text: $address, prompt: Text("100.x.x.x or host name"))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled(true)
                         .keyboardType(.URL)
@@ -91,39 +91,39 @@ struct HostEditView: View {
             }
 
             Section {
-                LabeledContent("名称") {
-                    TextField("名称", text: $name, prompt: Text(trimmedAddress.isEmpty ? "可选" : trimmedAddress))
+                LabeledContent("Name") {
+                    TextField("Name", text: $name, prompt: trimmedAddress.isEmpty ? Text("Optional") : Text(verbatim: trimmedAddress))
                 }
             }
 
             Section {
-                Picker("登录方式", selection: $authKind) {
-                    Text("Mac 账号").tag(HostAuthKind.macAccount)
-                    Text("VNC 密码").tag(HostAuthKind.vncPassword)
+                Picker("Sign-In Method", selection: $authKind) {
+                    Text("Mac Account").tag(HostAuthKind.macAccount)
+                    Text("VNC Password").tag(HostAuthKind.vncPassword)
                 }
                 if authKind == .macAccount {
-                    LabeledContent("用户名") {
-                        TextField("用户名", text: $username, prompt: Text("Mac 上的用户名"))
+                    LabeledContent("User Name") {
+                        TextField("User Name", text: $username, prompt: Text("User name on the Mac"))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled(true)
                             .textContentType(.username)
                     }
                 }
-                LabeledContent("密码") {
-                    SecureField("密码", text: $password, prompt: Text(hasSavedPassword ? "已保存" : "必填"))
+                LabeledContent("Password") {
+                    SecureField("Password", text: $password, prompt: hasSavedPassword ? Text("Saved") : Text("Required"))
                         .textContentType(.password)
                 }
             } footer: {
                 if let reason = droppedPassword ? Self.droppedPasswordNote : (reason == Self.droppedPasswordNote ? nil : reason) {
                     Text(reason).foregroundStyle(.orange)
                 } else if authKind == .vncPassword {
-                    Text("屏幕共享里设置的 VNC 密码，最多 8 位。")
+                    Text("The VNC password set in Screen Sharing, up to 8 characters.")
                 }
             }
 
             Section {
-                LabeledContent("端口") {
-                    TextField("端口", text: $portText, prompt: Text("5900"))
+                LabeledContent("Port") {
+                    TextField("Port", text: $portText, prompt: Text(verbatim: "5900"))
                         .keyboardType(.numberPad)
                 }
             }
@@ -145,45 +145,45 @@ struct HostEditView: View {
                         .font(.system(.footnote, design: .monospaced))
                         .foregroundStyle(clearPinnedKey ? HierarchicalShapeStyle.secondary : HierarchicalShapeStyle.primary)
                     if !isNew {
-                        Toggle("保存时清除指纹", isOn: $clearPinnedKey)
+                        Toggle("Clear Fingerprint on Save", isOn: $clearPinnedKey)
                     }
                 } header: {
-                    Text("Mac 的密钥指纹")
+                    Text("Mac’s Key Fingerprint")
                 } footer: {
                     if isNew {
-                        Text("来自链接。第一次连接时和 Mac 出示的指纹核对：一致就直接记住，不一致会阻止连接。")
+                        Text("From a link. On the first connection it is checked against the one the Mac presents: if they match it is remembered, otherwise the connection is blocked.")
                     } else {
-                        Text("只有确认 Mac 重装过系统、指纹确实变了时才清除。")
+                        Text("Clear it only if you’re sure the Mac was reinstalled and its fingerprint really changed.")
                     }
                 }
             }
 
             if isNew {
                 Section {
-                    Button("添加并连接") { save(connect: true) }
+                    Button("Add and Connect") { save(connect: true) }
                         .fontWeight(.semibold)
                         .disabled(!canSave)
-                    Button("只保存") { save(connect: false) }
+                    Button("Save Only") { save(connect: false) }
                         .disabled(!canSave)
                 }
             } else {
                 Section {
                     if reason != nil {
-                        Button("保存并连接") { save(connect: true) }
+                        Button("Save and Connect") { save(connect: true) }
                             .fontWeight(.semibold)
                             .disabled(!canSave)
                     } else {
-                        Button("保存") { save(connect: false) }
+                        Button("Save") { save(connect: false) }
                             .fontWeight(.semibold)
                             .disabled(!canSave)
                     }
                 }
                 Section {
-                    Button("删除这台 Mac", role: .destructive) { confirmDelete = true }
+                    Button("Delete This Mac", role: .destructive) { confirmDelete = true }
                 }
             }
         }
-        .navigationTitle(isNew ? "添加 Mac" : "编辑 Mac")
+        .navigationTitle(isNew ? Text("Add Mac") : Text("Edit Mac"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             // Not in the laptop posture: the keyboard would push the page up across the fold.
@@ -217,15 +217,15 @@ struct HostEditView: View {
             case nil: break
             }
         }
-        .confirmationDialog("删除“\(host.shownName)”？",
+        .confirmationDialog("Delete “\(host.shownName)”?",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("删除", role: .destructive) {
+            Button("Delete", role: .destructive) {
                 afterLeaving = .delete
                 dismiss()
             }
-            Button("取消", role: .cancel) { }
+            Button("Cancel", role: .cancel) { }
         } message: {
-            Text("保存的密码也会从钥匙串删除。")
+            Text("Its saved password is deleted from the Keychain too.")
         }
     }
 
@@ -234,8 +234,8 @@ struct HostEditView: View {
     @ViewBuilder
     private var nearbySection: some View {
         if nearby.status == .denied {
-            Section("附近的 Mac") {
-                Text("允许 Unfold 使用本地网络后，同一 Wi‑Fi 下打开了屏幕共享的 Mac 会出现在这里。")
+            Section("Nearby Macs") {
+                Text("Once Unfold may use the local network, Macs on the same Wi‑Fi with Screen Sharing turned on appear here.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -255,9 +255,9 @@ struct HostEditView: View {
                     .disabled(resolving != nil)
                 }
             } header: {
-                Text("附近的 Mac")
+                Text("Nearby Macs")
             } footer: {
-                Text("同一 Wi‑Fi 下打开了屏幕共享的 Mac。能找到它的 Tailscale 机器名时会填机器名。")
+                Text("Macs on the same Wi‑Fi with Screen Sharing turned on. When a Mac’s Tailscale machine name can be found, that name is filled in.")
             }
         }
     }
@@ -270,7 +270,7 @@ struct HostEditView: View {
             let found: (host: String, port: UInt16)? = await nearby.address(of: mac)
             resolving = nil
             guard let found = found else {
-                model.errorMessage = "找不到“\(mac.name)”的地址，请手动填写。"
+                model.errorMessage = String(localized: "Can't find the address of “\(mac.name)”. Type it in.")
                 return
             }
             fill(HostFormFill(HostDraft(host: found.host, port: found.port, name: mac.name)))
@@ -281,10 +281,10 @@ struct HostEditView: View {
     @ViewBuilder
     private var addressFooter: some View {
         if pasteFailed {
-            Label("剪贴板里没有可识别的地址或链接", systemImage: "doc.on.clipboard")
+            Label("No address or link found on the clipboard", systemImage: "doc.on.clipboard")
                 .foregroundStyle(.orange)
         } else if trimmedAddress.isEmpty {
-            Text("Mac 的 Tailscale 地址或机器名，例如 my-mac。")
+            Text("The Mac’s Tailscale address or machine name, for example my-mac.")
         } else {
             let c: HostPolicy.Classification = policy
             switch c.decision {
@@ -301,7 +301,7 @@ struct HostEditView: View {
     }
 
     /// Shown under the password when a link, file or paste came with a password.
-    static let droppedPasswordNote: String = "链接里的密码已忽略，请在这里填写。"
+    static let droppedPasswordNote: String = String(localized: "The password in the link was ignored. Type it here.")
 
     /// Fills the form from pasted text (an address, `unfold://` or `vnc://` link), replacing what an
     /// earlier source filled (see `HostFormFill`).

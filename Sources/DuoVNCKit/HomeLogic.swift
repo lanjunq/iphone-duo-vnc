@@ -88,22 +88,23 @@ public enum AutoConnect {
 
 /// The home-screen subtitle for a host's last connection.
 public enum LastConnectedText {
-    /// "上次连接 今天 09:12", "上次连接 昨天 21:40", "上次连接 11月20日", "上次连接 2025年3月4日"; nil when never.
+    /// "Last connected today 09:12", "… yesterday 21:40", "… 11/20", "… 3/4/2025" (in Chinese "上次连接 今天 09:12",
+    /// "上次连接 11月20日", "上次连接 2025年3月4日"); nil when never.
     public static func describe(_ date: Date?, now: Date, calendar: Calendar) -> String? {
         guard let date = date else { return nil }
         let time: DateComponents = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         let hm: String = String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0)
-        let when: String
+        let month: Int = time.month ?? 0, day: Int = time.day ?? 0
+        let year: String = String(time.year ?? 0)  // a String, so it is not formatted as "2,025"
         if calendar.isDate(date, inSameDayAs: now) {
-            when = "今天 \(hm)"
+            return String(localized: "Last connected today \(hm)", bundle: .module)
         } else if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
                   calendar.isDate(date, inSameDayAs: yesterday) {
-            when = "昨天 \(hm)"
+            return String(localized: "Last connected yesterday \(hm)", bundle: .module)
         } else if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
-            when = "\(time.month ?? 0)月\(time.day ?? 0)日"
+            return String(localized: "Last connected \(month)/\(day)", bundle: .module)
         } else {
-            when = "\(time.year ?? 0)年\(time.month ?? 0)月\(time.day ?? 0)日"
+            return String(localized: "Last connected \(month)/\(day)/\(year)", bundle: .module)
         }
-        return "上次连接 \(when)"
     }
 }

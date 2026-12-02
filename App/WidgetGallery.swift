@@ -17,7 +17,7 @@ struct WidgetGallery: View {
     var body: some View {
         gallery
             .environment(\.colorScheme, colorScheme)
-            .navigationTitle("小组件")
+            .navigationTitle("Widgets")
         .navigationBarTitleDisplayMode(.inline)
     }
 

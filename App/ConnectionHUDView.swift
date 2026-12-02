@@ -34,10 +34,10 @@ final class ConnectionHUDView: UIView {
         detailLabel.numberOfLines = 0
         detailLabel.textAlignment = .center
 
-        retryButton.setTitle("重试", for: .normal)
+        retryButton.setTitle(String(localized: "Retry"), for: .normal)
         retryButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .headline)
         retryButton.addTarget(self, action: #selector(retryTapped(_:)), for: .touchUpInside)
-        closeButton.setTitle("返回", for: .normal)
+        closeButton.setTitle(String(localized: "Back"), for: .normal)
         closeButton.titleLabel?.font = UIFont.preferredFont(forTextStyle: .headline)
         closeButton.addTarget(self, action: #selector(closeTapped(_:)), for: .touchUpInside)
 

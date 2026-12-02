@@ -19,7 +19,7 @@ import DuoVNCKit
     @Test func firstConnectionCoversTheScreenStageByStage() {
         let reaching = overlay(.connecting(attempt: 0))
         #expect(reaching.placement == .cover)
-        #expect(reaching.title == "正在连接")
+        #expect(reaching.title == "Connecting")
         #expect(reaching.detail == nil)
         #expect(reaching.showsSpinner)
         #expect(reaching.offersClose && !reaching.offersRetry)
@@ -27,17 +27,17 @@ import DuoVNCKit
         #expect(reaching.appearanceDelay == SessionOverlay.quickConnectGrace)
 
         #expect(overlay(.idle).placement == .cover)
-        #expect(overlay(.connecting(attempt: 0), step: .loggingIn).title == "正在登录")
+        #expect(overlay(.connecting(attempt: 0), step: .loggingIn).title == "Signing in")
         let loading = overlay(.connected(info))
         #expect(loading.placement == .cover)
-        #expect(loading.title == "正在载入画面")
+        #expect(loading.title == "Loading the picture")
         #expect(!loading.toolbarEnabled)
     }
 
     @Test func preparingIsAHintOverTheLivePicture() {
         let preparing = overlay(.connected(info), onScreen: true, current: true, ready: false)
         #expect(preparing.placement == .hint)
-        #expect(preparing.title == "准备中")
+        #expect(preparing.title == "Getting ready")
         #expect(preparing.toolbarEnabled)
         #expect(!preparing.offersClose)
         #expect(overlay(.connected(info), onScreen: true, current: true, ready: true) == .none)
@@ -46,30 +46,30 @@ import DuoVNCKit
     @Test func reconnectKeepsTheLastPictureUnderACard() {
         let again = overlay(.connecting(attempt: 2), onScreen: true)
         #expect(again.placement == .card)
-        #expect(again.title == "正在连接")
-        #expect(again.detail == "第 2 次重连")
+        #expect(again.title == "Connecting")
+        #expect(again.detail == "Reconnect attempt 2")
         #expect(!again.toolbarEnabled)
         // Connected again but the new connection's frame is not drawn yet: still a card, not black.
         let reloading = overlay(.connected(info), onScreen: true, current: false)
         #expect(reloading.placement == .card)
-        #expect(reloading.title == "正在载入画面")
-        let waiting = overlay(.waitingToReconnect(attempt: 1, delay: 0.5, reason: "连接已断开"), onScreen: true)
+        #expect(reloading.title == "Loading the picture")
+        let waiting = overlay(.waitingToReconnect(attempt: 1, delay: 0.5, reason: "Connection lost"), onScreen: true)
         #expect(waiting.placement == .card)
-        #expect(waiting.title == "连接已断开")
-        #expect(waiting.detail == "1 秒后自动重连")
+        #expect(waiting.title == "Connection lost")
+        #expect(waiting.detail == "Reconnecting in 1 s")
         #expect(waiting.offersRetry && waiting.offersClose)
         #expect(waiting.appearanceDelay == 0)
-        #expect(overlay(.suspended, onScreen: true).title == "已暂停")
+        #expect(overlay(.suspended, onScreen: true).title == "Paused")
     }
 
     @Test func connectedWithoutAPictureIsNeverSilent() {
         // Waiting for the first pixels: loading, as on any connection.
         let waiting = overlay(.connected(info), picture: .awaiting, onScreen: true)
-        #expect(waiting.placement == .card && waiting.title == "正在载入画面" && !waiting.offersRetry)
+        #expect(waiting.placement == .card && waiting.title == "Loading the picture" && !waiting.offersRetry)
         // Past the deadline: says so at once and offers a reconnect, over the last picture or not.
         let late = overlay(.connected(info), picture: .overdue, onScreen: true)
         #expect(late.placement == .card)
-        #expect(late.title == "画面迟迟没有出现")
+        #expect(late.title == "The picture hasn't appeared")
         #expect(late.offersRetry && late.offersClose && late.showsSpinner)
         #expect(late.appearanceDelay == 0)
         #expect(!late.toolbarEnabled)
@@ -80,33 +80,33 @@ import DuoVNCKit
         // While the session still opens a fresh connection by itself: it says it is fetching the picture.
         let pending = overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: true, blankPending: true)
         #expect(pending.placement == .hint)
-        #expect(pending.title == "Mac 的画面是全黑的")
-        #expect(pending.detail == "正在重新获取画面")
+        #expect(pending.title == "The Mac's screen is black")
+        #expect(pending.detail == "Getting the picture again")
         #expect(pending.showsSpinner && !pending.offersReload)
         #expect(pending.toolbarEnabled)
         #expect(pending.appearanceDelay == SessionOverlay.blankPictureGrace)
         // After that: a tap on the hint reloads.
         let stuck = overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: true)
         #expect(stuck.placement == .hint)
-        #expect(stuck.detail == "轻点这里重新载入画面")
+        #expect(stuck.detail == "Tap here to reload the picture")
         #expect(stuck.offersReload && !stuck.showsSpinner)
         #expect(stuck.toolbarEnabled)
         // A black picture is reported before 准备中; a picture that is not black needs nothing.
-        #expect(overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: false).title == "Mac 的画面是全黑的")
-        #expect(overlay(.connected(info), picture: .shown, onScreen: true, current: true, ready: false).title == "准备中")
+        #expect(overlay(.connected(info), picture: .blank, onScreen: true, current: true, ready: false).title == "The Mac's screen is black")
+        #expect(overlay(.connected(info), picture: .shown, onScreen: true, current: true, ready: false).title == "Getting ready")
         #expect(overlay(.connected(info), picture: .shown, onScreen: true, current: true, ready: true) == .none)
     }
 
     @Test func failureIsShownAtOnceWithRetryAndBack() {
-        let failure = SessionFailure(kind: .authentication, message: "登录失败", error: nil)
+        let failure = SessionFailure(kind: .authentication, message: "Login failed", error: nil)
         let cover = overlay(.failed(failure))
         #expect(cover.placement == .cover)
-        #expect(cover.title == "登录失败")
+        #expect(cover.title == "Login failed")
         #expect(!cover.showsSpinner)
         #expect(cover.offersRetry && cover.offersClose)
         #expect(cover.appearanceDelay == 0)
         #expect(overlay(.failed(failure), onScreen: true).placement == .card)
-        #expect(overlay(.waitingToReconnect(attempt: 1, delay: 3, reason: "连接超时")).placement == .cover)
+        #expect(overlay(.waitingToReconnect(attempt: 1, delay: 3, reason: "The connection timed out")).placement == .cover)
     }
 }
 
@@ -244,7 +244,7 @@ final class StepRecorder: SessionControllerDelegate {
 @Suite struct SessionFailureTextTests {
     @Test func aTransientFailureSaysTheReconnectsGaveUp() {
         let lost = SessionErrorDescription.describe(.connectionClosed)
-        #expect(lost.afterReconnectsGaveUp().message == "连接已断开。已多次重连失败，请稍后点“重试”")
+        #expect(lost.afterReconnectsGaveUp().message == "Connection lost. Several reconnects failed. Tap “Retry” later.")
         #expect(lost.afterReconnectsGaveUp().kind == .transient)
     }
 

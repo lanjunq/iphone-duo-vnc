@@ -17,8 +17,8 @@ final class DictationViewController: UIViewController {
     private let textView: UITextView = UITextView()
     private let placeholder: UILabel = UILabel()
     private let hintLabel: UILabel = UILabel()
-    private let buttons: EntrySheetButtons = EntrySheetButtons(dismissTitle: "收起")
-    private static let hint: String = "先在 Mac 上点中输入框。可以用键盘上的麦克风口述，也可以打字或粘贴；换行会发成回车。"
+    private let buttons: EntrySheetButtons = EntrySheetButtons(dismissTitle: String(localized: "Hide"))
+    private static let hint: String = String(localized: "Click the text field on the Mac first. Dictate with the microphone on the keyboard, or type or paste; line breaks are sent as Return.")
 
     init(draft: String) {
         super.init(nibName: nil, bundle: nil)
@@ -34,7 +34,7 @@ final class DictationViewController: UIViewController {
         view.backgroundColor = UIColor.systemBackground
 
         let title: UILabel = UILabel()
-        title.text = "口述到 Mac"
+        title.text = String(localized: "Dictate to the Mac")
         title.font = UIFont.preferredFont(forTextStyle: .headline)
 
         textView.font = UIFont.preferredFont(forTextStyle: .body)
@@ -49,7 +49,7 @@ final class DictationViewController: UIViewController {
         textView.smartInsertDeleteType = .no
         textView.delegate = self
 
-        placeholder.text = "要发到 Mac 的文字"
+        placeholder.text = String(localized: "Text to send to the Mac")
         placeholder.font = textView.font
         placeholder.textColor = UIColor.placeholderText
         placeholder.translatesAutoresizingMaskIntoConstraints = false

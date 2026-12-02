@@ -212,6 +212,30 @@ recognizers (for example the one-finger recognizer giving way when a second fing
 scenario, add an entry (name, touch steps, expected checks) to the JSON file; the step and check
 vocabulary is documented in `Sources/RFBMockOracle/GestureRegression.swift` and `GestureChecks.swift`.
 
+## Interface text
+
+The source text is English; Chinese (zh-Hans) is a translation in a String Catalog. Which target owns
+which text, and the punctuation rules, are in spec/README.md ("界面文案"). To add or change a string:
+
+- App (`App/*.swift`): SwiftUI literals (`Text("Add Mac")`, `Button("Save")`, `.navigationTitle("…")`) are
+  localized as they are; text in a `String` (UIKit labels, alerts, toasts, `model.errorMessage`) is
+  `String(localized: "…")`. Catalog: `App/Localizable.xcstrings`. A string that must not be translated
+  (a number, an address) is `Text(verbatim:)`.
+- Package (`Sources/DuoVNCKit`, `Sources/DuoVNCSession`): `String(localized: "…", bundle: .module)`.
+  Catalogs: `Localizable.xcstrings` next to the sources. Interpolate numbers that can reach 1000 as a
+  `String` (`\(String(n))`), or they are formatted as "1,000". Package tests see the English text.
+- Widget extension (`Widget/`): as in the app; catalog `Widget/Localizable.xcstrings`.
+  `Widget/MacWidgetViews.swift` is also compiled into the app, so its strings are in both catalogs.
+- Info.plist usage descriptions: English in `project.yml`, Chinese in `App/InfoPlist.xcstrings`.
+
+Then `zsh scripts/build-app.sh Debug` (it ends with `scripts/check-strings.sh`). New keys are reported as
+missing: `zsh scripts/check-strings.sh --sync` adds them to the right catalog, then write each zh-Hans
+`value` with `"state" : "translated"` (in Xcode's catalog editor or in the JSON). An interpolation becomes a
+format specifier in the key (`%@` for text, `%lld` for an integer); the Chinese must use the same ones
+(`%1$lld`, `%2$lld` to reorder). The check fails on a missing or untranslated key, mismatched specifiers,
+a key no longer used, and Chinese left in a Swift string literal. Command-line builds do not update the
+catalogs by themselves; Xcode's editor does when the project is open.
+
 ## Experiments
 
 Experiments (now: Picture in Picture, the Mac's sound) are compiled only with the condition `EXPERIMENTS`, which the `Debug`,

@@ -1,0 +1,426 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@. Several reconnects failed. Tap “Retry” later." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@。已多次重连失败，请稍后点“重试”。"
+          }
+        }
+      }
+    },
+    "16-bit" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "16 位"
+          }
+        }
+      }
+    },
+    "All fast, largest: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都快，最大：%@"
+          }
+        }
+      }
+    },
+    "Asked for the picture again. You can also tap “Retry” to reconnect." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重新请求画面，也可以点“重试”重新连接"
+          }
+        }
+      }
+    },
+    "Can't connect to the Mac. Check that the Mac is on, Screen Sharing is turned on, and this iPhone is connected to Tailscale." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到 Mac。请确认 Mac 已开机、屏幕共享已打开、手机已连上 Tailscale。"
+          }
+        }
+      }
+    },
+    "Connecting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在连接"
+          }
+        }
+      }
+    },
+    "Connection lost" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接已断开"
+          }
+        }
+      }
+    },
+    "Couldn't decode the picture" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面解码失败"
+          }
+        }
+      }
+    },
+    "Couldn't verify the Mac's key fingerprint, so the connection was blocked" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主机指纹验证失败，已阻止连接"
+          }
+        }
+      }
+    },
+    "Data wait" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等数据"
+          }
+        }
+      }
+    },
+    "Decode" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解码"
+          }
+        }
+      }
+    },
+    "Disconnected" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已断开"
+          }
+        }
+      }
+    },
+    "Draw" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "绘制"
+          }
+        }
+      }
+    },
+    "Encoding %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编码 %@"
+          }
+        }
+      }
+    },
+    "Frame rate" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帧率"
+          }
+        }
+      }
+    },
+    "Getting ready" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "准备中"
+          }
+        }
+      }
+    },
+    "Getting the picture again" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新获取画面"
+          }
+        }
+      }
+    },
+    "Input→frame" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入→画面"
+          }
+        }
+      }
+    },
+    "Loading the picture" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在载入画面"
+          }
+        }
+      }
+    },
+    "Login failed: wrong user name or password, or this account isn't allowed to use Screen Sharing" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录失败：用户名或密码不对，或这个账号没有屏幕共享权限"
+          }
+        }
+      }
+    },
+    "Nothing changed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面没有变化"
+          }
+        }
+      }
+    },
+    "Paused" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暂停"
+          }
+        }
+      }
+    },
+    "Picture" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面"
+          }
+        }
+      }
+    },
+    "Reconnect attempt %lld" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %lld 次重连"
+          }
+        }
+      }
+    },
+    "Reconnecting in %lld s" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 秒后自动重连"
+          }
+        }
+      }
+    },
+    "Reconnects when you return to the app" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到前台后自动重连"
+          }
+        }
+      }
+    },
+    "Signing in" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在登录"
+          }
+        }
+      }
+    },
+    "Slowest: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主要耗时：%@"
+          }
+        }
+      }
+    },
+    "Tap here to reload the picture" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点这里重新载入画面"
+          }
+        }
+      }
+    },
+    "The Mac sent data Unfold doesn't understand" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器返回了无法识别的数据"
+          }
+        }
+      }
+    },
+    "The Mac used a picture encoding Unfold doesn't support" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器使用了不支持的画面编码"
+          }
+        }
+      }
+    },
+    "The Mac's screen is black" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac 的画面是全黑的"
+          }
+        }
+      }
+    },
+    "The connection timed out. Check that the Mac is online and this iPhone is connected to Tailscale." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接超时。请确认 Mac 在线、手机已连上 Tailscale。"
+          }
+        }
+      }
+    },
+    "The encrypted login failed" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加密登录失败"
+          }
+        }
+      }
+    },
+    "The picture hasn't appeared" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面迟迟没有出现"
+          }
+        }
+      }
+    },
+    "The server doesn't accept this sign-in method (it offers %@). A Mac account needs type 33 or 30; a VNC password needs type 2." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器不接受这种登录方式（服务器提供：%@）。Mac 账号需要类型 33 或 30，VNC 密码需要类型 2。"
+          }
+        }
+      }
+    },
+    "This Mac's key fingerprint doesn't match the one remembered, so the connection was blocked. The Mac may have been reinstalled, the link it was added from may have had a wrong fingerprint, or someone may be impersonating it. New fingerprint: %@. If you're sure it's fine, clear the remembered fingerprint in “Edit Mac” and connect again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 Mac 的主机指纹和记住的不一致，已阻止连接。可能是重装了系统、添加时链接里的指纹不对，也可能有人冒充。新指纹：%@。确认没问题后，在“编辑 Mac”里清除已记住的指纹再连接。"
+          }
+        }
+      }
+    },
+    "Traffic" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "流量"
+          }
+        }
+      }
+    },
+    "Type the login password on “%@”" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“%@”上填入登录密码"
+          }
+        }
+      }
+    },
+    "Unsupported VNC protocol version: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持的 VNC 协议版本：%@"
+          }
+        }
+      }
+    },
+    "Verdict" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结论"
+          }
+        }
+      }
+    },
+    "You didn't trust this Mac's key fingerprint, so the connection was canceled" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你没有信任这台 Mac 的主机指纹，已取消连接"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

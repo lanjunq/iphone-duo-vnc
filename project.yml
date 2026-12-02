@@ -6,7 +6,8 @@ options:
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
-  developmentLanguage: zh-Hans
+  # Interface text is written in English; Chinese (zh-Hans) comes from the String Catalogs (App/README.md).
+  developmentLanguage: en
 # Profile = Release optimization plus the TESTHOOKS launch hooks (auto-connect, demo self-test, perf
 # taps), for measuring performance without touching the phone (scripts/perf.sh). Release has no hooks.
 # Experiments (EXPERIMENTS: Picture in Picture, and the audio background mode it needs) are in Debug,
@@ -20,6 +21,10 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # Xcode extracts every localizable string while compiling; scripts/check-strings.sh compares them
+    # with the String Catalogs.
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     # The version people see; changed only in a release commit. The app and the widget must match.
     MARKETING_VERSION: "1.0.0"
     # The build number stays 1 in the repository; scripts/archive-appstore.sh passes the commit count
@@ -72,11 +77,14 @@ targets:
         CFBundleDisplayName: Unfold
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleDevelopmentRegion: en
+        # The languages the interface comes in (the catalogs only produce a zh-Hans.lproj).
+        CFBundleLocalizations: [en, zh-Hans]
         LSRequiresIPhoneOS: true
         ITSAppUsesNonExemptEncryption: false
-        NSLocalNetworkUsageDescription: Unfold 用本地网络查找同一 Wi‑Fi 下打开了屏幕共享的 Mac，并连接家里或局域网里 Mac 的屏幕共享。
-        NSFaceIDUsageDescription: 确认是你本人后，Unfold 才会在 Mac 上填入已保存的登录密码。
+        # English here; the Chinese is in App/InfoPlist.xcstrings.
+        NSLocalNetworkUsageDescription: Unfold uses the local network to find Macs on the same Wi‑Fi with Screen Sharing turned on, and to connect to Screen Sharing on Macs at home or on your local network.
+        NSFaceIDUsageDescription: Unfold asks for Face ID before it types your saved login password on the Mac.
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
         UIApplicationSupportsIndirectInputEvents: true
@@ -183,7 +191,9 @@ targets:
         CFBundleDisplayName: Unfold
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleDevelopmentRegion: en
+        # The languages the interface comes in (the catalogs only produce a zh-Hans.lproj).
+        CFBundleLocalizations: [en, zh-Hans]
         DuoVNCAppGroup: $(DUOVNC_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

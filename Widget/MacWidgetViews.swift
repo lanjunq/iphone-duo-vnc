@@ -11,7 +11,7 @@ struct MacWidgetContent {
     var host: WidgetHost?
     /// The host's desktop preview; nil when there is none, it cannot be read, or previews are off.
     var preview: UIImage?
-    /// The time the entry is for: "今天" and "昨天" are relative to it.
+    /// The time the entry is for: "today" and "yesterday" are relative to it.
     var date: Date
 
     /// What a tap opens: the connect link, or just the app when no Mac is saved.
@@ -38,7 +38,7 @@ struct ConnectWidgetView: View {
             Text(content.host?.name ?? "Unfold")
                 .font(.headline)
                 .lineLimit(2)
-            Text(content.host == nil ? "添加 Mac" : "连接")
+            content.host == nil ? Text("Add Mac") : Text("Connect")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -61,7 +61,7 @@ struct DesktopWidgetView: View {
                 Text(content.host?.name ?? "Unfold")
                     .font(.headline)
                     .lineLimit(2)
-                if let subtitle = content.host == nil ? "添加 Mac" : content.lastConnected {
+                if let subtitle = content.host == nil ? String(localized: "Add Mac") : content.lastConnected {
                     Text(subtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)

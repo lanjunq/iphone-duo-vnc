@@ -105,7 +105,7 @@ public struct MockServerConfiguration: Sendable {
     /// A configuration for the app's offline demo mode: 3840x2160 `DemoDesktopScene`, no auth,
     /// macOS-like version line, nothing recorded.
     public static func demo(width: Int = 3840, height: Int = 2160) -> MockServerConfiguration {
-        MockServerConfiguration(width: width, height: height, desktopName: "演示 Mac",
+        MockServerConfiguration(width: width, height: height, desktopName: "Demo Mac",
                                 versionLine: "RFB 003.889\n", security: .none, eventLogLimit: 0,
                                 sceneFactory: { w, h in DemoDesktopScene(width: w, height: h) })
     }

@@ -72,46 +72,46 @@ public struct SessionOverlay: Equatable, Sendable {
         }
         switch state {
         case .idle:
-            return busy("正在连接")
+            return busy(String(localized: "Connecting", bundle: .module))
         case .connecting(let attempt):
-            let title: String = step == .loggingIn ? "正在登录" : "正在连接"
-            return busy(title, attempt > 0 ? "第 \(attempt) 次重连" : nil)
+            let title: String = step == .loggingIn ? String(localized: "Signing in", bundle: .module) : String(localized: "Connecting", bundle: .module)
+            return busy(title, attempt > 0 ? String(localized: "Reconnect attempt \(attempt)", bundle: .module) : nil)
         case .connected:
             if !pictureCurrent {
                 if picture == .overdue {
                     // Never a silent black screen: a connection without a picture says so and offers a way out.
-                    return SessionOverlay(placement: blocking, title: "画面迟迟没有出现", detail: "已重新请求画面，也可以点“重试”重新连接",
+                    return SessionOverlay(placement: blocking, title: String(localized: "The picture hasn't appeared", bundle: .module), detail: String(localized: "Asked for the picture again. You can also tap “Retry” to reconnect.", bundle: .module),
                                           showsSpinner: true, offersRetry: true, offersClose: true, toolbarEnabled: false)
                 }
-                return busy("正在载入画面")
+                return busy(String(localized: "Loading the picture", bundle: .module))
             }
             if picture == .blank {
                 // Says that the app knows and what it does; the desktop stays usable (a sleeping display
                 // wakes from a click or a key).
                 if blankReconnectPending {
-                    return SessionOverlay(placement: .hint, title: "Mac 的画面是全黑的", detail: "正在重新获取画面",
+                    return SessionOverlay(placement: .hint, title: String(localized: "The Mac's screen is black", bundle: .module), detail: String(localized: "Getting the picture again", bundle: .module),
                                           showsSpinner: true, appearanceDelay: blankPictureGrace, toolbarEnabled: true)
                 }
-                return SessionOverlay(placement: .hint, title: "Mac 的画面是全黑的", detail: "轻点这里重新载入画面",
+                return SessionOverlay(placement: .hint, title: String(localized: "The Mac's screen is black", bundle: .module), detail: String(localized: "Tap here to reload the picture", bundle: .module),
                                       offersReload: true, appearanceDelay: blankPictureGrace, toolbarEnabled: true)
             }
             if !inputReady {
-                return SessionOverlay(placement: .hint, title: "准备中", showsSpinner: true,
+                return SessionOverlay(placement: .hint, title: String(localized: "Getting ready", bundle: .module), showsSpinner: true,
                                       appearanceDelay: quickConnectGrace, toolbarEnabled: true)
             }
             return .none
         case .waitingToReconnect(_, let delay, let reason):
             let secs: Int = max(1, Int(delay.rounded(.up)))
-            return SessionOverlay(placement: blocking, title: reason, detail: "\(secs) 秒后自动重连",
+            return SessionOverlay(placement: blocking, title: reason, detail: String(localized: "Reconnecting in \(secs) s", bundle: .module),
                                   showsSpinner: true, offersRetry: true, offersClose: true, toolbarEnabled: false)
         case .suspended:
-            return SessionOverlay(placement: blocking, title: "已暂停", detail: "回到前台后自动重连",
+            return SessionOverlay(placement: blocking, title: String(localized: "Paused", bundle: .module), detail: String(localized: "Reconnects when you return to the app", bundle: .module),
                                   offersRetry: true, offersClose: true, toolbarEnabled: false)
         case .failed(let failure):
             return SessionOverlay(placement: blocking, title: failure.message,
                                   offersRetry: true, offersClose: true, toolbarEnabled: false)
         case .closed:
-            return SessionOverlay(placement: blocking, title: "已断开", toolbarEnabled: false)
+            return SessionOverlay(placement: blocking, title: String(localized: "Disconnected", bundle: .module), toolbarEnabled: false)
         }
     }
 }

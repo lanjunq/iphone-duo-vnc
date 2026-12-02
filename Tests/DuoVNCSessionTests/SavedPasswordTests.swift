@@ -48,7 +48,7 @@ final class StubOwner: OwnerAuthenticator {
         let (c, s) = await connectedMacAccountSession()
         let owner = StubOwner(.confirmed)
         #expect(await c.typeSavedPassword(macName: "Example Mac", authenticator: owner) == .typed)
-        #expect(owner.reasons == ["在“Example Mac”上填入登录密码"])
+        #expect(owner.reasons == ["Type the login password on “Example Mac”"])
         let expected = keystrokes(Self.password)
         #expect(await waitUntil { keyEvents(s).count >= expected.count })
         #expect(keyEvents(s) == expected)
@@ -116,7 +116,7 @@ final class StubOwner: OwnerAuthenticator {
     @Test func onlyAMacAccountPasswordIsTyped() async {
         let owner = StubOwner(.confirmed)
         let demo = SessionController(endpoint: .demo)
-        #expect(await demo.typeSavedPassword(macName: "演示 Mac", authenticator: owner) == .manualEntry)
+        #expect(await demo.typeSavedPassword(macName: "Demo Mac", authenticator: owner) == .manualEntry)
         let vncHost = SavedHost(displayName: "Example", host: "mac.example.invalid", authKind: .vncPassword)
         let vnc = SessionController(endpoint: .remote(host: vncHost, credential: .vncPassword("vnc-pw")))
         #expect(await vnc.typeSavedPassword(macName: "Example", authenticator: owner) == .manualEntry)

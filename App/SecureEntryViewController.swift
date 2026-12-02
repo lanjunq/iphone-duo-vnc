@@ -12,17 +12,17 @@ final class SecureEntryViewController: UIViewController, UITextFieldDelegate {
     var onSend: ((String, Bool) -> Bool)?
     var onDismiss: (() -> Void)?
 
-    private let modeControl: UISegmentedControl = UISegmentedControl(items: ["密码", "验证码"])
+    private let modeControl: UISegmentedControl = UISegmentedControl(items: [String(localized: "Password"), String(localized: "Verification Code")])
     private let field: UITextField = UITextField()
     private let hintLabel: UILabel = UILabel()
-    private let buttons: EntrySheetButtons = EntrySheetButtons(dismissTitle: "取消")
+    private let buttons: EntrySheetButtons = EntrySheetButtons(dismissTitle: String(localized: "Cancel"))
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor.systemBackground
 
         let title: UILabel = UILabel()
-        title.text = "输入到 Mac"
+        title.text = String(localized: "Type on the Mac")
         title.font = UIFont.preferredFont(forTextStyle: .headline)
 
         modeControl.selectedSegmentIndex = 0
@@ -44,7 +44,7 @@ final class SecureEntryViewController: UIViewController, UITextFieldDelegate {
         hintLabel.font = UIFont.preferredFont(forTextStyle: .footnote)
         hintLabel.textColor = UIColor.secondaryLabel
         hintLabel.numberOfLines = 0
-        hintLabel.text = "先在 Mac 上点中输入框。内容只会作为按键发送，不会经过剪贴板，也不会被保存。"
+        hintLabel.text = String(localized: "Click the text field on the Mac first. The text is sent only as key presses; it never goes through the clipboard and is never saved.")
 
         buttons.sendButton.addTarget(self, action: #selector(sendTapped(_:)), for: .touchUpInside)
         buttons.sendReturnButton.addTarget(self, action: #selector(sendReturnTapped(_:)), for: .touchUpInside)
@@ -86,7 +86,7 @@ final class SecureEntryViewController: UIViewController, UITextFieldDelegate {
         field.isSecureTextEntry = !otp
         field.textContentType = otp ? UITextContentType.oneTimeCode : UITextContentType.password
         field.keyboardType = otp ? UIKeyboardType.asciiCapableNumberPad : UIKeyboardType.asciiCapable
-        field.placeholder = otp ? "验证码" : "密码"
+        field.placeholder = otp ? String(localized: "Verification Code") : String(localized: "Password")
         if field.isFirstResponder {
             field.reloadInputViews()
         }

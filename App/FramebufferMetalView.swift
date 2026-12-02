@@ -49,7 +49,7 @@ final class FramebufferMetalView: UIView {
             mtk.delegate = renderer
             addSubview(mtk)
         } else {
-            fallbackLabel.text = "这台设备无法使用 Metal，不能显示画面"
+            fallbackLabel.text = String(localized: "This device can't use Metal, so the picture can't be shown")
             fallbackLabel.textColor = .white
             fallbackLabel.textAlignment = .center
             fallbackLabel.numberOfLines = 0

@@ -57,13 +57,13 @@ struct HostListView: View {
                         NavigationLink(value: HomeRoute.settings) {
                             Image(systemName: "gearshape")
                         }
-                        .accessibilityLabel("设置")
+                        .accessibilityLabel("Settings")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         NavigationLink(value: HomeRoute.addHost(nil)) {
                             Image(systemName: "plus")
                         }
-                        .accessibilityLabel("添加 Mac")
+                        .accessibilityLabel("Add Mac")
                     }
                 }
                 .navigationDestination(for: HomeRoute.self) { (route: HomeRoute) in
@@ -93,26 +93,26 @@ struct HostListView: View {
                 .persistentSystemOverlays(.hidden)
                 .defersSystemGestures(on: .all)
         }
-        .confirmationDialog(pendingDelete.map { (h: SavedHost) -> String in "删除“\(h.shownName)”？" } ?? "",
+        .confirmationDialog(pendingDelete.map { (h: SavedHost) -> String in String(localized: "Delete “\(h.shownName)”?") } ?? "",
                             isPresented: deleteShown, titleVisibility: .visible, presenting: pendingDelete) { host in
-            Button("删除", role: .destructive) { model.delete(host) }
-            Button("取消", role: .cancel) { }
+            Button("Delete", role: .destructive) { model.delete(host) }
+            Button("Cancel", role: .cancel) { }
         } message: { _ in
-            Text("保存的密码也会从钥匙串删除。")
+            Text("Its saved password is deleted from the Keychain too.")
         }
-        .alert("连接未加密", isPresented: policyPromptShown, presenting: policyPrompt) { prompt in
-            Button("仍然连接") { start(prompt.host) }
-            Button("取消", role: .cancel) { }
+        .alert("Connection Not Encrypted", isPresented: policyPromptShown, presenting: policyPrompt) { prompt in
+            Button("Connect Anyway") { start(prompt.host) }
+            Button("Cancel", role: .cancel) { }
         } message: { prompt in
             Text(prompt.note)
         }
-        .alert("不能连接", isPresented: blockedShown) {
-            Button("好", role: .cancel) { }
+        .alert("Can't Connect", isPresented: blockedShown) {
+            Button("OK", role: .cancel) { }
         } message: {
             Text(blockedMessage ?? "")
         }
-        .alert("出错了", isPresented: errorShown) {
-            Button("好", role: .cancel) { }
+        .alert("Something Went Wrong", isPresented: errorShown) {
+            Button("OK", role: .cancel) { }
         } message: {
             Text(model.errorMessage ?? "")
         }
@@ -123,21 +123,21 @@ struct HostListView: View {
     private var home: some View {
         if model.hosts.isEmpty {
             ContentUnavailableView {
-                Label("还没有 Mac", systemImage: "desktopcomputer")
+                Label("No Macs Yet", systemImage: "desktopcomputer")
             } description: {
-                Text("在 Mac 上打开屏幕共享，并让手机和 Mac 在同一个 Tailscale 网络里。")
+                Text("Turn on Screen Sharing on the Mac, and put this iPhone and the Mac on the same Tailscale network.")
             } actions: {
                 NavigationLink(value: HomeRoute.addHost(nil)) {
-                    Text("添加 Mac")
+                    Text("Add Mac")
                 }
                 .buttonStyle(.borderedProminent)
-                Button("试试演示模式") {
+                Button("Try Demo Mode") {
                     startDemo()
                 }
             }
         } else {
             List {
-                Section("我的 Mac") {
+                Section("My Macs") {
                     ForEach(model.hosts) { host in
                         Button {
                             connect(host)
@@ -148,24 +148,24 @@ struct HostListView: View {
                             Button(role: .destructive) {
                                 model.delete(host)
                             } label: {
-                                Label("删除", systemImage: "trash")
+                                Label("Delete", systemImage: "trash")
                             }
                             Button {
                                 path.append(HomeRoute.editHost(host.id, reason: nil))
                             } label: {
-                                Label("编辑", systemImage: "pencil")
+                                Label("Edit", systemImage: "pencil")
                             }
                         }
                         .contextMenu {
                             Button {
                                 path.append(HomeRoute.editHost(host.id, reason: nil))
                             } label: {
-                                Label("编辑", systemImage: "pencil")
+                                Label("Edit", systemImage: "pencil")
                             }
                             Button(role: .destructive) {
                                 pendingDelete = host
                             } label: {
-                                Label("删除", systemImage: "trash")
+                                Label("Delete", systemImage: "trash")
                             }
                         }
                     }
@@ -194,7 +194,7 @@ struct HostListView: View {
                 HostEditView(host: host, isNew: false, reason: reason,
                              onConnect: { (saved: SavedHost) in connectAfterPop(saved) })
             } else {
-                ContentUnavailableView("这台 Mac 已删除", systemImage: "desktopcomputer")
+                ContentUnavailableView("This Mac Was Deleted", systemImage: "desktopcomputer")
             }
         #if DEBUG || TESTHOOKS
         case .widgetGallery(let dark):
@@ -220,7 +220,7 @@ struct HostListView: View {
     }
 
     private func startDemo() {
-        launch = SessionLaunch(endpoint: SessionEndpoint.demo, title: "演示模式", hostID: nil)
+        launch = SessionLaunch(endpoint: SessionEndpoint.demo, title: String(localized: "Demo Mode"), hostID: nil)
     }
 
     /// The add / edit page has popped itself (it calls back once it is off screen); the session opens
@@ -247,7 +247,8 @@ struct HostListView: View {
 
     private func start(_ host: SavedHost) {
         guard let credential = model.credential(for: host) else {
-            let reason: String = host.authKind == .macAccount ? "请先填写 Mac 用户名和密码" : "请先填写 VNC 密码"
+            let reason: String = host.authKind == .macAccount ? String(localized: "Fill in the Mac user name and password first")
+                : String(localized: "Fill in the VNC password first")
             path = [HomeRoute.editHost(host.id, reason: reason)]
             return
         }
@@ -261,7 +262,7 @@ struct HostListView: View {
     /// open session to another Mac ends first, one to the same Mac just stays.
     private func open(_ url: URL) {
         guard let link = model.link(for: url) else {
-            model.errorMessage = "无法识别这个链接或文件。"
+            model.errorMessage = String(localized: "Unfold can't read this link or file.")
             return
         }
         switch link {
@@ -269,7 +270,7 @@ struct HostListView: View {
             path = [HomeRoute.addHost(draft)]
         case .connectHost(let id):
             guard let host = model.host(id: id) else {
-                model.errorMessage = "找不到这台 Mac，可能已被删除。"
+                model.errorMessage = String(localized: "Can't find this Mac. It may have been deleted.")
                 return
             }
             path.removeAll()

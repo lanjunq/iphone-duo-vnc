@@ -153,7 +153,7 @@ final class AppModel: ObservableObject {
         do {
             hosts = HostOrdering.byRecentConnection(try store.load())
         } catch {
-            errorMessage = "读取已保存的主机失败：\(String(describing: error))"
+            errorMessage = String(localized: "Couldn't read the saved Macs: \(String(describing: error))")
             return
         }
         reloadPreviews()
@@ -219,7 +219,7 @@ final class AppModel: ObservableObject {
             if previewRemoved { updateWidgets(previewChanged: true) }
         } catch {
             // The error text never contains the password (HostStoreError / SecretStoreError only).
-            errorMessage = "保存失败：\(String(describing: error))"
+            errorMessage = String(localized: "Couldn't save: \(String(describing: error))")
         }
     }
 
@@ -231,7 +231,7 @@ final class AppModel: ObservableObject {
             try secrets.deleteSecret(for: host.secretAccount)
         } catch {
             reload()
-            errorMessage = "删除失败：\(String(describing: error))"
+            errorMessage = String(localized: "Couldn't delete: \(String(describing: error))")
         }
     }
 

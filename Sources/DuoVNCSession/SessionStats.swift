@@ -249,14 +249,14 @@ public extension SessionStats.Summary {
     var rows: [Row] {
         let size = remoteWidth > 0 && remoteHeight > 0 ? "\(remoteWidth)×\(remoteHeight)" : "—"
         return [
-            Row("帧率", .number(String(format: "%.0f", framesPerSecond), unit: "fps", trend: .framesPerSecond)),
-            Row("输入→画面", .number(Self.ms(inputToFrame), unit: "ms", trend: .inputToFrame)),
-            Row("等数据", .number(Self.ms(data), unit: "ms", trend: .data)),
-            Row("解码", .number(Self.ms(decode), unit: "ms", trend: nil)),
-            Row("绘制", .number(Self.ms(draw), unit: "ms", trend: nil)),
-            Row("流量", .number(Self.megabytes(bytesPerSecond), unit: "MB/s", trend: .bytesPerSecond)),
-            Row("画面", .text("\(size) \(Self.encodingName(encoding))" + (Self.formatName(pixelFormat).map { " \($0)" } ?? ""))),
-            Row("结论", .text(verdict.text)),
+            Row(String(localized: "Frame rate", bundle: .module), .number(String(format: "%.0f", framesPerSecond), unit: "fps", trend: .framesPerSecond)),
+            Row(String(localized: "Input→frame", bundle: .module), .number(Self.ms(inputToFrame), unit: "ms", trend: .inputToFrame)),
+            Row(String(localized: "Data wait", bundle: .module), .number(Self.ms(data), unit: "ms", trend: .data)),
+            Row(String(localized: "Decode", bundle: .module), .number(Self.ms(decode), unit: "ms", trend: nil)),
+            Row(String(localized: "Draw", bundle: .module), .number(Self.ms(draw), unit: "ms", trend: nil)),
+            Row(String(localized: "Traffic", bundle: .module), .number(Self.megabytes(bytesPerSecond), unit: "MB/s", trend: .bytesPerSecond)),
+            Row(String(localized: "Picture", bundle: .module), .text("\(size) \(Self.encodingName(encoding))" + (Self.formatName(pixelFormat).map { " \($0)" } ?? ""))),
+            Row(String(localized: "Verdict", bundle: .module), .text(verdict.text)),
         ]
     }
 
@@ -275,7 +275,7 @@ public extension SessionStats.Summary {
     static func formatName(_ format: WirePixelFormat) -> String? {
         switch format {
         case .bgrx8888: return nil
-        case .rgb565: return "16 位"
+        case .rgb565: return String(localized: "16-bit", bundle: .module)
         }
     }
 
@@ -289,7 +289,7 @@ public extension SessionStats.Summary {
         case RFBEncoding.zlib: return "Zlib"
         case RFBEncoding.tight: return "Tight"
         case RFBEncoding.zrle: return "ZRLE"
-        case let other?: return "编码 \(other)"
+        case let other?: return String(localized: "Encoding \(String(other))", bundle: .module)
         }
     }
 }
@@ -297,9 +297,9 @@ public extension SessionStats.Summary {
 public extension SessionStats.Verdict {
     var text: String {
         switch self {
-        case .idle: return "画面没有变化"
-        case .fine(let stage): return "都快，最大：\(stage.text)"
-        case .slow(let stage): return "主要耗时：\(stage.text)"
+        case .idle: return String(localized: "Nothing changed", bundle: .module)
+        case .fine(let stage): return String(localized: "All fast, largest: \(stage.text)", bundle: .module)
+        case .slow(let stage): return String(localized: "Slowest: \(stage.text)", bundle: .module)
         }
     }
 }
@@ -307,9 +307,9 @@ public extension SessionStats.Verdict {
 public extension SessionStats.Stage {
     var text: String {
         switch self {
-        case .data: return "等数据"
-        case .decode: return "解码"
-        case .draw: return "绘制"
+        case .data: return String(localized: "Data wait", bundle: .module)
+        case .decode: return String(localized: "Decode", bundle: .module)
+        case .draw: return String(localized: "Draw", bundle: .module)
         }
     }
 }

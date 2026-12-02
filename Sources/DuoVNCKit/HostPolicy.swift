@@ -37,12 +37,12 @@ public enum HostPolicy {
     public static func classify(_ host: String) -> Classification {
         let norm = normalize(host)
         if norm.isEmpty || norm.count > 253 || norm.contains(where: { $0.isWhitespace || $0 == "/" }) {
-            return Classification(kind: .invalid, decision: .block, note: "主机地址无效", normalizedHost: norm)
+            return Classification(kind: .invalid, decision: .block, note: String(localized: "Invalid host address", bundle: .module), normalizedHost: norm)
         }
         if let v4 = parseIPv4(norm) { return classify(ipv4: v4, normalized: norm) }
         if norm.contains(":") {
             guard let v6 = parseIPv6(norm) else {
-                return Classification(kind: .invalid, decision: .block, note: "主机地址无效", normalizedHost: norm)
+                return Classification(kind: .invalid, decision: .block, note: String(localized: "Invalid host address", bundle: .module), normalizedHost: norm)
             }
             return classify(ipv6: v6, normalized: norm)
         }
@@ -69,20 +69,20 @@ public enum HostPolicy {
     static func make(_ kind: Kind, _ host: String) -> Classification {
         switch kind {
         case .loopback:
-            return Classification(kind: kind, decision: .allow, note: "本机地址", normalizedHost: host)
+            return Classification(kind: kind, decision: .allow, note: String(localized: "Address of this device", bundle: .module), normalizedHost: host)
         case .tailscale:
-            return Classification(kind: kind, decision: .allow, note: "Tailscale 地址，经加密隧道连接", normalizedHost: host)
+            return Classification(kind: kind, decision: .allow, note: String(localized: "Tailscale address, connected through an encrypted tunnel", bundle: .module), normalizedHost: host)
         case .privateLAN:
             return Classification(kind: kind, decision: .warn,
-                                  note: "局域网连接：屏幕和键盘内容未加密，建议改用 Tailscale 地址", normalizedHost: host)
+                                  note: String(localized: "Local network: the screen and keystrokes are not encrypted. Use a Tailscale address instead.", bundle: .module), normalizedHost: host)
         case .publicInternet:
             return Classification(kind: kind, decision: .block,
-                                  note: "公网地址：VNC 画面和键盘内容未加密，已阻止。请通过 Tailscale 连接", normalizedHost: host)
+                                  note: String(localized: "Public address: the screen and keystrokes would not be encrypted, so it is blocked. Connect through Tailscale.", bundle: .module), normalizedHost: host)
         case .unresolvedName:
             return Classification(kind: kind, decision: .warn,
-                                  note: "无法确认这个域名指向哪里；连接后画面和键盘内容可能未加密", normalizedHost: host)
+                                  note: String(localized: "Can't tell where this name points; the screen and keystrokes may not be encrypted", bundle: .module), normalizedHost: host)
         case .invalid:
-            return Classification(kind: kind, decision: .block, note: "主机地址无效", normalizedHost: host)
+            return Classification(kind: kind, decision: .block, note: String(localized: "Invalid host address", bundle: .module), normalizedHost: host)
         }
     }
 
@@ -103,7 +103,7 @@ public enum HostPolicy {
         if name.hasSuffix(".local") { return make(.privateLAN, name) }
         if labels.count == 1 {
             return Classification(kind: .unresolvedName, decision: .allow,
-                                  note: "短主机名，按 Tailscale MagicDNS 名称处理", normalizedHost: name)
+                                  note: String(localized: "Short host name, treated as a Tailscale MagicDNS name", bundle: .module), normalizedHost: name)
         }
         return make(.unresolvedName, name)
     }

@@ -5,7 +5,7 @@ import UIKit
 /// right (spec/keyboard-and-toolbar.md). Glass buttons, the primary one prominent.
 final class EntrySheetButtons: UIStackView {
     /// What both sheets show when nothing was sent (not connected, or input locked).
-    static let notSentHint: String = "没有发送：还没连上 Mac，或输入已锁定。内容还在，连上后再点发送。"
+    static let notSentHint: String = String(localized: "Not sent: not connected to the Mac yet, or input is locked. The text is still here; tap “Send” once connected.")
 
     let dismissButton: UIButton = UIButton(configuration: UIButton.Configuration.glass())
     let sendReturnButton: UIButton = UIButton(configuration: UIButton.Configuration.glass())
@@ -15,8 +15,8 @@ final class EntrySheetButtons: UIStackView {
     init(dismissTitle: String) {
         super.init(frame: .zero)
         dismissButton.configuration?.title = dismissTitle
-        sendReturnButton.configuration?.title = "发送并回车"
-        sendButton.configuration?.title = "发送"
+        sendReturnButton.configuration?.title = String(localized: "Send + Return")
+        sendButton.configuration?.title = String(localized: "Send")
         // The buttons keep their one-line width; the spacer between the dismiss button and the send
         // pair gives way.
         for button in [dismissButton, sendReturnButton, sendButton] {

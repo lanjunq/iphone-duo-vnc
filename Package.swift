@@ -3,6 +3,9 @@ import PackageDescription
 
 let package = Package(
     name: "DuoVNC",
+    // Interface text is written in English; Chinese comes from the String Catalogs of DuoVNCKit and
+    // DuoVNCSession (the only targets with interface text, spec/README.md).
+    defaultLocalization: "en",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         // What the iOS app links: RFBCore (client + security + decoders, re-exported), the mock server
@@ -27,8 +30,9 @@ let package = Package(
         .target(name: "RFBCore", dependencies: ["RFBBase", "RFBSecurity", "RFBDecoders", "RFBClient"]),
         // macOS Screen Sharing's media path (High Performance mode): offers, SRTP, AAC-ELD. Sound only.
         .target(name: "RFBMedia", linkerSettings: [.linkedLibrary("z")]),
-        .target(name: "DuoVNCKit"),
-        .target(name: "DuoVNCSession", dependencies: ["RFBCore", "RFBMedia", "RFBMockServer", "DuoVNCKit"]),
+        .target(name: "DuoVNCKit", resources: [.process("Localizable.xcstrings")]),
+        .target(name: "DuoVNCSession", dependencies: ["RFBCore", "RFBMedia", "RFBMockServer", "DuoVNCKit"],
+                resources: [.process("Localizable.xcstrings")]),
         .executableTarget(name: "rfbprobe", dependencies: ["RFBCore", "RFBMockServer"], linkerSettings: [.linkedLibrary("z")]),
         .target(name: "RFBMockOracle", dependencies: ["RFBMockServer"]),
         .executableTarget(name: "rfbmock", dependencies: ["RFBMockServer", "RFBMockOracle"]),

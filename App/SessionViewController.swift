@@ -183,7 +183,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         lockBadge.clipsToBounds = true
         lockBadge.isUserInteractionEnabled = false
         lockBadge.isHidden = true
-        lockBadge.accessibilityLabel = "已锁定，只看不操作"
+        lockBadge.accessibilityLabel = String(localized: "Locked, view only")
         rootView.addSubview(lockBadge)
 
         hud.translatesAutoresizingMaskIntoConstraints = false
@@ -583,7 +583,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             case .manualEntry:
                 self.presentSecureEntry()
             case .notSent:
-                self.showToast("没有填入密码：还没连上 Mac，或输入已锁定。")
+                self.showToast(String(localized: "Password not filled in: not connected to the Mac yet, or input is locked"))
             }
         }
     }
@@ -790,7 +790,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         DiagnosticsLog.app.record(.screen(.pictureDrawn(connection: connection, first: drawn == .first)))
         refreshOverlay()
         if drawn == .first {
-            showToast("已连接 \(sessionTitle)。单指滑动移动光标，轻点点击；双指滑动滚动，捏合缩放")
+            showToast(String(localized: "Connected to \(sessionTitle). Slide one finger to move the pointer and tap to click; slide two fingers to scroll and pinch to zoom."))
         }
     }
 
@@ -985,14 +985,14 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
             let previous: UIAlertController? = self.hostKeyAlert
             self.resolveHostKeyDecision(false)
             self.pendingHostKeyDecision = continuation
-            let message: String = "第一次连接这台 Mac。它的密钥指纹（SHA-256）是：\n\n\(HostKeyTrust.formatted(fingerprint))\n\n如果这是你自己的 Mac（通过 Tailscale 或家里网络），可以信任。以后指纹变了会阻止连接并提示你。"
-            let alert: UIAlertController = UIAlertController(title: "信任这台 Mac？", message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "取消", style: .cancel, handler: { [weak self, weak alert] (_: UIAlertAction) in
+            let message: String = String(localized: "This is the first connection to this Mac. Its key fingerprint (SHA-256) is:\n\n\(HostKeyTrust.formatted(fingerprint))\n\nIf this is your own Mac (over Tailscale or your home network), you can trust it. If the fingerprint changes later, Unfold blocks the connection and tells you.")
+            let alert: UIAlertController = UIAlertController(title: String(localized: "Trust This Mac?"), message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel, handler: { [weak self, weak alert] (_: UIAlertAction) in
                 guard let self = self, let alert = alert, self.hostKeyAlert === alert else { return }
                 self.hostKeyAlert = nil
                 self.resolveHostKeyDecision(false)
             }))
-            alert.addAction(UIAlertAction(title: "信任并连接", style: .default, handler: { [weak self, weak alert] (_: UIAlertAction) in
+            alert.addAction(UIAlertAction(title: String(localized: "Trust and Connect"), style: .default, handler: { [weak self, weak alert] (_: UIAlertAction) in
                 guard let self = self, let alert = alert, self.hostKeyAlert === alert else { return }
                 self.hostKeyAlert = nil
                 self.resolveHostKeyDecision(true)
@@ -1011,7 +1011,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
 
     func session(_ session: SessionController, didPinHostKeyFor host: SavedHost) {
         onPinHost?(host)
-        showToast("已记住这台 Mac 的指纹")
+        showToast(String(localized: "Remembered this Mac’s fingerprint"))
     }
 
     #if EXPERIMENTS

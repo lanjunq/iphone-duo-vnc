@@ -22,8 +22,8 @@ struct ConnectWidget: Widget {
                 .widgetURL(entry.content.url)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("连接 Mac")
-        .description("轻点连接这台 Mac。")
+        .configurationDisplayName("Connect to Mac")
+        .description("Tap to connect to this Mac.")
         .supportedFamilies([.systemSmall])
     }
 }
@@ -36,8 +36,8 @@ struct DesktopWidget: Widget {
                 .widgetURL(entry.content.url)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("桌面预览")
-        .description("上次连接时看到的桌面，轻点连接这台 Mac。")
+        .configurationDisplayName("Desktop Preview")
+        .description("The desktop from your last connection. Tap to connect to this Mac.")
         .supportedFamilies([.systemMedium])
     }
 }
@@ -54,7 +54,7 @@ struct MacEntity: AppEntity {
     let id: String
     let name: String
 
-    static var mostRecent: MacEntity { MacEntity(id: mostRecentID, name: "最近连接") }
+    static var mostRecent: MacEntity { MacEntity(id: mostRecentID, name: String(localized: "Most Recent")) }
 
     var hostID: UUID? { UUID(uuidString: id) }
 
@@ -82,8 +82,8 @@ struct MacQuery: EntityQuery {
 }
 
 struct SelectMacIntent: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "选择 Mac"
-    static let description: IntentDescription = IntentDescription("小组件显示和连接哪台 Mac。")
+    static let title: LocalizedStringResource = "Choose Mac"
+    static let description: IntentDescription = IntentDescription("Which Mac the widget shows and connects to.")
     /// Only configures widgets; not an action for Shortcuts or Siri.
     static let isDiscoverable: Bool = false
 
