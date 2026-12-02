@@ -11,14 +11,14 @@ import RFBMockServer
 ///   `-DuoVNCSamplePreviews N` gives the first N of them a desktop preview of the demo desktop.
 /// - `-DuoVNCPage home|settings|add|edit|help|about|licenses`: open that page on launch;
 ///   `-DuoVNCPageAddress <address>` prefills the address on `add`.
-/// - `-DuoVNCOpenURL <url>`: hand that URL (an `unfold://` link or a file URL) to the same handler as a
-///   link the system opens the app with, without the system's "Open in" confirmation.
 /// - Environment `DUOVNC_SEED_HOST`, `DUOVNC_SEED_VNC_PASS`, optional `DUOVNC_SEED_PORT`: replace the
 ///   real saved hosts with one VNC-password host (for example the local `rfbmock`) and store its password
 ///   in the keychain, so the normal launch-time automatic connection can be exercised.
 /// - Environment `DUOVNC_AUTO_HOST` with `DUOVNC_AUTO_VNC_PASS` (or `DUOVNC_AUTO_USER` +
 ///   `DUOVNC_AUTO_PASS`, optional `DUOVNC_AUTO_KEY`), optional `DUOVNC_AUTO_PORT`: connect straight
 ///   to that server on launch, nothing stored (`autoConnectEndpoint`).
+/// - Environment `DUOVNC_OPEN_URL`: hand that link or file path to the handler of links the system opens
+///   the app with, without the system's "Open in" confirmation (`openURL`).
 /// - `-DuoVNCOrientation portrait|landscape`: request that interface orientation (`DebugOrientation`).
 /// - `-DuoVNCLayoutLog`: print one line per distinct session layout to stdout.
 /// - `-DuoVNCSelfTest` (demo mode): drive the input path once connected (`runDemoSelfTest`).
@@ -42,8 +42,9 @@ enum DebugLaunch {
         UserDefaults.standard.string(forKey: "DuoVNCPageAddress")
     }
 
+    /// `DUOVNC_OPEN_URL`: an `unfold://` link, or the path of a file such as a `.vncloc`.
     static var openURL: URL? {
-        UserDefaults.standard.string(forKey: "DuoVNCOpenURL").flatMap { (s: String) -> URL? in
+        ProcessInfo.processInfo.environment["DUOVNC_OPEN_URL"].flatMap { (s: String) -> URL? in
             s.hasPrefix("/") ? URL(fileURLWithPath: s) : URL(string: s)
         }
     }
