@@ -18,6 +18,7 @@ public final class MockRFBServer: @unchecked Sendable {
     private var _connectionsServed = 0
     /// When the last connection ended (`MockServerConfiguration.blackAfterIdle`).
     private var lastEnded: Date?
+    private var _macClipboard = ""
 
     public init(configuration: MockServerConfiguration = MockServerConfiguration()) {
         self.configuration = configuration
@@ -88,6 +89,20 @@ public final class MockRFBServer: @unchecked Sendable {
         for s in lock.withLock({ Array(sessions.values) }) { s.enqueue(b.data) }
     }
 
+    /// What the mock Mac's clipboard holds (macOS Screen Sharing mode only).
+    public var macClipboard: String { lock.withLock { _macClipboard } }
+
+    /// Simulates a copy on the Mac: replaces the mock Mac's clipboard and sends the "pasteboard
+    /// changed" status message to every client that declared it and turned watching on, as macOS
+    /// Screen Sharing does. Only meaningful when greeting as `RFB 003.889`. Returns the number of
+    /// clients notified.
+    @discardableResult
+    public func copyOnMac(_ text: String) -> Int {
+        lock.withLock { _macClipboard = text }
+        let all = lock.withLock { Array(sessions.values) }
+        return all.reduce(0) { $0 + ($1.notifyMacClipboardChanged() ? 1 : 0) }
+    }
+
     /// Copies an area of the server framebuffer (like a scroll). Clients that advertised CopyRect get a
     /// CopyRect rectangle (when the source is clean on their side), others get the pixels.
     public func copyRect(fromX: Int, fromY: Int, to dest: RFBRect) {
@@ -153,6 +168,9 @@ final class MockSession: @unchecked Sendable {
     private var pendingResize: (width: Int, height: Int)?
     private var pendingCopies: [(srcX: Int, srcY: Int, dest: RFBRect)] = []
     private var outbox: [Data] = []
+    /// Apple clipboard: the client declared status message 20 (ViewerInfo) and turned watching on.
+    private var understandsStatus = false
+    private var watchesMacClipboard = false
     private var handshakeDone = false
     private var closed = false
 
@@ -406,10 +424,50 @@ final class MockSession: @unchecked Sendable {
                 server.record(.cutText(text))
                 let fb = framebuffer
                 markDirty(sceneLock.withLock { scene.cutText(text, framebuffer: fb) })
+            case AppleClipboard.clipboardRequestType where isAppleScreenSharing:
+                let body = try await reader.bytes(7)
+                server.record(.macClipboardRequest)
+                let id = UInt32(body[3]) << 24 | UInt32(body[4]) << 16 | UInt32(body[5]) << 8 | UInt32(body[6])
+                enqueue(AppleClipboard.clipboardMessage(text: server.macClipboard, requestID: id))
+            case AppleClipboard.clipboardType where isAppleScreenSharing:
+                let header = try await reader.bytes(15)
+                let length = Int(header[11]) << 24 | Int(header[12]) << 16 | Int(header[13]) << 8 | Int(header[14])
+                guard length <= AppleClipboard.maxPayloadLength else {
+                    throw RFBError.protocolViolation("Apple clipboard of \(length) bytes is too large")
+                }
+                let payload = Data(try await reader.bytes(length))
+                // Like the real server, a payload that does not decode is ignored; a write that lands
+                // notifies watching clients, the writer included (measured: 0.2 s later on macOS 27).
+                if let text = AppleClipboard.text(fromCompressed: payload) {
+                    server.record(.macClipboard(text))
+                    server.copyOnMac(text)
+                }
+            case AppleClipboard.autoPasteboardType where isAppleScreenSharing:
+                let body = try await reader.bytes(7)
+                let command = UInt16(body[1]) << 8 | UInt16(body[2])
+                guard command == 1 || command == 2 else { continue }
+                lock.withLock { watchesMacClipboard = command == 1 }
+                server.record(.macClipboardWatch(command == 1))
+            case AppleClipboard.viewerInfoType where isAppleScreenSharing:
+                let body = try await reader.bytes(65)
+                let t = Int(AppleClipboard.statusType)
+                let declared = body[33 + t / 8] & UInt8(0x80 >> (t % 8)) != 0
+                lock.withLock { understandsStatus = declared }
             default:
                 throw RFBError.protocolViolation("unknown client message type \(type)")
             }
         }
+    }
+
+    private var isAppleScreenSharing: Bool {
+        ServerInfo.isAppleScreenSharing(serverVersion: String(server.configuration.versionLine.prefix(11)))
+    }
+
+    /// Sends the "pasteboard changed" status message if this client asked for it.
+    func notifyMacClipboardChanged() -> Bool {
+        guard lock.withLock({ understandsStatus && watchesMacClipboard }) else { return false }
+        enqueue(AppleClipboard.statusMessage(command: AppleClipboard.pasteboardChangedCommand))
+        return true
     }
 
     // MARK: Dirty tracking and hooks

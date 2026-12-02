@@ -42,7 +42,9 @@ public final class RFBClient: @unchecked Sendable {
     private var connectTask: Task<NWByteStream, Error>?
     private var stats = RFBStatistics()
     private var updateObserver: (@Sendable (RFBUpdateTiming) -> Void)?
-    private var appleClipboardObserver: (@Sendable (_ header: Data, _ payload: Data) -> Void)?
+    /// The server is macOS Screen Sharing (`ServerInfo.isAppleScreenSharing`); set at ServerInit.
+    private var appleServer = false
+    private var nextClipboardRequestID: UInt32 = 1
 
     private let eventLock = NSLock()
     private var eventsFinished = false
@@ -183,22 +185,48 @@ public final class RFBClient: @unchecked Sendable {
         lock.withLock { updateObserver = observer }
     }
 
-    /// Experimental, for probing macOS Screen Sharing: calls `observer` (on the receive task) with the
-    /// 16-byte header and the payload of each Apple clipboard message (server message type 31), and
-    /// with the 8 bytes of each Apple status message (type 20, empty payload).
-    /// Without an observer the message is read and dropped.
-    public func setAppleClipboardObserver(_ observer: (@Sendable (_ header: Data, _ payload: Data) -> Void)?) {
-        lock.withLock { appleClipboardObserver = observer }
+    // MARK: - Mac clipboard (macOS Screen Sharing only; see `AppleClipboard`)
+
+    /// Asks the Mac for its clipboard; the text arrives as `.clipboard`. Returns false (and sends
+    /// nothing) when not connected to macOS Screen Sharing.
+    @discardableResult
+    public func requestMacClipboard() -> Bool {
+        let message = lock.withLock { () -> Data? in
+            guard appleServer, phase == .connected else { return nil }
+            defer { nextClipboardRequestID &+= 1 }
+            return AppleClipboard.clipboardRequest(id: nextClipboardRequestID)
+        }
+        guard let message else { return false }
+        enqueue(message)
+        return true
     }
 
-    /// Experimental, for probing: writes `data` as one client message, unchanged.
-    public func sendRawMessage(_ data: Data) {
-        enqueue(data)
+    /// Puts `text` on the Mac's clipboard as plain text. Returns false (and sends nothing) when not
+    /// connected to macOS Screen Sharing or when the text is over `AppleClipboard.maxUncompressedLength`.
+    @discardableResult
+    public func sendMacClipboard(_ text: String) -> Bool {
+        guard lock.withLock({ appleServer }), text.utf8.count < AppleClipboard.maxUncompressedLength - 64 else { return false }
+        enqueue(AppleClipboard.clipboardMessage(text: text))
+        return true
     }
 
-    func deliverAppleClipboard(header: Data, payload: Data) {
-        let observer = lock.withLock { appleClipboardObserver }
-        observer?(header, payload)
+    /// Starts (or stops) `.macClipboardChanged` events: each time something is copied on the Mac.
+    /// Declares the status message to the server, then turns its pasteboard watching on or off.
+    /// Does nothing when not connected to macOS Screen Sharing.
+    public func setMacClipboardWatching(_ on: Bool) {
+        guard lock.withLock({ appleServer }) else { return }
+        if on {
+            enqueue(AppleClipboard.viewerInfo(understoodServerTypes: [AppleClipboard.statusType, AppleClipboard.clipboardType])
+                    + AppleClipboard.autoPasteboard(watch: true))
+        } else {
+            enqueue(AppleClipboard.autoPasteboard(watch: false))
+        }
+    }
+
+    func recordMacClipboard(dropped: Bool) {
+        lock.withLock {
+            if dropped { stats.macClipboardDropped += 1 } else { stats.macClipboardReceived += 1 }
+        }
     }
 
     /// Snapshot of the counters.
@@ -259,6 +287,7 @@ public final class RFBClient: @unchecked Sendable {
             guard phase == .connecting else { return false }
             phase = .connected
             outgoing = outCont
+            appleServer = info.isAppleScreenSharing
             stats.serverInitAt = Date()
             // Queued under the lock so they precede any input message.
             if !early { outCont.yield(setup) }
@@ -379,7 +408,7 @@ public final class RFBClient: @unchecked Sendable {
         switch configuration.earlySetup {
         case .never: early = false
         case .always: early = true
-        case .appleScreenSharing: early = major == 3 && minor == 889
+        case .appleScreenSharing: early = ServerInfo.isAppleScreenSharing(serverVersion: serverVersion)
         }
         try await stream.write(Data([configuration.shared ? 1 : 0]) + (early ? setup : Data()))
         let width = Int(try await reader.u16())
@@ -586,27 +615,45 @@ private final class ReceiveLoop: @unchecked Sendable {
                 let text = String(bytes.map { Character(Unicode.Scalar($0)) })
                 client.emit(.clipboard(text))
             }
-        case 20:
-            // Apple status message (macOS Screen Sharing), 8 bytes; only sent to a viewer that declared
-            // it. Command 2 = the pasteboard changed. Handed to the Apple clipboard observer, no payload.
-            var header = Data([type])
-            header.append(contentsOf: try await reader.bytes(7))
-            client.deliverAppleClipboard(header: header, payload: Data())
-        case 31:
-            // Apple clipboard (macOS Screen Sharing): pad, flags, pad, u32 request id, u32 uncompressed
-            // length, u32 payload length, payload (zlib).
-            var header = Data([type])
-            header.append(contentsOf: try await reader.bytes(15))
-            let h = [UInt8](header)
-            let length = Int(h[12]) << 24 | Int(h[13]) << 16 | Int(h[14]) << 8 | Int(h[15])
-            guard length <= RFBClient.Limits.maxCutTextLength else {
-                throw RFBError.protocolViolation("Apple clipboard length \(length) too large")
+        case AppleClipboard.statusType:
+            // Apple status message (8 bytes), sent only after `setMacClipboardWatching(true)` declared it.
+            let body = try await reader.bytes(7)
+            if UInt16(body[5]) << 8 | UInt16(body[6]) == AppleClipboard.pasteboardChangedCommand {
+                client.emit(.macClipboardChanged)
             }
-            let payload = Data(try await reader.bytes(length))
-            client.deliverAppleClipboard(header: header, payload: payload)
+        case AppleClipboard.clipboardType:
+            try await appleClipboard()
         default:
             throw RFBError.protocolViolation("unknown server message type \(type)")
         }
+    }
+
+    /// Apple Clipboard message (answer to `requestMacClipboard`). Framing depends only on the header's
+    /// payload length, so a payload that is too large or does not decode is read past and dropped
+    /// without ending the connection. The text never goes into logs or statistics.
+    private func appleClipboard() async throws {
+        let header = try await reader.bytes(15)
+        let length = Int(header[11]) << 24 | Int(header[12]) << 16 | Int(header[13]) << 8 | Int(header[14])
+        guard length < AppleClipboard.impossiblePayloadLength else {
+            throw RFBError.protocolViolation("Apple clipboard length \(length) out of range")
+        }
+        guard length <= AppleClipboard.maxPayloadLength else {
+            var left = length
+            while left > 0 {
+                let n = min(left, 1 << 20)
+                try await reader.skip(n)
+                left -= n
+            }
+            client.recordMacClipboard(dropped: true)
+            return
+        }
+        let payload = Data(try await reader.bytes(length))
+        guard let text = AppleClipboard.text(fromCompressed: payload) else {
+            client.recordMacClipboard(dropped: true)
+            return
+        }
+        client.recordMacClipboard(dropped: false)
+        client.emit(.clipboard(text))
     }
 
     /// `bytesBefore`: the transport's byte count before the message-type byte was read.

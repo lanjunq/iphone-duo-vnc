@@ -364,6 +364,7 @@ func runSession(host: String, port: UInt16, credential: RFBCredential, options o
             case .cursorChanged(let c): print("\(trace ? stamp() + " " : "")event: cursor \(c.width)x\(c.height) hotspot \(c.hotspotX),\(c.hotspotY)")
             case .bell: print("event: bell")
             case .clipboard(let t): print("event: clipboard (\(t.count) characters)")
+            case .macClipboardChanged: print("event: mac clipboard changed")
             case .closed(let err):
                 log.lock.withLock { log.closed = .some(err) }
                 if let err { print("event: closed with error \(err)") }

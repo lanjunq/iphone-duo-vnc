@@ -51,6 +51,9 @@ public struct OracleEvent: Codable, Equatable, Sendable {
         case .pointer(let x, let y, let b): self.init(seq: seq, t: t, type: "pointer", x: x, y: y, buttons: Int(b.rawValue))
         case .key(let k, let down): self.init(seq: seq, t: t, type: "key", keysym: Int(k), down: down)
         case .cutText(let s): self.init(seq: seq, t: t, type: "cuttext", text: s)
+        case .macClipboardRequest: self.init(seq: seq, t: t, type: "macclip-request")
+        case .macClipboard(let s): self.init(seq: seq, t: t, type: "macclip", text: s)
+        case .macClipboardWatch(let on): self.init(seq: seq, t: t, type: "macclip-watch", ok: on)
         case .disconnected(let reason): self.init(seq: seq, t: t, type: "disconnect", text: reason)
         case .setPixelFormat, .setEncodings, .updateRequest: return nil
         }

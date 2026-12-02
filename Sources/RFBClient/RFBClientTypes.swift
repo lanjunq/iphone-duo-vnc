@@ -85,8 +85,11 @@ public enum RFBEvent: Sendable, Equatable {
     /// Cursor pseudo-encoding: new remote cursor image (width 0 / height 0 = invisible cursor).
     case cursorChanged(RFBCursor)
     case bell
-    /// ServerCutText (Latin-1 decoded).
+    /// Clipboard text from the server: ServerCutText (Latin-1 decoded), or on macOS Screen Sharing the
+    /// answer to `RFBClient.requestMacClipboard()`.
     case clipboard(String)
+    /// Something was copied on the Mac (macOS Screen Sharing, after `setMacClipboardWatching(true)`).
+    case macClipboardChanged
     /// The session ended. nil = closed by us (`disconnect()` or task cancellation).
     case closed(RFBError?)
 }
@@ -151,6 +154,9 @@ public struct RFBStatistics: Sendable, Equatable {
     public var serverInitAt: Date?
     /// When the first FramebufferUpdate (the answer to the initial full request) was fully decoded.
     public var firstUpdateAt: Date?
+    /// Apple clipboard messages whose text was delivered, and those dropped (too large, or no text).
+    public var macClipboardReceived: Int = 0
+    public var macClipboardDropped: Int = 0
 
     public init() {}
 }

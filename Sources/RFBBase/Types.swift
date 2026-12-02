@@ -134,6 +134,15 @@ public struct ServerInfo: Equatable, Sendable {
     /// All security types the server offered.
     public var offeredSecurityTypes: [UInt8]
 
+    /// The server greeted with Apple's `RFB 003.889`: macOS Screen Sharing, with its own quirks and
+    /// extensions (early setup, Apple clipboard messages). The one test for "is this a Mac".
+    public var isAppleScreenSharing: Bool { Self.isAppleScreenSharing(serverVersion: serverVersion) }
+
+    /// `serverVersion` as in `ServerInfo` ("003.889"), or the whole version line.
+    public static func isAppleScreenSharing(serverVersion: String) -> Bool {
+        serverVersion.hasSuffix("003.889")
+    }
+
     public init(width: Int, height: Int, nativePixelFormat: PixelFormat, name: String,
                 serverVersion: String, securityType: UInt8, offeredSecurityTypes: [UInt8]) {
         self.width = width

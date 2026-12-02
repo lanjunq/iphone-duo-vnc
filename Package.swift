@@ -17,7 +17,7 @@ let package = Package(
         .executable(name: "rfbmock", targets: ["rfbmock"]),
     ],
     targets: [
-        .target(name: "RFBBase"),
+        .target(name: "RFBBase", linkerSettings: [.linkedLibrary("z")]),
         .target(name: "RFBSecurity", dependencies: ["RFBBase"]),
         .target(name: "RFBDecoders", dependencies: ["RFBBase"], linkerSettings: [.linkedLibrary("z")]),
         .target(name: "RFBClient", dependencies: ["RFBBase"]),

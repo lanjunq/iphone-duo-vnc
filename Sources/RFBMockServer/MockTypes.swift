@@ -134,6 +134,12 @@ public enum MockEvent: Sendable, Equatable {
     case key(keysym: UInt32, down: Bool)
     /// ClientCutText, decoded as UTF-8 when valid, else ISO 8859-1 (the RFC encoding).
     case cutText(String)
+    /// macOS Screen Sharing mode: the client asked for the Mac's clipboard (Apple message 11).
+    case macClipboardRequest
+    /// macOS Screen Sharing mode: the client put text on the Mac's clipboard (Apple message 31).
+    case macClipboard(String)
+    /// macOS Screen Sharing mode: the client turned pasteboard watching on or off (Apple message 21).
+    case macClipboardWatch(Bool)
     /// The connection ended; the reason is nil for a clean EOF.
     case disconnected(String?)
 }

@@ -533,6 +533,8 @@ public final class SessionController {
         case .clipboard(let text):
             remoteClipboard = text
             delegate?.session(self, didReceiveClipboard: text)
+        case .macClipboardChanged:
+            break
         case .closed(let error):
             // nil = closed by us; that path already moved the state on.
             if let error { connectionEnded(error, generation: gen) }

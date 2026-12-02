@@ -3,6 +3,7 @@
 //
 //   rfbmock serve [--port N] [--events PATH] [--bind ADDR] [--stall-greeting MS] [--stall-login MS]
 //                 [--stall-picture MS] [--cursor-before-picture] [--black-after-idle MS]
+//                 [--mac-copy-every S]
 //   rfbmock summary EVENTS [--from N]
 //   rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
 //   rfbmock gestures expand SCENARIOS
@@ -18,7 +19,9 @@
 // `MockServerConfiguration.cursorBeforePicture`). --black-after-idle MS serves a black desktop that
 // never changes to a connection opened MS or more after the last one ended, and to the first, unless
 // the client sent its setup together with ClientInit (see
-// `MockServerConfiguration.blackAfterIdle`).
+// `MockServerConfiguration.blackAfterIdle`). --mac-copy-every S simulates a copy on the Mac every S
+// seconds ("rfbmock copy 1", "rfbmock copy 2", ...): clients watching the Mac clipboard are notified
+// and can fetch it (Apple clipboard messages; the demo desktop greets as macOS).
 // Runs until killed.
 // summary / check: read a log, skip its first N lines, reduce the rest (see `OracleTimeline`).
 // check exits 0 and prints PASS, or exits 1 and prints FAIL with the reduced steps.
@@ -33,7 +36,7 @@ import RFBMockOracle
 let usage = """
 usage: rfbmock serve [--port N] [--events PATH] [--bind ADDR]
                      [--stall-greeting MS] [--stall-login MS] [--stall-picture MS]
-                     [--cursor-before-picture] [--black-after-idle MS]
+                     [--cursor-before-picture] [--black-after-idle MS] [--mac-copy-every S]
        rfbmock summary EVENTS [--from N]
        rfbmock check EVENTS [--from N] [--to N] CHECK [ARGS...]
        rfbmock gestures expand SCENARIOS
@@ -119,6 +122,10 @@ case "serve":
         guard let ms = Int(text), ms >= 0 else { fail("--black-after-idle needs milliseconds") }
         return TimeInterval(ms) / 1000
     }
+    let macCopyEvery: Double? = takeOption("--mac-copy-every").map { text in
+        guard let s = Double(text), s > 0 else { fail("--mac-copy-every needs seconds") }
+        return s
+    }
     guard args.isEmpty else { fail("unexpected arguments: \(args.joined(separator: " "))\n\(usage)") }
 
     var writer: EventLogWriter? = nil
@@ -138,7 +145,19 @@ case "serve":
     configuration.blackAfterIdle = blackAfterIdle
     let sink: EventLogWriter? = writer
     configuration.eventObserver = { event in sink?.record(event) }
-    let listener = MockRFBListener(server: MockRFBServer(configuration: configuration))
+    let mockServer = MockRFBServer(configuration: configuration)
+    let listener = MockRFBListener(server: mockServer)
+    if let macCopyEvery {
+        Task {
+            var n = 0
+            while true {
+                try? await Task.sleep(nanoseconds: UInt64(macCopyEvery * 1_000_000_000))
+                n += 1
+                let notified = mockServer.copyOnMac("rfbmock copy \(n)")
+                logToStderr("mac copy \(n), \(notified) client(s) notified")
+            }
+        }
+    }
     listener.stateObserver = { state in logToStderr("listener \(state)") }
     let auth: String
     switch configuration.security {
