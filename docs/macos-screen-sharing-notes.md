@@ -138,17 +138,39 @@ list and the unified log (`log show` works without root and `screensharingd` log
 
 ## Clipboard
 
-Checked in a text field of a session of a non-console account; the console user's session was not
-tried.
+Measured December 2026 (macOS 27.0.1, loopback, type 33 login, unencrypted session, Remote
+Management off, test account's own session) with `tools/rfbctl` and the unified log; message layouts
+read from the `screensharingd` binary. All integers big-endian.
 
-- Client to server: after a ClientCutText, ⌘V pasted **nothing**, for plain ASCII as well as for
-  UTF-8 bytes of Chinese, even 3 s later. It does reach the Mac's pasteboard in some form: text the
-  session had copied itself no longer pasted afterwards. So neither Latin-1 nor UTF-8 clipboard
-  text can be used to deliver text.
-- Server to client: copying in the session (⌘C, which pasted fine within the session) sent no
-  ServerCutText.
-- Advertising the Extended Clipboard pseudo-encoding (`0xC0A1E5CE`) in SetEncodings got no
-  capabilities message back.
+- **Standard RFB clipboard does not carry text.** ClientCutText reaches the Mac's pasteboard, but only
+  as the legacy flavor `com.apple.traditional-mac-plain-text`, which modern text fields do not paste
+  (so ⌘V pastes nothing, and it replaces what was there). The server never sends ServerCutText and
+  ignores the Extended Clipboard pseudo-encoding (`0xC0A1E5CE`).
+- **Apple's clipboard messages work on a plain connection.** No extra encoding, ViewerInfo or other
+  setup is needed for request and send:
+  - ClipboardRequest, client message 11, 8 bytes: `0b`, flags (bit 0: promises only), 2 bytes
+    padding, u32 request id. The server answers with a Clipboard message carrying the same id.
+  - Clipboard, message 31 in both directions: `1f`, padding, flags (bit 0: promises), padding,
+    u32 request id (0 when the client sends), u32 uncompressed length, u32 payload length, payload.
+  - The payload is a zlib stream ended with a **sync flush and not finished**, one stream per
+    message. The server rejects a finished stream ("Clipboard: inflate error 1", that is
+    Z_STREAM_END).
+  - Uncompressed: u32 flavor count, then per flavor a u32-length type name (UTI), u32 flags (0),
+    u32 attribute count, attributes as u32-length key and u32-length value, u32-length data.
+    The Mac sends text as `public.utf8-plain-text`, `com.apple.traditional-mac-plain-text` and
+    `public.utf16-plain-text` (big-endian UTF-16). One `public.utf8-plain-text` flavor with no
+    attributes is enough to set the pasteboard; ⌘V then pastes it, Chinese included.
+  - 3 MB of text went both ways (the reply was 23 KB compressed). The server closes the
+    connection for lengths of 100 MB or more.
+- **Change notification.** AutoPasteboard, client message 21, 8 bytes: `15`, padding, u16 command
+  (1 starts watching the pasteboard, 2 stops), 4 bytes padding. The server then sends status message
+  20 (`14 00 00 04 00 01 00 02`, command 2 = pasteboard changed) 1.0 to 1.3 s after a copy (3 of 3),
+  but only to a viewer that declared message 20 in ViewerInfo: client message 33, 66 bytes, u16
+  version 1 at offset 4, and at offset 34 a 256-bit map of the server message types the viewer
+  understands (type `t` is bit `0x80 >> (t % 8)` of byte `t / 8`). The meaning of offsets 6 to 33
+  is not known; zeros worked. With that map set the server also sent status commands 11 and 12.
+- All of these are refused the same way as keyboard and mouse input when the viewer may only observe
+  (read from the binary, not tested). The console user's session was not tried.
 
 ## Not tested
 
