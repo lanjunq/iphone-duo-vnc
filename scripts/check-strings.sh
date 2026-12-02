@@ -11,6 +11,8 @@
 #   widget extension → Widget/Localizable.xcstrings
 #   DuoVNCKit        → Sources/DuoVNCKit/Localizable.xcstrings
 #   DuoVNCSession    → Sources/DuoVNCSession/Localizable.xcstrings
+#   App Shortcuts    → App/AppShortcuts.xcstrings  (Siri phrases; each key is a phrase list whose zh-Hans
+#                      is a `stringSet` of phrases, every one naming ${applicationName})
 # Problems: a key missing from its catalog, a key without a translated zh-Hans value, a translation whose
 # format specifiers differ from the key's, a catalog key no source uses any more, localizable text in
 # any other target (the RFB* targets have none), an Info.plist usage description without a Chinese
@@ -31,7 +33,10 @@ base = os.path.join(dd, 'Build/Intermediates.noindex/DuoVNC.build/Debug-iphonesi
 catalogs = {'DuoVNC.build': 'App/Localizable.xcstrings', 'UnfoldWidget.build': 'Widget/Localizable.xcstrings',
             'DuoVNCKit-t.build': 'Sources/DuoVNCKit/Localizable.xcstrings',
             'DuoVNCSession-t.build': 'Sources/DuoVNCSession/Localizable.xcstrings'}
-spec = re.compile(r'%(?:\d+\$)?(?:lld|ld|lu|llu|d|i|u|f|@|s|x|X|c|%)')
+# printf specifiers, and the ${name} placeholders of App Intents (parameter summaries, Siri phrases).
+spec = re.compile(r'%(?:\d+\$)?(?:lld|ld|lu|llu|d|i|u|f|@|s|x|X|c|%)|\$\{\w+\}')
+shortcuts_catalog = 'App/AppShortcuts.xcstrings'
+phrases = {}
 problems = []
 
 used = {c: {} for c in catalogs.values()}
@@ -47,8 +52,11 @@ for target in sorted(os.listdir(base)):
                 continue  # a deleted file's leftover
             for table, entries in data.get('tables', {}).items():
                 for e in entries:
-                    where = '%s:%s' % (os.path.relpath(src, root), e['location']['startingLine'])
-                    if target not in catalogs:
+                    # App Intents metadata (a parameter summary) has no line.
+                    where = '%s:%s' % (os.path.relpath(src, root), e.get('location', {}).get('startingLine', '?'))
+                    if target == 'DuoVNC.build' and table == 'AppShortcuts':
+                        phrases.setdefault(e['key'], (where, e.get('values', [e['key']])))
+                    elif target not in catalogs:
                         problems.append('%s: localizable text outside the app, widget, DuoVNCKit and DuoVNCSession: %r' % (where, e['key']))
                     elif table != 'Localizable':
                         problems.append('%s: table %s is not used in this project: %r' % (where, table, e['key']))
@@ -84,6 +92,30 @@ for path, keys in used.items():
     for k in strings:
         if k not in keys:
             problems.append('%s: %r is no longer used (run with --sync)' % (path, k))
+
+# App Shortcuts phrases: the key is the first English phrase; the zh-Hans stringSet lists the Chinese ones.
+cat = load(shortcuts_catalog)
+strings = cat.setdefault('strings', {})
+if mode == '--sync':
+    for k in phrases:
+        strings.setdefault(k, {})
+    for k in [k for k in strings if k not in phrases]:
+        del strings[k]
+    save(shortcuts_catalog, cat)
+for k, (where, values) in sorted(phrases.items()):
+    if k not in strings:
+        problems.append('%s: phrases %r are not in %s (run with --sync)' % (where, values, shortcuts_catalog)); continue
+    unit = strings[k].get('localizations', {}).get('zh-Hans', {}).get('stringSet', {})
+    zh = unit.get('values', [])
+    if unit.get('state') != 'translated' or not zh:
+        problems.append('%s: phrases %r have no zh-Hans stringSet in %s' % (where, values, shortcuts_catalog)); continue
+    for v in zh:
+        if '${applicationName}' not in v:
+            problems.append('%s: zh-Hans phrase %r does not name ${applicationName}' % (shortcuts_catalog, v))
+for k in strings:
+    if k not in phrases:
+        problems.append('%s: %r is no longer used (run with --sync)' % (shortcuts_catalog, k))
+used[shortcuts_catalog] = phrases
 
 # Info.plist usage descriptions.
 info = open('project.yml', encoding='utf-8').read()
