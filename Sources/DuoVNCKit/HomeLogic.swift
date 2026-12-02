@@ -28,7 +28,8 @@ public enum AutoConnect {
     public enum Reason: Equatable, Sendable {
         /// The setting is off.
         case disabled
-        /// Something else already decides what the launch shows (a development launch argument).
+        /// Something else already decides what the launch shows (a link or file the app was opened with, or a
+        /// development launch argument).
         case suppressed
         /// No hosts, or several hosts and none of them ever connected.
         case noCandidate

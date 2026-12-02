@@ -190,6 +190,28 @@ final class AppModel: ObservableObject {
         return !(secret ?? "").isEmpty
     }
 
+    /// What a URL the app was opened with asks for: an `unfold://` link, or a `.vncloc` file shared from
+    /// AirDrop or the Files app (read once; the copy iOS put in the app's Inbox is deleted). nil when it
+    /// is not something the app understands.
+    func link(for url: URL) -> AppLink? {
+        guard url.isFileURL else { return AppLink(url: url) }
+        let scoped: Bool = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        let size: Int = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let data: Data? = size <= HostImport.maxFileSize ? try? Data(contentsOf: url) : nil
+        let fm: FileManager = FileManager.default
+        if let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first,
+           url.standardizedFileURL.path.hasPrefix(documents.appendingPathComponent("Inbox").standardizedFileURL.path) {
+            try? fm.removeItem(at: url)
+        }
+        guard var draft = data.flatMap({ (d: Data) -> HostDraft? in HostImport.draft(fromVNCLoc: d) }) else { return nil }
+        // Screen Sharing names the file after the connection.
+        if draft.name == nil { draft.name = HostImport.text(url.deletingPathExtension().lastPathComponent, max: HostImport.maxNameLength) }
+        return AppLink.addHost(draft)
+    }
+
     /// The credential to connect with, or nil if something required is missing.
     func credential(for host: SavedHost) -> RFBCredential? {
         let stored: String? = (try? secrets.secret(for: host.secretAccount)) ?? nil

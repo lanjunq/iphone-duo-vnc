@@ -23,6 +23,10 @@ struct HostEditView: View {
     @State private var authKind: HostAuthKind
     @State private var clearPinnedKey: Bool = false
     @State private var confirmDelete: Bool = false
+    /// The last paste was not an address or link (shown under the address until it changes).
+    @State private var pasteFailed: Bool = false
+    /// The last paste carried a password, which was ignored.
+    @State private var pasteDroppedPassword: Bool = false
     /// What to do once the page is off screen: after its pop animation has finished (`onDisappear`),
     /// not after a guessed delay.
     @State private var afterLeaving: AfterLeaving? = nil
@@ -51,9 +55,17 @@ struct HostEditView: View {
                         .textContentType(.URL)
                         .focused($addressFocused)
                 }
+                if isNew {
+                    PasteButton(payloadType: String.self) { (strings: [String]) in
+                        let text: String = strings.first ?? ""
+                        Task { @MainActor in paste(text) }
+                    }
+                    .labelStyle(.titleAndIcon)
+                }
             } footer: {
                 addressFooter
             }
+            .onChange(of: address) { pasteFailed = false }
 
             Section {
                 LabeledContent("名称") {
@@ -79,7 +91,7 @@ struct HostEditView: View {
                         .textContentType(.password)
                 }
             } footer: {
-                if let reason = reason {
+                if let reason = pasteDroppedPassword ? Self.droppedPasswordNote : reason {
                     Text(reason).foregroundStyle(.orange)
                 } else if authKind == .vncPassword {
                     Text("屏幕共享里设置的 VNC 密码，最多 8 位。")
@@ -162,7 +174,10 @@ struct HostEditView: View {
     /// The network check for the typed address, from `HostPolicy`.
     @ViewBuilder
     private var addressFooter: some View {
-        if trimmedAddress.isEmpty {
+        if pasteFailed {
+            Label("剪贴板里没有可识别的地址或链接", systemImage: "doc.on.clipboard")
+                .foregroundStyle(.orange)
+        } else if trimmedAddress.isEmpty {
             Text("Mac 的 Tailscale 地址或机器名。")
         } else {
             let c: HostPolicy.Classification = policy
@@ -185,6 +200,24 @@ struct HostEditView: View {
         case .loopback: return "本机地址"
         default: return c.note ?? "可以连接"
         }
+    }
+
+    /// Shown under the password when a link, file or paste came with a password.
+    static let droppedPasswordNote: String = "链接里的密码已忽略，请在这里填写。"
+
+    /// Fills the form from pasted text (an address, `unfold://` or `vnc://` link). Fields the text does
+    /// not carry keep what was typed.
+    private func paste(_ text: String) {
+        guard let draft = HostImport.draft(fromText: text) else {
+            pasteFailed = true
+            return
+        }
+        address = draft.host
+        portText = String(draft.port)
+        if let user = draft.username { username = user }
+        if let n = draft.name { name = n }
+        pasteDroppedPassword = draft.droppedPassword
+        pasteFailed = false
     }
 
     private var trimmedAddress: String {

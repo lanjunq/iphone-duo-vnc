@@ -96,7 +96,9 @@ Screenshots of the pages before a session (Debug and Profile builds only): `-Duo
 shows example hosts from a scratch file and an in-memory keychain (real data untouched), `-DuoVNCSamplePreviews N`
 gives the first N of them a desktop preview of the demo desktop, `-DuoVNCPage
 home|settings|add|edit|help|about|licenses` opens that page, and `-DuoVNCPageAddress <address>` prefills the
-address on `add`. To try the launch-time auto-connect against `rfbmock`, launch once with
+address on `add`. `-DuoVNCOpenURL <url>` hands an `unfold://` link or a file path (a `.vncloc`) to the
+app's link handler as if the system had opened the app with it (`xcrun simctl openurl` works too, but iOS
+first asks "Open in Unfold?", which only a tap answers). To try the launch-time auto-connect against `rfbmock`, launch once with
 `DUOVNC_SEED_HOST`, `DUOVNC_SEED_PORT` and `DUOVNC_SEED_VNC_PASS` (with the `SIMCTL_CHILD_` prefix): it replaces
 the saved hosts with that one test host and stores its password; later cold launches connect by themselves
 while 设置 > 打开时连接上次的 Mac is on. These hooks, `-DuoVNCDemo`, `-DuoVNCPerfTaps`, `DUOVNC_AUTO_*` and

@@ -71,6 +71,27 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # Onboarding (spec/hosts-and-settings.md): unfold:// links and macOS Screen Sharing .vncloc files open
+        # a prefilled add page. vnc:// is only parsed when pasted, not registered.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.lanjunq.duovnc.add
+            CFBundleURLSchemes:
+              - unfold
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: VNC Internet Location
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.apple.vnc-internet-location
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.apple.vnc-internet-location
+            UTTypeDescription: VNC Internet Location
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - vncloc
+        LSSupportsOpeningDocumentsInPlace: false
     settings:
       base:
         PRODUCT_NAME: DuoVNC

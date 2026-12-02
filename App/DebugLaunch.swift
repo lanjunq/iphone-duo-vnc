@@ -11,6 +11,8 @@ import RFBMockServer
 ///   `-DuoVNCSamplePreviews N` gives the first N of them a desktop preview of the demo desktop.
 /// - `-DuoVNCPage home|settings|add|edit|help|about|licenses`: open that page on launch;
 ///   `-DuoVNCPageAddress <address>` prefills the address on `add`.
+/// - `-DuoVNCOpenURL <url>`: hand that URL (an `unfold://` link or a file URL) to the same handler as a
+///   link the system opens the app with, without the system's "Open in" confirmation.
 /// - Environment `DUOVNC_SEED_HOST`, `DUOVNC_SEED_VNC_PASS`, optional `DUOVNC_SEED_PORT`: replace the
 ///   real saved hosts with one VNC-password host (for example the local `rfbmock`) and store its password
 ///   in the keychain, so the normal launch-time automatic connection can be exercised.
@@ -38,6 +40,12 @@ enum DebugLaunch {
 
     static var pageAddress: String? {
         UserDefaults.standard.string(forKey: "DuoVNCPageAddress")
+    }
+
+    static var openURL: URL? {
+        UserDefaults.standard.string(forKey: "DuoVNCOpenURL").flatMap { (s: String) -> URL? in
+            s.hasPrefix("/") ? URL(fileURLWithPath: s) : URL(string: s)
+        }
     }
 
     static var orientation: String? {
@@ -98,7 +106,7 @@ enum DebugLaunch {
 
     /// Launch hooks that decide on their own what the launch shows; the automatic connection stays out.
     static var suppressesAutoConnect: Bool {
-        sampleHostCount != nil || page != nil || autoHost != nil || gestureScriptPath != nil || perfTapsGiven || selfTest
+        sampleHostCount != nil || page != nil || openURL != nil || autoHost != nil || gestureScriptPath != nil || perfTapsGiven || selfTest
     }
 
     static func sampleHosts(count: Int) -> [SavedHost] {

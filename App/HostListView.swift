@@ -19,7 +19,8 @@ enum HomeRoute: Hashable {
     case help
     case about
     case licenses
-    case addHost(prefill: String?)
+    /// Prefilled from a link, a file or the development hook; nil = empty.
+    case addHost(HostDraft?)
     /// `reason` explains why the page opened by itself (e.g. the password is missing).
     case editHost(UUID, reason: String?)
 }
@@ -34,6 +35,7 @@ struct PolicyPrompt: Identifiable {
 /// The home screen (title Unfold): the saved Macs, one tap to connect.
 struct HostListView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject private var appDelegate: AppDelegate
     @State private var path: [HomeRoute] = []
     @State private var launch: SessionLaunch? = nil
     @State private var policyPrompt: PolicyPrompt? = nil
@@ -52,7 +54,7 @@ struct HostListView: View {
                         .accessibilityLabel("设置")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        NavigationLink(value: HomeRoute.addHost(prefill: nil)) {
+                        NavigationLink(value: HomeRoute.addHost(nil)) {
                             Image(systemName: "plus")
                         }
                         .accessibilityLabel("添加 Mac")
@@ -64,6 +66,9 @@ struct HostListView: View {
         }
         .onAppear {
             launchHooks()
+        }
+        .onOpenURL { (url: URL) in
+            open(url)
         }
         .fullScreenCover(item: $launch) { item in
             SessionScreen(launch: item,
@@ -111,7 +116,7 @@ struct HostListView: View {
             } description: {
                 Text("在 Mac 上打开屏幕共享，并让手机和 Mac 在同一个 Tailscale 网络里。")
             } actions: {
-                NavigationLink(value: HomeRoute.addHost(prefill: nil)) {
+                NavigationLink(value: HomeRoute.addHost(nil)) {
                     Text("添加 Mac")
                 }
                 .buttonStyle(.borderedProminent)
@@ -169,8 +174,9 @@ struct HostListView: View {
             AboutView()
         case .licenses:
             LicensesView()
-        case .addHost(let prefill):
-            HostEditView(host: SavedHost(displayName: "", host: prefill ?? ""), isNew: true, reason: nil,
+        case .addHost(let draft):
+            HostEditView(host: draft?.savedHost ?? SavedHost(displayName: "", host: ""), isNew: true,
+                         reason: draft?.droppedPassword == true ? HostEditView.droppedPasswordNote : nil,
                          onConnect: { (host: SavedHost) in connectAfterPop(host) })
         case .editHost(let id, let reason):
             if let host = model.host(id: id) {
@@ -238,6 +244,20 @@ struct HostListView: View {
                                title: displayName(host), hostID: host.id)
     }
 
+    /// Every link and file the app is opened with ends up here. It only ever opens a page for the user
+    /// to confirm: nothing connects, nothing is saved. A session that is open stays open; the page waits
+    /// underneath it.
+    private func open(_ url: URL) {
+        guard let link = model.link(for: url) else {
+            model.errorMessage = "无法识别这个链接或文件。"
+            return
+        }
+        switch link {
+        case .addHost(let draft):
+            path = [HomeRoute.addHost(draft)]
+        }
+    }
+
     /// Runs once per process, when the home screen first appears: development launch arguments, then the
     /// automatic connection to the last Mac (`AutoConnect`). Coming back from a session or from the
     /// background never connects again.
@@ -251,7 +271,8 @@ struct HostListView: View {
         if ProcessInfo.processInfo.arguments.contains("-DuoVNCDemo") {
             startDemo()
         }
-        var suppressed: Bool = launch != nil
+        // Opened by a link or a file: that page is what the user came for.
+        var suppressed: Bool = launch != nil || appDelegate.launchedToOpenURL
         #if DEBUG || TESTHOOKS
         debugLaunchHooks()
         suppressed = suppressed || launch != nil || DebugLaunch.suppressesAutoConnect
@@ -278,11 +299,12 @@ struct HostListView: View {
         case "help": path = [HomeRoute.settings, HomeRoute.help]
         case "about": path = [HomeRoute.settings, HomeRoute.about]
         case "licenses": path = [HomeRoute.settings, HomeRoute.about, HomeRoute.licenses]
-        case "add": path = [HomeRoute.addHost(prefill: DebugLaunch.pageAddress)]
+        case "add": path = [HomeRoute.addHost(DebugLaunch.pageAddress.map { (a: String) -> HostDraft in HostDraft(host: a) })]
         case "edit":
             if let first = model.hosts.first { path = [HomeRoute.editHost(first.id, reason: nil)] }
         default: break
         }
+        if let url = DebugLaunch.openURL { open(url) }
     }
     #endif
 }
