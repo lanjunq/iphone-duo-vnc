@@ -176,6 +176,10 @@ connection, `rfbprobe <host> --env-file .test-account.env --trace --sessions 2 -
 of two connections in a row (`--full-after S` and `--move-after S` add a full request or a pointer move;
 `--late-setup` or `--setup-delay S` reproduce the black first picture on a freshly started server, see
 `rfbprobe --help` for the other knobs).
+`rfbprobe <host> --env-file .test-account.env --study 32,16,32q --phase 8 --rate-mbit 20` measures what
+the server sends in other pixel formats (one line per update with bytes and timing, switching formats
+mid-session, optionally over a simulated slower link); `rfbprobe --zrle-emulate shot.png` estimates the
+same on any picture with a server-like ZRLE encoder.
 `oracle.sh` alone still needs someone to inject the touches (for example the
 Claude iOS Simulator control tool, which needs the owner's one-time approval per simulator).
 

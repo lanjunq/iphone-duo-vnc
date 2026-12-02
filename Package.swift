@@ -25,7 +25,7 @@ let package = Package(
         .target(name: "RFBCore", dependencies: ["RFBBase", "RFBSecurity", "RFBDecoders", "RFBClient"]),
         .target(name: "DuoVNCKit"),
         .target(name: "DuoVNCSession", dependencies: ["RFBCore", "RFBMockServer", "DuoVNCKit"]),
-        .executableTarget(name: "rfbprobe", dependencies: ["RFBCore", "RFBMockServer"]),
+        .executableTarget(name: "rfbprobe", dependencies: ["RFBCore", "RFBMockServer"], linkerSettings: [.linkedLibrary("z")]),
         .target(name: "RFBMockOracle", dependencies: ["RFBMockServer"]),
         .executableTarget(name: "rfbmock", dependencies: ["RFBMockServer", "RFBMockOracle"]),
         .testTarget(name: "RFBBaseTests", dependencies: ["RFBBase"]),

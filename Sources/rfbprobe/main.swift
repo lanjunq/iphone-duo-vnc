@@ -5,6 +5,9 @@
 //            [--trace] [--sessions N] [--gap S] [--full-after S] [--move-after S]
 //            [--early-setup | --late-setup] [--setup-delay S] [--reencode-after S]
 //            [--reencode-alt-after S] [--pixfmt-after S] [--full-every S] [--no-cursor]
+//   rfbprobe <host> ... --study 32,16,8 [--phase S] [--move-every S] [--study-out DIR]
+//            [--switch-reencode] [--switch-mode inline|reconnect] [--rate-mbit N]   (see PixelFormatStudy.swift)
+//   rfbprobe --zrle-emulate a.png ... [--emulate-level N] [--emulate-crop x,y,w,h]
 //
 // --trace prints every update as it arrives (time since ServerInit, rects, pixel area, share of the
 // screen covered so far, whether the framebuffer still looks black), to see what a server sends a
@@ -62,6 +65,11 @@ struct Options {
     var pixfmtAfter: Double?
     var fullEvery: Double?
     var cursor = true
+    var study = StudyOptions()
+    var studyEnabled = false
+    var emulate: [String] = []
+    var emulateLevel: Int32 = 6
+    var emulateCrop: (Int, Int, Int, Int)?
 }
 
 let usage = """
@@ -71,6 +79,10 @@ usage: rfbprobe <host> [--port N] [--user U --password-env VAR | --vnc-password-
                 [--trace] [--sessions N] [--gap S] [--full-after S] [--move-after S]
                 [--early-setup | --late-setup] [--setup-delay S] [--reencode-after S]
                 [--reencode-alt-after S] [--pixfmt-after S] [--full-every S] [--no-cursor]
+                [--study 32,16,15,8 [--phase S] [--move-every S] [--study-out DIR] [--switch-reencode]
+                 [--switch-mode inline|reconnect] [--rate-mbit N]
+                 [--switch-force-after S]]
+       rfbprobe --zrle-emulate a.png ... [--emulate-level N] [--emulate-crop x,y,w,h]
 Without credentials: prints the version line and the offered security types only.
 --no-auth runs a full session with security type None (servers that allow it).
 Env file keys: DUOVNC_USER + DUOVNC_PASS (macOS account), or DUOVNC_VNC_PASS (VNC password).
@@ -179,6 +191,43 @@ func parse(_ args: [String]) -> Options {
         case "--full-every":
             guard let f = Double(value(a)), f >= 0.1 else { fail("bad --full-every") }
             o.fullEvery = f
+        case "--study":
+            o.studyEnabled = true
+            o.study.formats = value(a).split(separator: ",").map { name in
+                guard let f = StudyFormat.named(String(name)) else { fail("unknown format \(name) (32, 16, 15, 8)") }
+                return f
+            }
+        case "--phase":
+            guard let f = Double(value(a)), f > 0 else { fail("bad --phase") }
+            o.study.phase = f
+        case "--move-every":
+            guard let f = Double(value(a)), f > 0 else { fail("bad --move-every") }
+            o.study.moveEvery = f
+        case "--study-out": o.study.out = value(a)
+        case "--switch-reencode": o.study.reencodeOnSwitch = true
+        case "--switch-force-after":
+            guard let r = Double(value(a)), r >= 0 else { fail("bad --switch-force-after") }
+            o.study.forceSwitchAfter = r
+        case "--rate-mbit":
+            guard let r = Double(value(a)), r > 0 else { fail("bad --rate-mbit") }
+            o.study.rateMbit = r
+        case "--switch-mode":
+            switch value(a) {
+            case "inline": o.study.reconnect = false
+            case "reconnect": o.study.reconnect = true
+            default: fail("bad --switch-mode (inline, reconnect)")
+            }
+        case "--zrle-emulate":
+            i += 1
+            while i < args.count, !args[i].hasPrefix("--") { o.emulate.append(args[i]); i += 1 }
+            i -= 1
+        case "--emulate-level":
+            guard let l = Int32(value(a)), (0...9).contains(l) else { fail("bad --emulate-level") }
+            o.emulateLevel = l
+        case "--emulate-crop":
+            let v = value(a).split(separator: ",").compactMap { Int($0) }
+            guard v.count == 4 else { fail("bad --emulate-crop x,y,w,h") }
+            o.emulateCrop = (v[0], v[1], v[2], v[3])
         case "--mock": o.mock = "demo"
         case "--mock-vnc-password-env": o.mockVNCPasswordEnv = value(a)
         case "--password", "--pass", "--vnc-password":
@@ -494,6 +543,10 @@ struct TileCoverage {
 // MARK: - Main
 
 let options = parse(Array(CommandLine.arguments.dropFirst()))
+if !options.emulate.isEmpty {
+    runEmulation(options.emulate, level: options.emulateLevel, crop: options.emulateCrop)
+    exit(0)
+}
 var host = options.host
 var port = options.port
 var mockListener: MockRFBListener?
@@ -530,6 +583,12 @@ guard let cred = credential(from: options) else {
     print("no credentials given: stopping after the security list (no authentication attempted)")
     mockListener?.stop()
     exit(0)
+}
+
+if options.studyEnabled {
+    let code = await runStudy(host: target, port: port, credential: cred, o: options.study)
+    mockListener?.stop()
+    exit(code)
 }
 
 var status: Int32 = 0
