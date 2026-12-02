@@ -33,7 +33,9 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `DeviceOwnerAuthenticator.swift` | the Face ID / passcode check (LocalAuthentication) before 密码 types the saved Mac password |
 | `SessionPictureInPicture.swift` | experiment (设置 > 试验：切到后台时画中画, off by default): feeds scaled frames to an `AVSampleBufferDisplayLayer` behind the Metal view and keeps the session open while the system PiP window is up; its events (supported, started or failed, a heartbeat a minute, closed, back to the app, fallback to disconnect) go to the picture diagnostics; Debug and Profile `DUOVNC_PIP_SIMULATE=1` shows that layer in a corner instead, since the simulator has no PiP |
 | `NetworkMonitor.swift` | NWPathMonitor → reconnect when the network comes back |
-| `Base.xcconfig`, `Signing.xcconfig.example` | bundle id + optional signing settings |
+| `WidgetGallery.swift` | Debug and Profile only: the widgets' views at widget sizes in light and dark, for screenshots (`-DuoVNCPage widgets`, `widgets-dark`) |
+| `Base.xcconfig`, `Signing.xcconfig.example` | bundle id (`DUOVNC_BUNDLE_ID`, from which the widget's id and the App Group follow) + optional signing settings |
+| `../Widget/` | the `UnfoldWidget` extension (spec/widgets.md): `UnfoldWidgets.swift` (widgets, configuration, timeline), `MacWidgetViews.swift` (views, also compiled into the app for the gallery); links only `DuoVNCKit` and reads the App Group the app writes |
 
 `project.yml` (repo root) is the XcodeGen spec; `DuoVNC.xcodeproj` and `App/Info.plist` are generated
 and gitignored.
@@ -50,7 +52,7 @@ and gitignored.
      the Personal Team once the Apple ID is signed in.
    - Paid: developer.apple.com > Account > Membership details.
    - If the team reports that the bundle identifier is unavailable, set your own
-     `PRODUCT_BUNDLE_IDENTIFIER` in Signing.xcconfig.
+     `DUOVNC_BUNDLE_ID` in Signing.xcconfig (the widget extension and the App Group follow it).
 4. The phone: connect it with a cable and tap Trust. Then enable Settings > Privacy & Security >
    Developer Mode (the phone restarts and asks once more after unlocking).
 
@@ -98,7 +100,7 @@ arguments) can be read back with `xcrun simctl spawn <simulator> log show --last
 Screenshots of the pages before a session (Debug and Profile builds only): `-DuoVNCSampleHosts 0|1|3`
 shows example hosts from a scratch file and an in-memory keychain (real data untouched), `-DuoVNCSamplePreviews N`
 gives the first N of them a desktop preview of the demo desktop, `-DuoVNCPage
-home|settings|add|edit|help|about|licenses` opens that page, and `-DuoVNCPageAddress <address>` prefills the
+home|settings|add|edit|help|about|licenses|widgets|widgets-dark` opens that page (`widgets`, `widgets-dark`: the widget gallery), and `-DuoVNCPageAddress <address>` prefills the
 address on `add`. `DUOVNC_OPEN_URL` (environment, with the `SIMCTL_CHILD_` prefix) hands an `unfold://` link
 or a file path (a `.vncloc`) to the app's link handler as if the system had opened the app with it (`xcrun
 simctl openurl` works too, but iOS first asks "Open in Unfold?", which only a tap answers);

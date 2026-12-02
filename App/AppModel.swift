@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import Combine
+import WidgetKit
 import DuoVNCKit
 import DuoVNCSession
 import RFBCore
@@ -53,7 +54,8 @@ enum AppSettings {
 }
 
 /// Saved hosts (JSON in Application Support), their passwords (Keychain, this device only) and their
-/// desktop previews (`PreviewStore` in Caches: not backed up, unreadable while the device is locked).
+/// desktop previews (`PreviewStore` in the Caches of the App Group container shared with the widgets: not
+/// backed up, unreadable while the device is locked). Keeps the widgets' `WidgetSnapshot` up to date.
 @MainActor
 final class AppModel: ObservableObject {
     /// Most recently connected first (see `HostOrdering`).
@@ -69,6 +71,8 @@ final class AppModel: ObservableObject {
     private let store: HostStore
     private let secrets: SecretStore
     private let previewStore: PreviewStore
+    /// nil while showing sample hosts, so development launches never reach the real widgets.
+    private let widgetStore: WidgetSnapshotStore?
 
     init() {
         for key in AppSettings.retiredKeys {
@@ -78,8 +82,9 @@ final class AppModel: ObservableObject {
         let base: URL = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         let file: URL = base.appendingPathComponent("DuoVNC", isDirectory: true).appendingPathComponent("hosts.json")
         let caches: URL = fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-        let previewDirectory: URL = caches.appendingPathComponent("DuoVNC", isDirectory: true)
-            .appendingPathComponent("previews", isDirectory: true)
+        // Previews used to live in the app's own Caches; they are regenerated at the next disconnect.
+        try? fm.removeItem(at: caches.appendingPathComponent("DuoVNC/previews", isDirectory: true))
+        let shared: URL = SharedContainer.url() ?? caches
         #if DEBUG || TESTHOOKS
         if let sample = DebugLaunch.sampleHostCount {
             // Screenshots: example hosts in a scratch file and an in-memory keychain; real data is untouched.
@@ -94,13 +99,15 @@ final class AppModel: ObservableObject {
                 try? memory.setSecret("example-password", for: h.secretAccount)
             }
             DebugLaunch.seedSamplePreviews(store: previewStore, hosts: hosts)
+            widgetStore = nil
             reload()
             return
         }
         #endif
         store = HostStore(fileURL: file)
         secrets = KeychainStore()
-        previewStore = PreviewStore(directory: previewDirectory)
+        previewStore = PreviewStore(directory: SharedContainer.previewsDirectory(in: shared))
+        widgetStore = WidgetSnapshotStore(fileURL: SharedContainer.widgetSnapshotFile(in: shared))
         #if DEBUG || TESTHOOKS
         DebugLaunch.seedTestHost(store: store, secrets: secrets)
         #endif
@@ -115,6 +122,16 @@ final class AppModel: ObservableObject {
             return
         }
         reloadPreviews()
+        updateWidgets()
+    }
+
+    /// Writes what the widgets show; reloads them when it changed, or when `previewChanged`.
+    private func updateWidgets(previewChanged: Bool = false) {
+        guard let widgetStore = widgetStore else { return }
+        let changed: Bool = (try? widgetStore.save(WidgetSnapshot(savedHosts: hosts, previewsEnabled: previewsEnabled))) ?? false
+        if changed || previewChanged {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     /// Reads the previews of the saved hosts and deletes any other preview file (a host removed
@@ -135,8 +152,9 @@ final class AppModel: ObservableObject {
     func savePreview(_ preview: DesktopPreview, for hostID: UUID) {
         guard previewsEnabled, host(id: hostID) != nil else { return }
         // Fails while the device is locked (complete file protection); the old preview then stays.
-        try? previewStore.save(preview, for: hostID)
+        guard (try? previewStore.save(preview, for: hostID)) != nil else { return }
         reloadPreviews()
+        updateWidgets(previewChanged: true)
     }
 
     /// 设置 > 在首页显示桌面预览. Turning it off deletes every stored preview.
@@ -144,6 +162,7 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(enabled, forKey: AppSettings.previewsKey)
         previewsEnabled = enabled
         reloadPreviews()
+        updateWidgets()
     }
 
     func host(id: UUID) -> SavedHost? {
@@ -153,14 +172,16 @@ final class AppModel: ObservableObject {
     /// Saves a host. `password` nil or empty = keep the stored one.
     func save(_ host: SavedHost, password: String?) {
         do {
+            var previewRemoved: Bool = false
             if let old = self.host(id: host.id), !PreviewStore.keepsPreview(from: old, to: host) {
-                try? previewStore.remove(id: host.id)
+                previewRemoved = (try? previewStore.remove(id: host.id)) != nil
             }
             try store.upsert(host)
             if let password = password, !password.isEmpty {
                 try secrets.setSecret(password, for: host.secretAccount)
             }
             reload()
+            if previewRemoved { updateWidgets(previewChanged: true) }
         } catch {
             // The error text never contains the password (HostStoreError / SecretStoreError only).
             errorMessage = "保存失败：\(String(describing: error))"

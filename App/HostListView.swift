@@ -23,6 +23,10 @@ enum HomeRoute: Hashable {
     case addHost(HostDraft?)
     /// `reason` explains why the page opened by itself (e.g. the password is missing).
     case editHost(UUID, reason: String?)
+    #if DEBUG || TESTHOOKS
+    /// Screenshots of the widgets' views (`-DuoVNCPage widgets|widgets-dark`); no other way in.
+    case widgetGallery(dark: Bool)
+    #endif
 }
 
 /// A LAN / unknown-name host waiting for "仍然连接".
@@ -192,6 +196,10 @@ struct HostListView: View {
             } else {
                 ContentUnavailableView("这台 Mac 已删除", systemImage: "desktopcomputer")
             }
+        #if DEBUG || TESTHOOKS
+        case .widgetGallery(let dark):
+            WidgetGallery(colorScheme: dark ? .dark : .light)
+        #endif
         }
     }
 
@@ -320,6 +328,8 @@ struct HostListView: View {
         case "help": path = [HomeRoute.settings, HomeRoute.help]
         case "about": path = [HomeRoute.settings, HomeRoute.about]
         case "licenses": path = [HomeRoute.settings, HomeRoute.about, HomeRoute.licenses]
+        case "widgets": path = [HomeRoute.widgetGallery(dark: false)]
+        case "widgets-dark": path = [HomeRoute.widgetGallery(dark: true)]
         case "add": path = [HomeRoute.addHost(DebugLaunch.pageAddress.map { (a: String) -> HostDraft in HostDraft(host: a) })]
         case "edit":
             if let first = model.hosts.first { path = [HomeRoute.editHost(first.id, reason: nil)] }
