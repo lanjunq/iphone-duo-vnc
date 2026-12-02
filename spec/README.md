@@ -17,7 +17,7 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 9. 长度：每份文档不超过 70 行。超了先删细节，删不动再拆分，并更新下面的列表。
 10. 不进 spec：类名、函数签名、算法步骤、待调的参数、实测过程、任务清单。数值只在它本身就是决定时写。实测细节放 `docs/`，spec 引用它。
 11. “与现状的差异”只写 main 上代码和 spec 的差距，一条一行，不写原因和过程；差距消除就删掉那条，全部消除写“无”。
-12. “待定”只列现在没定的问题；定了就把结论写进“关键决定”或“想要的行为”，并从“待定”删掉。
+12. “待定”只列现在没定的问题；定了就把结论写进“关键决定”或“想要的行为”，并从“待定”删掉。已经按提议实现、只等确认的条目以“提议（已实现，只等确认）：”开头，排在最前，不另分小标题。
 
 ## 文档（自上而下）
 
@@ -37,6 +37,11 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 - `widgets.md`：主屏小组件：两种尺寸、显示哪台 Mac、和 app 共享什么、点按怎么连接。`WidgetSnapshot`、`SharedContainer`、`AppLink`（connect）、`Widget/`、`App/AppModel`、`App/HostListView`。
 - `performance-overlay.md`：会话里的性能数据窗口：指标的量法、结论规则、历史曲线、入口。`SessionStats`、`StatsHistory`、`RFBUpdateTiming`、`App/StatsOverlayView`。
 - `demo-and-tools.md`：演示模式、测试和调试工具、构建配置。`RFBMockServer`、`RFBMockOracle`、`rfbmock`、`rfbprobe`、`App/DebugLaunch`、`App/GestureScriptPlayer`、`tools/`、`scripts/`。
+
+## 界面文案
+
+- 归属：协议层（`RFB*` target）不放界面文案；表示层模型（`DuoVNCKit`、`DuoVNCSession` 里的工具栏标签、遮罩、失败说明、地址说明、性能行）和 App 放，同一句话只写在一处。
+- 标点：一句的状态行和 toast 不加句号，多句的弹窗说明加句号；引用按钮或菜单名用“”，不用「」（提议，见 `product.md` 待定）。
 
 ## 每份模块文档的结构
 

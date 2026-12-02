@@ -1,4 +1,4 @@
-# Duo VNC — iOS app
+# Unfold — iOS app (project and target DuoVNC)
 
 The iPhone app: SwiftUI host list + a UIKit session screen (Metal framebuffer, trackpad-style pointer,
 loupe, toolbar, secure password entry). Everything that does not need UIKit lives in the Swift package
@@ -11,7 +11,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | File | What |
 |---|---|
 | `DuoVNCApp.swift` | `@main` SwiftUI app |
-| `AppModel.swift` | saved hosts (`HostStore` JSON in Application Support) + passwords (`KeychainStore`) + desktop previews (`PreviewStore` in Caches, spec/home-preview.md), `SessionSettings`, `AppSettings` |
+| `AppModel.swift` | saved hosts (`HostStore` JSON in Application Support) + passwords (`KeychainStore`) + desktop previews (`PreviewStore` in the Caches of the App Group shared with the widgets, spec/home-preview.md), the widgets' `WidgetSnapshot`; `AppSettings` (every setting's key and default, registered at launch) and `SessionSettings` |
 | `HostListView.swift` | home screen (title Unfold): saved Macs, the navigation stack every pre-session page is pushed onto, connect + `HostPolicy` warn/block alerts, launch-time auto-connect (`AutoConnect`) |
 | `HostEditView.swift` | add / edit a Mac (pushed form): paste, 附近的 Mac, a fingerprint brought by a link |
 | `NearbyMacBrowser.swift` | 附近的 Mac: `NWBrowser` for `_rfb._tcp` while the add page is open, DNS-SD resolve of a pick, Tailscale-name mapping (`NearbyMacs`) |
@@ -260,3 +260,6 @@ launching with `-showsPerformanceStats YES` (a UserDefaults argument, any build)
    发送 types it as key presses, 发送并回车 adds Return. Nothing goes through the clipboard or into logs.
 6. Dictation: 键盘 ▸ 口述 opens a text panel with the system keyboard; dictate with its microphone
    key, type or paste, then 发送 (or 发送并回车) types the text as key presses, line breaks as Return.
+7. Clipboard: while connected, text copied on the Mac lands on the phone's clipboard (this phone only, not
+   Universal Clipboard); 设置 > Mac 上拷贝的文字放进手机剪贴板 turns it off. There is no way yet to send the
+   phone's clipboard to the Mac.

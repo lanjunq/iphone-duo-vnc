@@ -9,7 +9,7 @@ import RFBMockServer
 ///
 /// - `-DuoVNCSampleHosts 0|1|3`: example hosts in a scratch file and an in-memory keychain;
 ///   `-DuoVNCSamplePreviews N` gives the first N of them a desktop preview of the demo desktop.
-/// - `-DuoVNCPage home|settings|add|edit|help|about|licenses`: open that page on launch;
+/// - `-DuoVNCPage home|settings|add|edit|help|about|licenses|widgets|widgets-dark`: open that page on launch;
 ///   `-DuoVNCPageAddress <address>` prefills the address on `add`.
 /// - Environment `DUOVNC_SEED_HOST`, `DUOVNC_SEED_VNC_PASS`, optional `DUOVNC_SEED_PORT`: replace the
 ///   real saved hosts with one VNC-password host (for example the local `rfbmock`) and store its password
@@ -32,7 +32,11 @@ import RFBMockServer
 /// - Environment `DUOVNC_GESTURE_SCRIPT` (Debug only reads it): play a gesture script
 ///   (`GestureScriptPlayer`).
 ///
-/// Every hook is read here; the rest of the app asks this type.
+/// Every hook is read here; the rest of the app asks this type. The one exception is `-DuoVNCDemo`, which
+/// every build has (HostListView reads it). Values, addresses and passwords come from environment
+/// variables, which stay out of the process's argument list; most switches are launch arguments, but a
+/// few (`DUOVNC_PIP_SIMULATE`, `DUOVNC_NEARBY_DENIED`) are environment variables too. Existing names are
+/// kept: scripts and notes use them.
 enum DebugLaunch {
     static var sampleHostCount: Int? {
         guard let text = UserDefaults.standard.string(forKey: "DuoVNCSampleHosts"), let n = Int(text) else { return nil }
