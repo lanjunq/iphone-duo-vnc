@@ -39,6 +39,9 @@ struct HostEditView: View {
     /// not after a guessed delay.
     @State private var afterLeaving: AfterLeaving? = nil
     @FocusState private var addressFocused: Bool
+    /// The address field was focused by the page itself, not by a tap.
+    @State private var focusedOnOpen: Bool = false
+    @Environment(\.avoidsFold) private var avoidsFold: Bool
 
     init(host: SavedHost, isNew: Bool, reason: String?, onConnect: @escaping (SavedHost) -> Void) {
         self.host = host
@@ -171,9 +174,18 @@ struct HostEditView: View {
         .navigationTitle(isNew ? "添加 Mac" : "编辑 Mac")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            if isNew && address.isEmpty { addressFocused = true }
+            // Not in the laptop posture: the keyboard would push the page up across the fold.
+            if isNew && address.isEmpty && !avoidsFold {
+                addressFocused = true
+                focusedOnOpen = true
+            }
             if isNew { nearby.start() }
         }
+        .onChange(of: avoidsFold) {
+            // The posture became known (or changed) after the page opened.
+            if avoidsFold && focusedOnOpen && address.isEmpty { addressFocused = false }
+        }
+        .onChange(of: addressFocused) { if !addressFocused { focusedOnOpen = false } }
         .onDisappear {
             nearby.stop()
             let next: AfterLeaving? = afterLeaving

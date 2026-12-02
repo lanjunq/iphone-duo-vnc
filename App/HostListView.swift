@@ -398,6 +398,7 @@ private struct FoldAvoiding: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.avoidsFold, insets != EdgeInsets())
             .padding(insets)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(FoldProbe { (bounds: CGRect, divisions: [CGRect]) in
@@ -409,6 +410,11 @@ private struct FoldAvoiding: ViewModifier {
                 }
             })
     }
+}
+
+extension EnvironmentValues {
+    /// The pages are kept to one side of a fold (`FoldAvoiding`, laptop posture).
+    @Entry var avoidsFold: Bool = false
 }
 
 /// Reports its bounds and the fold regions crossing it (see `DuoHardware`).
