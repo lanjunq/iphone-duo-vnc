@@ -61,7 +61,7 @@ public enum PictureEvent: Equatable, Sendable {
     /// The Picture in Picture experiment (设置 > 试验：切到后台时画中画), reported by the app. Only fixed
     /// words and numbers: no error texts, no picture content.
     public enum PiPEvent: Equatable, Sendable {
-        /// Why a session kept open for PiP was dropped after all (the normal background rule applies).
+        /// Why the session was not, or no longer, kept open for PiP (the normal background rule applies).
         public enum Fallback: String, Sendable {
             /// PiP did not start within the grace period after entering the background.
             case notStarted = "not-started"
@@ -69,6 +69,9 @@ public enum PictureEvent: Equatable, Sendable {
             case failed
             /// The user closed the PiP window while the app was in the background.
             case closed
+            /// The setting is on but the device has no PiP (the simulator, for one): the session was
+            /// never kept.
+            case unsupported
         }
 
         /// The session screen set PiP up: whether the device supports it, whether the Debug stand-in is used.

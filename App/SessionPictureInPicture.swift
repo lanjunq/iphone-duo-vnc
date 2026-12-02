@@ -156,7 +156,7 @@ final class SessionPictureInPicture: NSObject {
     /// `onGiveUp` then runs later if PiP does not come up or is closed while still in the background.
     func appDidEnterBackground(onGiveUp: @escaping () -> Void) -> Bool {
         guard available, live, simulated || controller?.canStartPictureInPictureAutomaticallyFromInline == true else {
-            if available { record(.background(kept: false)) }
+            if available { record(.background(kept: false)) } else { record(.fallback(.unsupported)) }
             return false
         }
         record(.background(kept: true))
