@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        }
+      }
+    },
     "(%@ not found)" : {
       "localizations" : {
         "zh-Hans" : {
@@ -211,12 +221,32 @@
         }
       }
     },
+    "Connect to ${mac}" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 ${mac}"
+          }
+        }
+      }
+    },
     "Connect to Last Mac on Launch" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开时连接上次的 Mac"
+          }
+        }
+      }
+    },
+    "Connect to Mac" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接 Mac"
           }
         }
       }
@@ -551,6 +581,16 @@
         }
       }
     },
+    "Mac" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac"
+          }
+        }
+      }
+    },
     "Mac Account" : {
       "localizations" : {
         "zh-Hans" : {
@@ -577,6 +617,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac 的密钥指纹"
+          }
+        }
+      }
+    },
+    "Most Recent" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近连接"
           }
         }
       }
@@ -717,6 +767,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开源许可"
+          }
+        }
+      }
+    },
+    "Opens Unfold and connects to a saved Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Unfold 并连接一台已保存的 Mac。"
           }
         }
       }

@@ -91,3 +91,46 @@ import Testing
         #expect(SharedContainer.url(bundle: Bundle(for: WidgetSnapshotStore.self)) == nil)   // no App Group in tests
     }
 }
+
+@Suite struct LinkInboxTests {
+    let a = UUID(uuidString: "00000000-0000-4000-8000-00000000000A")!
+    let b = UUID(uuidString: "00000000-0000-4000-8000-00000000000B")!
+
+    @Test func emptyInboxDoesNotSuppress() {
+        var inbox = LinkInbox()
+        #expect(inbox.take() == nil)
+        #expect(!inbox.suppressesAutoConnect)
+    }
+
+    @Test func latestLinkWinsAndIsTakenOnce() {
+        var inbox = LinkInbox()
+        inbox.post(.connectHost(a))
+        inbox.post(.connectHost(b))
+        #expect(inbox.take() == .connectHost(b))
+        #expect(inbox.take() == nil)
+    }
+
+    /// The home screen may take the link before or after it decides the launch-time connection; either way the
+    /// automatic connection stays off.
+    @Test func suppressesAutoConnectEvenAfterTheLinkWasTaken() {
+        var inbox = LinkInbox()
+        inbox.post(.connectHost(a))
+        #expect(inbox.suppressesAutoConnect)
+        _ = inbox.take()
+        #expect(inbox.suppressesAutoConnect)
+        let host = SavedHost(displayName: "Example", host: "100.64.0.1")
+        let decision = AutoConnect.decide(enabled: true, suppressed: inbox.suppressesAutoConnect, hosts: [host],
+                                          hasCredential: { _ in true })
+        #expect(decision == .stay(.suppressed))
+    }
+
+    @Test func connectLinkFollowsTheWidgetRules() {
+        let s = WidgetSnapshot(hosts: [WidgetHost(id: a, name: "A"), WidgetHost(id: b, name: "B")], previewsEnabled: false)
+        #expect(s.connectLink(chosen: nil) == .connectHost(a))
+        #expect(s.connectLink(chosen: b) == .connectHost(b))
+        // A deleted Mac falls back to the most recent one.
+        #expect(s.connectLink(chosen: UUID(uuidString: "00000000-0000-4000-8000-00000000000C")!) == .connectHost(a))
+        // No saved Mac: nothing to connect to, the app only opens.
+        #expect(WidgetSnapshot.empty.connectLink(chosen: a) == nil)
+    }
+}

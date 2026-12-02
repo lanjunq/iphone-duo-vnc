@@ -167,6 +167,10 @@ final class AppModel: ObservableObject {
         if changed || previewChanged {
             WidgetCenter.shared.reloadAllTimelines()
         }
+        // The control shows the Mac's name.
+        if changed {
+            ControlCenter.shared.reloadAllControls()
+        }
     }
 
     /// Reads the previews of the saved hosts and deletes any other preview file (a host removed

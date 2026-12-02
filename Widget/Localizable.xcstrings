@@ -51,6 +51,16 @@
         }
       }
     },
+    "Connect to a Mac from Control Center or the Lock Screen." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从控制中心或锁屏连接 Mac。"
+          }
+        }
+      }
+    },
     "Desktop Preview" : {
       "localizations" : {
         "zh-Hans" : {
@@ -91,6 +101,16 @@
         }
       }
     },
+    "Opens Unfold and connects to a saved Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Unfold 并连接一台已保存的 Mac。"
+          }
+        }
+      }
+    },
     "Tap to connect to this Mac." : {
       "localizations" : {
         "zh-Hans" : {
@@ -107,6 +127,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上次连接时看到的桌面，轻点连接这台 Mac。"
+          }
+        }
+      }
+    },
+    "Which Mac the control connects to." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "控件连接哪台 Mac。"
           }
         }
       }

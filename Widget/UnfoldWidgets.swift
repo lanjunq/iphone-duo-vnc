@@ -11,6 +11,7 @@ struct UnfoldWidgets: WidgetBundle {
     var body: some Widget {
         ConnectWidget()
         DesktopWidget()
+        ConnectControl()
     }
 }
 
@@ -43,43 +44,6 @@ struct DesktopWidget: Widget {
 }
 
 // MARK: - Configuration
-
-/// Which Mac a widget is for: "最近连接" (the first on the home screen) or one saved Mac.
-struct MacEntity: AppEntity {
-    static let mostRecentID: String = "recent"
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Mac"
-    static let defaultQuery: MacQuery = MacQuery()
-
-    /// `mostRecentID` or a saved host's id.
-    let id: String
-    let name: String
-
-    static var mostRecent: MacEntity { MacEntity(id: mostRecentID, name: String(localized: "Most Recent")) }
-
-    var hostID: UUID? { UUID(uuidString: id) }
-
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
-}
-
-struct MacQuery: EntityQuery {
-    func entities(for identifiers: [MacEntity.ID]) async throws -> [MacEntity] {
-        all().filter { (e: MacEntity) -> Bool in identifiers.contains(e.id) }
-    }
-
-    func suggestedEntities() async throws -> [MacEntity] {
-        all()
-    }
-
-    func defaultResult() async -> MacEntity? {
-        .mostRecent
-    }
-
-    private func all() -> [MacEntity] {
-        [MacEntity.mostRecent] + SharedData.snapshot().hosts.map { (h: WidgetHost) -> MacEntity in
-            MacEntity(id: h.id.uuidString, name: h.name)
-        }
-    }
-}
 
 struct SelectMacIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Choose Mac"
@@ -144,17 +108,5 @@ struct MacTimelineProvider: AppIntentTimelineProvider {
             result.append(MacEntry(date: midnight, content: MacWidgetContent(host: host, preview: preview, date: midnight)))
         }
         return (result, locked)
-    }
-}
-
-/// The App Group data the app writes (`SharedContainer`).
-enum SharedData {
-    static func snapshot() -> WidgetSnapshot {
-        guard let container = SharedContainer.url() else { return .empty }
-        return WidgetSnapshotStore(fileURL: SharedContainer.widgetSnapshotFile(in: container)).load()
-    }
-
-    static func previewStore() -> PreviewStore? {
-        SharedContainer.url().map { (c: URL) -> PreviewStore in PreviewStore(directory: SharedContainer.previewsDirectory(in: c)) }
     }
 }

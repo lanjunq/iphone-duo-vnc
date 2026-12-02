@@ -40,6 +40,8 @@ struct PolicyPrompt: Identifiable {
 struct HostListView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject private var appDelegate: AppDelegate
+    /// Links from `ConnectMacIntent`, routed like opened URLs.
+    @ObservedObject private var linkInbox: AppLinkInbox = AppLinkInbox.shared
     @State private var path: [HomeRoute] = []
     @State private var launch: SessionLaunch? = nil
     @State private var policyPrompt: PolicyPrompt? = nil
@@ -72,9 +74,13 @@ struct HostListView: View {
         }
         .onAppear {
             launchHooks()
+            routeInbox()
         }
         .onOpenURL { (url: URL) in
             open(url)
+        }
+        .onChange(of: linkInbox.inbox.pending) {
+            routeInbox()
         }
         .fullScreenCover(item: $launch, onDismiss: {
             if let host = connectAfterSession {
@@ -265,6 +271,17 @@ struct HostListView: View {
             model.errorMessage = String(localized: "Unfold can't read this link or file.")
             return
         }
+        open(link)
+    }
+
+    /// A link an App Intent left in the inbox (Shortcuts, Siri, Spotlight, the control): routed as if the app had
+    /// been opened with it.
+    private func routeInbox() {
+        if let link = linkInbox.take() { open(link) }
+    }
+
+    /// The one router for every link, whether it came as a URL or from the inbox.
+    private func open(_ link: AppLink) {
         switch link {
         case .addHost(let draft):
             path = [HomeRoute.addHost(draft)]
@@ -297,8 +314,8 @@ struct HostListView: View {
         if ProcessInfo.processInfo.arguments.contains("-DuoVNCDemo") {
             startDemo()
         }
-        // Opened by a link or a file: that page is what the user came for.
-        var suppressed: Bool = launch != nil || appDelegate.launchedToOpenURL
+        // Opened by a link, a file or an App Intent: that is what the user came for.
+        var suppressed: Bool = launch != nil || appDelegate.launchedToOpenURL || linkInbox.inbox.suppressesAutoConnect
         #if DEBUG || TESTHOOKS
         debugLaunchHooks()
         suppressed = suppressed || launch != nil || DebugLaunch.suppressesAutoConnect

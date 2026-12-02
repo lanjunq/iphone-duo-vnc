@@ -61,6 +61,9 @@ targets:
         buildPhase: resources
       # The widgets' views, only for the Debug and Profile gallery page that renders them (-DuoVNCPage widgets).
       - path: Widget/MacWidgetViews.swift
+      # The Mac entity and "Connect to Mac" (spec/shortcuts-and-controls.md): an intent that opens the app must be
+      # in the app, where the system performs it; the widget extension compiles the same file for its configuration.
+      - path: Widget/MacIntents.swift
     dependencies:
       - target: UnfoldWidget
       - package: DuoVNCPackage

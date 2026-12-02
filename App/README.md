@@ -228,6 +228,10 @@ which text, and the punctuation rules, are in spec/README.md ("界面文案"). T
 - Widget extension (`Widget/`): as in the app; catalog `Widget/Localizable.xcstrings`.
   `Widget/MacWidgetViews.swift` is also compiled into the app, so its strings are in both catalogs.
 - Info.plist usage descriptions: English in `project.yml`, Chinese in `App/InfoPlist.xcstrings`.
+- Siri phrases of the App Shortcuts (`App/AppLinkInbox.swift`): `App/AppShortcuts.xcstrings`. The key is the
+  first English phrase; the zh-Hans value is a `stringSet` listing the Chinese phrases, each with
+  `${applicationName}`. App Intents parameter summaries (`Summary("Connect to \(\.$mac)")`) land in
+  `Localizable` with a `${mac}` placeholder the Chinese must keep.
 
 Then `zsh scripts/build-app.sh Debug` (it ends with `scripts/check-strings.sh`). New keys are reported as
 missing: `zsh scripts/check-strings.sh --sync` adds them to the right catalog, then write each zh-Hans

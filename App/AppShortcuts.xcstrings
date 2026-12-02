@@ -1,0 +1,19 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Connect to my Mac with ${applicationName}" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "用${applicationName}连接我的 Mac",
+              "在${applicationName}里打开我的 Mac"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

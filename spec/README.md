@@ -36,6 +36,7 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 - `home-preview.md`：首页的桌面预览：存哪一帧、存在哪、怎么保护、何时删除。`DesktopPreview`、`PreviewStore`、`SessionController`（捕获）、`App/AppModel`、`App/HostListView`。
 - `picture-in-picture.md`：试验，默认关闭：切到后台时把桌面放进系统画中画浮窗、期间保持连接。`App/SessionPictureInPicture`、`DiagnosticsLog`（画中画事件）。
 - `widgets.md`：主屏小组件：两种尺寸、显示哪台 Mac、和 app 共享什么、点按怎么连接。`WidgetSnapshot`、`SharedContainer`、`AppLink`（connect）、`Widget/`、`App/AppModel`、`App/HostListView`。
+- `shortcuts-and-controls.md`：快捷指令和 Siri 的“连接 Mac”动作、控制中心和锁屏的控件：选哪台、怎么交给 app 连接、不带什么。`LinkInbox`、`Widget/MacIntents`、`Widget/ConnectControl`、`App/AppLinkInbox`。
 - `performance-overlay.md`：会话里的性能数据窗口：指标的量法、结论规则、历史曲线、入口。`SessionStats`、`StatsHistory`、`RFBUpdateTiming`、`App/StatsOverlayView`。
 - `demo-and-tools.md`：演示模式、测试和调试工具、构建配置。`RFBMockServer`、`RFBMockOracle`、`rfbmock`、`rfbprobe`、`App/DebugLaunch`、`App/GestureScriptPlayer`、`tools/`、`scripts/`。
 
