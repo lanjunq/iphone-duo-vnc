@@ -41,6 +41,8 @@ struct HostListView: View {
     @State private var policyPrompt: PolicyPrompt? = nil
     @State private var blockedMessage: String? = nil
     @State private var pendingDelete: SavedHost? = nil
+    /// A Mac a link asked to connect to while a session to another Mac was open: connected once that session is gone.
+    @State private var connectAfterSession: SavedHost? = nil
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -70,7 +72,12 @@ struct HostListView: View {
         .onOpenURL { (url: URL) in
             open(url)
         }
-        .fullScreenCover(item: $launch) { item in
+        .fullScreenCover(item: $launch, onDismiss: {
+            if let host = connectAfterSession {
+                connectAfterSession = nil
+                connect(model.host(id: host.id) ?? host)
+            }
+        }) { item in
             SessionScreen(launch: item,
                           onConnected: {
                               if let id = item.hostID { model.markConnected(id) }
@@ -244,9 +251,10 @@ struct HostListView: View {
                                title: displayName(host), hostID: host.id)
     }
 
-    /// Every link and file the app is opened with ends up here. It only ever opens a page for the user
-    /// to confirm: nothing connects, nothing is saved. A session that is open stays open; the page waits
-    /// underneath it.
+    /// Every link and file the app is opened with ends up here. A link that adds a Mac only opens a page for
+    /// the user to confirm: nothing connects, nothing is saved; a session that is open stays open and the page
+    /// waits underneath it. A link that connects to a saved Mac (a widget) does what tapping its row does; an
+    /// open session to another Mac ends first, one to the same Mac just stays.
     private func open(_ url: URL) {
         guard let link = model.link(for: url) else {
             model.errorMessage = "无法识别这个链接或文件。"
@@ -255,6 +263,19 @@ struct HostListView: View {
         switch link {
         case .addHost(let draft):
             path = [HomeRoute.addHost(draft)]
+        case .connectHost(let id):
+            guard let host = model.host(id: id) else {
+                model.errorMessage = "找不到这台 Mac，可能已被删除。"
+                return
+            }
+            path.removeAll()
+            if let current = launch {
+                guard current.hostID != id else { return }
+                connectAfterSession = host
+                launch = nil
+            } else {
+                connect(host)
+            }
         }
     }
 

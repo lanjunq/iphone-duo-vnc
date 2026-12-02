@@ -37,8 +37,17 @@ public enum AppLink: Hashable, Sendable {
     /// `unfold://add?v=1&host=…&port=…&user=…&name=…&fp=…`: open the add page prefilled. Only `host` is
     /// required. A password parameter is dropped.
     case addHost(HostDraft)
+    /// `unfold://connect?v=1&id=<UUID>`: connect to the saved Mac with that id, exactly as tapping its row
+    /// on the home screen (the home-screen widgets use it). Only the id travels: nothing that identifies the
+    /// Mac outside this app.
+    case connectHost(UUID)
 
     public static let scheme: String = "unfold"
+
+    /// The link a widget opens to connect to the saved Mac `id`.
+    public static func connectURL(hostID id: UUID) -> URL {
+        URL(string: "\(scheme)://connect?v=1&id=\(id.uuidString)")!
+    }
 
     /// nil for another scheme, an unknown action, a newer format version or a malformed link.
     public init?(url: URL) {
@@ -66,6 +75,9 @@ public enum AppLink: Hashable, Sendable {
             guard let draft = HostImport.draft(host: host, port: port, username: value("user"), name: value("name"),
                                                fingerprint: value("fp"), droppedPassword: dropped) else { return nil }
             self = .addHost(draft)
+        case "connect":
+            guard let text = value("id"), let id = UUID(uuidString: text) else { return nil }
+            self = .connectHost(id)
         default:
             return nil
         }
