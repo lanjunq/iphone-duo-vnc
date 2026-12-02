@@ -64,6 +64,9 @@ targets:
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
         UIApplicationSupportsIndirectInputEvents: true
+        # Picture in Picture (设置 > 试验) needs the audio background mode; no sound is played.
+        UIBackgroundModes:
+          - audio
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:

@@ -13,17 +13,20 @@ struct SessionSettings {
     var showsStats: Bool
     /// Text copied on the Mac goes to the phone's clipboard (on unless turned off).
     var copiesMacClipboard: Bool = true
+    /// Experiment: Picture in Picture while in the background (off unless turned on).
+    var pictureInPicture: Bool = false
 
     static let naturalScrollingKey: String = "naturalScrolling"
     static let showsStatsKey: String = "showsPerformanceStats"
     static let copiesMacClipboardKey: String = "copiesMacClipboardToPhone"
+    static let pictureInPictureKey: String = "experimentPictureInPicture"
 
     static func current() -> SessionSettings {
         let d: UserDefaults = UserDefaults.standard
         let natural: Bool = d.object(forKey: naturalScrollingKey) == nil ? true : d.bool(forKey: naturalScrollingKey)
         let clipboard: Bool = d.object(forKey: copiesMacClipboardKey) == nil ? true : d.bool(forKey: copiesMacClipboardKey)
         return SessionSettings(naturalScrolling: natural, showsStats: d.bool(forKey: showsStatsKey),
-                               copiesMacClipboard: clipboard)
+                               copiesMacClipboard: clipboard, pictureInPicture: d.bool(forKey: pictureInPictureKey))
     }
 }
 

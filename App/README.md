@@ -31,6 +31,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `KeyInputView.swift`, `SecureEntryViewController.swift`, `DictationViewController.swift`, `EntrySheetButtons.swift` | soft keyboard responder; password / 验证码 sheet; 口述 sheet (a draft dictated, typed or pasted, sent as key presses); the button row both sheets share |
 | `DuoHardware.swift` | the only file using the iOS 27.1 reserved-region and hinge API (`reservedRegions(kind:options:)`, `UIHingeInteraction`): occlusions on every iPhone, the fold only on a screen that reports one |
 | `DeviceOwnerAuthenticator.swift` | the Face ID / passcode check (LocalAuthentication) before 密码 types the saved Mac password |
+| `SessionPictureInPicture.swift` | experiment (设置 > 试验：切到后台时画中画, off by default): feeds scaled frames to an `AVSampleBufferDisplayLayer` behind the Metal view and keeps the session open while the system PiP window is up; Debug `DUOVNC_PIP_SIMULATE=1` shows that layer in a corner instead, since the simulator has no PiP |
 | `NetworkMonitor.swift` | NWPathMonitor → reconnect when the network comes back |
 | `Base.xcconfig`, `Signing.xcconfig.example` | bundle id + optional signing settings |
 

@@ -49,6 +49,10 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     private let session: SessionController
     private let sessionTitle: String
     private let settings: SessionSettings
+    /// Experiment: Picture in Picture while in the background (nil unless turned on in 设置).
+    private let pip: SessionPictureInPicture?
+    /// The lock state to restore when the app returns after the session was kept open for PiP.
+    private var lockBeforePiP: Bool?
     /// Gestures → `PointerEngine` → session, and the pointer's views (set up in `viewDidLoad`).
     private var pointer: PointerInputController!
 
@@ -110,6 +114,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         self.sessionTitle = title
         self.settings = settings
         self.cover = ConnectionCoverView(hostName: title)
+        self.pip = settings.pictureInPicture ? SessionPictureInPicture() : nil
         super.init(nibName: nil, bundle: nil)
         session.delegate = self
         session.diagnostics = DiagnosticsLog.app
@@ -293,6 +298,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         }
         networkMonitor.start()
 
+        pip?.install(in: desktopView)
+
         hingeInteraction = DuoHardware.observeHinge(on: rootView, onChange: { [weak self] in
             self?.rootView.setNeedsUpdateConstraints()
             self?.view.setNeedsLayout()
@@ -343,6 +350,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         // The session releases whatever is held on the Mac before it disconnects; the engine only
         // forgets its gesture.
         session.close()
+        pip?.stop()
         pointer.stop()
         networkMonitor.stop()
         resolveHostKeyDecision(false)
@@ -671,13 +679,41 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
 
     @objc private func appDidEnterBackground(_ notification: Notification) {
         DiagnosticsLog.app.record(.app(.background))
-        // The session releases whatever is held on the Mac before it disconnects.
+        if let pip, pip.appDidEnterBackground(onGiveUp: { [weak self] in self?.suspendForBackground() }) {
+            holdInputForPiP()
+            return
+        }
+        suspendForBackground()
+    }
+
+    /// The background rule: drop the connection (the session releases whatever is held on the Mac first).
+    private func suspendForBackground() {
         session.suspend()
         pointer.cancel()
     }
 
+    /// The session stays connected behind the PiP window: release what is held on the Mac and take no
+    /// input (the same gate as view-only mode) until the app is back.
+    private func holdInputForPiP() {
+        pointer.cancel()
+        if lockBeforePiP == nil { lockBeforePiP = session.isInputLocked }
+        session.setInputLocked(true)
+    }
+
     @objc private func appWillEnterForeground(_ notification: Notification) {
         DiagnosticsLog.app.record(.app(.foreground))
+        if let pip {
+            if let pending = pip.appWillEnterForeground() {
+                // Updates that arrived behind the PiP window were not drawn: upload the whole frame.
+                showUpdate(pending, rects: [])
+                framebufferView.rebuild()
+            }
+            if let locked = lockBeforePiP {
+                lockBeforePiP = nil
+                session.setInputLocked(locked)
+                refreshLock()
+            }
+        }
         session.resume()
     }
 
@@ -832,6 +868,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     // MARK: - SessionControllerDelegate
 
     func session(_ session: SessionController, didChangeState state: SessionState) {
+        pip?.setLive(state.isConnected && session.picture == .shown)
         drawing.stateChanged(state, connection: session.connectionID)
         refreshOverlay()
         if !state.isConnected {
@@ -852,6 +889,15 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     }
 
     func session(_ session: SessionController, didUpdate framebuffer: Framebuffer, rects: [RFBRect]) {
+        if let pip {
+            pip.framebufferUpdated(framebuffer)
+            // No Metal work in the background; the frame is drawn when the app returns.
+            if pip.holdsDrawing { return }
+        }
+        showUpdate(framebuffer, rects: rects)
+    }
+
+    private func showUpdate(_ framebuffer: Framebuffer, rects: [RFBRect]) {
         framebufferView.update(from: framebuffer, rects: rects)
         if let connection = drawing.frameArrived() {
             framebufferView.whenPictureDrawn { [weak self] in
@@ -873,6 +919,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     }
 
     func session(_ session: SessionController, didChangePicture picture: PictureStatus) {
+        pip?.setLive(session.state.isConnected && picture == .shown)
         refreshOverlay()
     }
 
