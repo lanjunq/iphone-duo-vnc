@@ -26,8 +26,9 @@ checked; items marked "not tested" are exactly that.
   On failure the result is `00 00 00 01` and **no reason string follows**, unlike RFB 3.8. A client
   that waits for a reason string hangs.
 - Nothing authenticates the server's key. This client pins its SHA-256 on first use and refuses a
-  different key later. Only the login is encrypted; the session itself is plain RFB, so use it inside a
-  tunnel (Tailscale, WireGuard, SSH).
+  different key later. Only the login is encrypted; the session itself is plain RFB (unless the encrypted
+  session below is used, which this app does only for sound), so use it inside a tunnel (Tailscale,
+  WireGuard, SSH).
 - The port of the credential packaging comes from TailVNC (MIT); see `THIRD_PARTY_NOTICES.md`.
 
 Types 30 (Apple Remote Desktop Diffie-Hellman) and 2 (VNC password) are implemented and unit-tested,
@@ -198,6 +199,67 @@ read from the `screensharingd` binary. All integers big-endian.
   Mac: a copy in the session was on the simulator's pasteboard within 3 s (polled once a second).
 - All of these are refused the same way as keyboard and mouse input when the viewer may only observe
   (read from the binary, not tested). The console user's session was not tried.
+
+## Encrypted session and sound
+
+Measured December 2026 (macOS 27.0.1, loopback, test account that is not the console user, type 33
+login) with `tools/hpprobe` (by-hand probe and `soundcheck`, which runs this app's code) and the
+unified log; layouts confirmed from the `screensharingd` and `ScreensharingAgent` binaries. All
+integers big-endian unless noted. This is the media path of macOS's "High Performance" mode; only its
+audio is used here.
+
+- **Encrypted session.** After a type 33 login, ClientInit with flag `0x80` (`0x81` with the shared
+  bit; `0x40` would start a session-select phase that a non-console account then has to answer), then
+  ViewerInfo and SetEncryption, client message 18: command 1 is `12 00 0001 0001 0001 00000001` (the
+  8-byte form without the last word is refused: "no valid encryption method found"), command 2 is
+  `12 00 0002 0001 0000`. The server answers command 1 at once with a FramebufferUpdate rectangle of
+  encoding `0x44f`: `u32 generation || key || IV`, 36 bytes, no length prefix, each half AES-128-ECB
+  encrypted under the wrap key. The first wrap key is the AES key the client sent in its type 33 login
+  (the SRP login, type 33 authtype 2, gives SHA-256(K)[0:16] instead; both work, this app uses the
+  first). From then on both directions are records: `u16 length || AES-128-CBC(u16 body length ||
+  body || zero fill || SHA-1(u32 sequence || everything before))`, one CBC chain and one sequence
+  counter per direction, starting at 0. This client sends one record per message. With `0x80`, the
+  ServerInit name field starts with a 22-byte binary block before the computer name.
+- **Media announcement.** Listing encoding 1010 in SetEncodings makes the server send a 1010
+  rectangle: `u16 length`, then version 1 with the base UDP port 5900 at offset 8.
+- **Offer.** MediaStreamOptions, client message 28: `1c 00 || u16 total-4 || u16 version 2 || u32 flags
+  (little endian, 0) || u16 audio offer length || u16 video offer length || u16 0 || u32 0 || 16-byte
+  session id || audio key to server || audio key to client || audio offer || video keys || video
+  offer`; each key is a 46-byte SRTP master key and salt. The offers are AVConference's: a binary
+  plist with a mode (8 audio, 1 screen video), a call id, an endpoint description and a zlib-compressed
+  protobuf. Built from scratch with the values macOS's own AVConference produces (only the SSRC, the
+  call id and an NTP time change per session) they are accepted. An offer without video is refused
+  (error rectangle, version 3, error type 2).
+- **Answer.** A 1010 rectangle, version 2: `u16 2 || u32 0 || u16 audio length || u16 video length ||
+  u16 0 || u32 0 || answers`, 0.1 to 2.2 s after the offer (longer when the media daemon has to start).
+- **Audio.** SRTP (AES-256 counter mode, HMAC-SHA1-80, RFC 3711 with the RFC 6188 key derivation)
+  from the Mac's port 5900 to the client's port 5900, payload type 101, AAC-ELD with SBR, 48 kHz,
+  stereo, 480 samples per packet, 100 packets a second. Silence is a 4-byte frame (26-byte packets,
+  20.8 kbit/s); sound peaked at 422-byte packets (about 340 kbit/s). The server also sends RTCP on the
+  same port. The audio is the Mac's whole output: the test account's session received sounds played
+  by the console user.
+- **Video.** Negotiated but never sent in 5 sessions of 10 to 60 s (only RTCP on port 5901), with or
+  without receiver reports and keyframe requests; the agent captured display 0. The framebuffer
+  updates went on during media at the same rate as before (8 to 10 a second), and keys and pointer
+  events went on working as plain RFB messages inside the records.
+- **The media daemon.** Each media session starts a per-user `avconferenced` that quits about 20 s
+  after the session. After 11 sessions in 15 minutes launchd delayed its next start by 29 s, then 39 s,
+  then 281 s ("Exponential throttling"); while it waits, `ScreensharingAgent` and `screensharingd`
+  wait with it and the Mac's Screen Sharing does not answer anyone (no version line). This app limits
+  sound starts per Mac (spec/sound.md).
+- **One rekey per connection.** An encrypted connection held for 17 minutes with continuous picture
+  traffic (527 MB, 509 updates) got the first rekey only, and the server logged no other key change;
+  in `screensharingd` the only code that sets a new key is the handler of SetEncryption command 1. The
+  client still handles a later rekey (it rotates both directions), but that path has not met a real
+  server.
+- Not tested: the console user's own session, the Mac at the login window, and any network other
+  than loopback.
+
+Sources: the layouts above were measured here or read from the binaries named above. Public
+reverse-engineering notes (the iShareScreen project's protocol documents) pointed at what to look
+for; where they differ from these measurements (the SRP challenge header, the padded generator in
+the SRP proof, how the answer is carried, the SetEncryption forms), these notes follow the
+measurements. No code or text was taken from them.
 
 ## Not tested
 
