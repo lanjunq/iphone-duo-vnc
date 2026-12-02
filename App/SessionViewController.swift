@@ -104,6 +104,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     private var isShutDown: Bool = false
     private var hasConnectedOnce: Bool = false
     private var toastGeneration: Int = 0
+    /// Plays the Mac's sound (hosts with 播放 Mac 的声音 on); runs only while sound is playing.
+    private var soundPlayer: SoundPlayer?
     /// The dictation panel's unsent text, kept while this screen lives; never written to disk.
     private var dictationDraft: String = ""
 
@@ -126,6 +128,11 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         framebufferView.diagnostics = DiagnosticsLog.app
         session.copiesMacClipboardToPhone = settings.copiesMacClipboard
         session.phonePasteboard = SystemPasteboard()
+        if case .remote(let host, _) = endpoint, host.playsMacSound {
+            session.soundEnabled = true
+            session.soundStarts = SoundStartStore.app
+            soundPlayer = SoundPlayer(buffer: session.soundBuffer)
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -358,6 +365,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         // forgets its gesture.
         session.close()
         #if EXPERIMENTS
+        stopSoundOutput()
         pip?.stop()
         #endif
         pointer.stop()
@@ -1002,6 +1010,39 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     func session(_ session: SessionController, didPinHostKeyFor host: SavedHost) {
         onPinHost?(host)
         showToast("已记住这台 Mac 的指纹")
+    }
+
+    func session(_ session: SessionController, didChangeSound status: SoundStatus) {
+        switch status {
+        case .playing:
+            startSoundOutput()
+        case .limited(.tooMany):
+            stopSoundOutput()
+            showToast("最近声音开得太频繁，这次没有声音，几分钟后重新连接会恢复")
+        case .limited(.quickReconnect):
+            stopSoundOutput()
+            showToast("刚断开不久，这次没有声音，稍后重新连接会恢复")
+        case .stalled:
+            stopSoundOutput()
+            showToast("Mac 迟迟没有响应声音，已不带声音重新连接")
+        default:
+            stopSoundOutput()
+        }
+    }
+
+    private func startSoundOutput() {
+        guard let soundPlayer, !soundPlayer.isPlaying, AudioSessionOwner.shared.claim(.macSound) else { return }
+        do {
+            try soundPlayer.start()
+        } catch {
+            AudioSessionOwner.shared.release(.macSound)
+        }
+    }
+
+    private func stopSoundOutput() {
+        guard let soundPlayer, soundPlayer.isPlaying else { return }
+        soundPlayer.stop()
+        AudioSessionOwner.shared.release(.macSound)
     }
 
     /// Answers the pending trust question. An alert still on screen (superseded, or the session

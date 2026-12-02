@@ -47,3 +47,13 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
     try Data("nope".utf8).write(to: url)
     #expect(SoundStartStore(fileURL: url).decide(host: mac, now: t0) == .allowed)
 }
+
+@Test func savedHostSoundSettingDefaultsOffAndPersists() throws {
+    let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","host":"mac.example","displayName":"Mac"}"#
+    let decoded = try JSONDecoder().decode(SavedHost.self, from: Data(old.utf8))
+    #expect(decoded.playsMacSound == false)
+    var on = decoded
+    on.playsMacSound = true
+    let back = try JSONDecoder().decode(SavedHost.self, from: try JSONEncoder().encode(on))
+    #expect(back.playsMacSound == true)
+}

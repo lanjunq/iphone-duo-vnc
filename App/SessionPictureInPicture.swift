@@ -254,22 +254,15 @@ final class SessionPictureInPicture: NSObject {
         action?()
     }
 
-    /// PiP needs an active playback session; mixing keeps other apps' audio playing. Nothing is played.
+    /// PiP needs an active playback session (nothing is played); `AudioSessionOwner` sets it up.
     private func activateAudio() {
         guard available, !audioActive else { return }
-        do {
-            let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
-            try audio.setActive(true)
-            audioActive = true
-        } catch {
-            Self.log.error("DuoVNC pip audio session failed: \(error.localizedDescription, privacy: .public)")
-        }
+        audioActive = AudioSessionOwner.shared.claim(.pictureInPicture)
     }
 
     private func deactivateAudio() {
         guard audioActive else { return }
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        AudioSessionOwner.shared.release(.pictureInPicture)
         audioActive = false
     }
 }

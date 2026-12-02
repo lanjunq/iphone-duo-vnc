@@ -21,6 +21,8 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var knownHostKeySHA256: String?
     /// When a session to this host last reached the connected state. nil = never.
     public var lastConnectedAt: Date?
+    /// Play the Mac's sound in sessions (an experiment; macOS Screen Sharing's media path). Default off.
+    public var playsMacSound: Bool = false
 
     public init(id: UUID = UUID(), displayName: String, host: String, port: UInt16 = 5900,
                 username: String? = nil, authKind: HostAuthKind = .macAccount, knownHostKeySHA256: String? = nil,
@@ -36,7 +38,7 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, displayName, host, port, username, authKind, knownHostKeySHA256, lastConnectedAt
+        case id, displayName, host, port, username, authKind, knownHostKeySHA256, lastConnectedAt, playsMacSound
     }
 
     /// Lenient decoding: missing optional fields get defaults (port 5900, macAccount, never connected).
@@ -51,6 +53,7 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
         knownHostKeySHA256 = try c.decodeIfPresent(String.self, forKey: .knownHostKeySHA256)
         // An unreadable timestamp only loses the ordering hint, never the host.
         lastConnectedAt = (try? c.decodeIfPresent(Date.self, forKey: .lastConnectedAt)) ?? nil
+        playsMacSound = (try? c.decodeIfPresent(Bool.self, forKey: .playsMacSound)) ?? false
     }
 
     /// Key under which this host's secret lives in a `SecretStore`.

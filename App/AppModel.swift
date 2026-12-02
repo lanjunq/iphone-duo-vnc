@@ -291,6 +291,17 @@ final class AppModel: ObservableObject {
     }
 }
 
+extension SoundStartStore {
+    /// When sound last started and ended with each Mac (Library/Application Support/DuoVNC/sound-starts.json),
+    /// so the start limit holds across launches (spec/sound.md).
+    static let app: SoundStartStore = {
+        let fm: FileManager = FileManager.default
+        let base: URL = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        return SoundStartStore(fileURL: base.appendingPathComponent("DuoVNC", isDirectory: true)
+            .appendingPathComponent("sound-starts.json"))
+    }()
+}
+
 extension DiagnosticsLog {
     /// The app's picture diagnostics (spec/session-and-input-pacing.md): Library/Application Support/
     /// DuoVNC/picture-diagnostics.log in the app's container, in every build; `scripts/pull-diagnostics.sh`
