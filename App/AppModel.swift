@@ -11,14 +11,19 @@ struct SessionSettings {
     var naturalScrolling: Bool
     /// 显示性能数据: the stats overlay (off unless turned on).
     var showsStats: Bool
+    /// Text copied on the Mac goes to the phone's clipboard (on unless turned off).
+    var copiesMacClipboard: Bool = true
 
     static let naturalScrollingKey: String = "naturalScrolling"
     static let showsStatsKey: String = "showsPerformanceStats"
+    static let copiesMacClipboardKey: String = "copiesMacClipboardToPhone"
 
     static func current() -> SessionSettings {
         let d: UserDefaults = UserDefaults.standard
         let natural: Bool = d.object(forKey: naturalScrollingKey) == nil ? true : d.bool(forKey: naturalScrollingKey)
-        return SessionSettings(naturalScrolling: natural, showsStats: d.bool(forKey: showsStatsKey))
+        let clipboard: Bool = d.object(forKey: copiesMacClipboardKey) == nil ? true : d.bool(forKey: copiesMacClipboardKey)
+        return SessionSettings(naturalScrolling: natural, showsStats: d.bool(forKey: showsStatsKey),
+                               copiesMacClipboard: clipboard)
     }
 }
 

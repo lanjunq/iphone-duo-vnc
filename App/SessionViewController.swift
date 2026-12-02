@@ -114,6 +114,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         session.delegate = self
         session.diagnostics = DiagnosticsLog.app
         framebufferView.diagnostics = DiagnosticsLog.app
+        session.copiesMacClipboardToPhone = settings.copiesMacClipboard
+        session.phonePasteboard = SystemPasteboard()
     }
 
     required init?(coder: NSCoder) {

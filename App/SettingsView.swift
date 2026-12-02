@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.autoConnectKey) private var autoConnect: Bool = true
     @AppStorage(SessionSettings.naturalScrollingKey) private var naturalScrolling: Bool = true
     @AppStorage(SessionSettings.showsStatsKey) private var showsStats: Bool = false
+    @AppStorage(SessionSettings.copiesMacClipboardKey) private var copiesMacClipboard: Bool = true
 
     var body: some View {
         Form {
@@ -23,6 +24,12 @@ struct SettingsView: View {
                                                           set: { (on: Bool) in model.setPreviewsEnabled(on) }))
             } footer: {
                 Text("断开或切到后台时，把最后的画面缩成看不清文字的小图，只存在这台手机上，不进备份。关掉会删除已存的预览。")
+            }
+
+            Section {
+                Toggle("Mac 上拷贝的文字放进手机剪贴板", isOn: $copiesMacClipboard)
+            } footer: {
+                Text("连接期间在 Mac 上拷贝文字，手机上就能直接粘贴。只在这台手机上，不经通用剪贴板传到别的设备。")
             }
 
             Section("触控板") {

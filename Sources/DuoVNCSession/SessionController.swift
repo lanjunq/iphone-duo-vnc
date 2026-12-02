@@ -106,6 +106,11 @@ public final class SessionController {
     public var statistics: RFBStatistics? { client?.statistics }
     /// Last clipboard text received from the Mac.
     public private(set) var remoteClipboard: String?
+    /// Mac → phone clipboard: copies on the Mac go to `phonePasteboard` (see `startMacClipboardWatching`).
+    /// Read when a connection's input opens.
+    public var copiesMacClipboardToPhone: Bool = false
+    public var phonePasteboard: (any PhonePasteboard)?
+    var macClipboardSync = MacClipboardSync()
     /// Performance numbers for the stats overlay; nil, and nothing is recorded, unless turned on with
     /// `setStatsEnabled`. Survives reconnects.
     public private(set) var stats: SessionStatsRecorder?
@@ -316,6 +321,7 @@ public final class SessionController {
         guard gen == generation, state.isConnected, hasPixels, warmupElapsed, !pacer.isOpen else { return }
         pacer.isOpen = true
         delegate?.session(self, didChangeInputReady: true)
+        startMacClipboardWatching()
     }
 
     private func deliver(_ input: PacedInput) {
@@ -533,8 +539,9 @@ public final class SessionController {
         case .clipboard(let text):
             remoteClipboard = text
             delegate?.session(self, didReceiveClipboard: text)
+            macClipboardArrived(text, on: source)
         case .macClipboardChanged:
-            break
+            macClipboardChanged(on: source)
         case .closed(let error):
             // nil = closed by us; that path already moved the state on.
             if let error { connectionEnded(error, generation: gen) }
