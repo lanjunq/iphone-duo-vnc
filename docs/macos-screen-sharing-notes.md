@@ -48,6 +48,29 @@ separate virtual desktop session. To control the desktop someone is logged in to
   the pointer locally until then.
 - A full 3840x2160 frame in ZRLE is roughly 4 to 7 MB; in Raw it is 33 MB. On loopback, with a release
   build, ServerInit arrives in about 0.17 s and the first full frame in under 1 s.
+- Its ZRLE uses only raw tiles (no solid, palette or RLE tiles) and light zlib compression (an encoder
+  doing the same with zlib level 1 matched its byte counts within about 1%).
+
+## Pixel formats
+
+Measured December 2026 (macOS 27, loopback, test account, `rfbprobe --study`):
+
+- **16 bpp RGB565 and RGB555 are honoured**: ZRLE CPIXELs become 2 bytes. 32 bpp with fewer colour
+  bits per channel is honoured too. **8 bpp (BGR233) makes the server close the connection** at once,
+  whether it is requested with ClientInit or later.
+- The bytes drop far more than 2/3, because the low bits of gradients, blur and photos are what
+  zlib cannot compress. Same screen, RGB565 against 32 bpp: full 3840x2160 frame 2.95 MB to 0.71 MB,
+  a 1696x1296 update 537 KB to 129 KB (both 24%). Encoding other pictures the way the server does:
+  windows over a wallpaper 37%, a photo 29%, a web page 43%, flat app UI 70%, a full-screen text
+  editor 72%. Gradients show visible banding; text looks the same.
+- Pacing does not change with the format (11 to 14 updates a second for an animation, 64 to 82 ms from
+  request to first byte). Reading at a simulated 20 Mbit/s, the animation got 0.7 to 2.6 updates a
+  second in 32 bpp and 6.3 in RGB565; at 5 Mbit/s under 1 against 2.6.
+- SetPixelFormat mid-session works without sending SetEncodings again, but only between updates: an
+  update already on its way when SetPixelFormat goes out is in the old format. The first picture of a
+  cold server is not black with RGB565 sent together with ClientInit (3 of 3 cold connections, and
+  6 of 6 with reduced 32 bpp formats).
+- The cursor shape arrives in the session's pixel format (2 bytes per pixel in RGB565).
 
 ## A black first picture after a quiet spell
 
