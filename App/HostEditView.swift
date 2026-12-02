@@ -313,7 +313,8 @@ struct HostEditView: View {
         fill(HostFormFill(draft))
     }
 
-    /// One source's complete set of fields; the typed password stays.
+    /// One source's complete set of fields; the typed password and the 播放 Mac 的声音 switch stay (no
+    /// link, file or paste carries the switch).
     private func fill(_ f: HostFormFill) {
         address = f.address
         portText = f.portText
