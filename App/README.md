@@ -219,7 +219,8 @@ which text, and the punctuation rules, are in spec/README.md ("界面文案"). T
 
 - App (`App/*.swift`): SwiftUI literals (`Text("Add Mac")`, `Button("Save")`, `.navigationTitle("…")`) are
   localized as they are; text in a `String` (UIKit labels, alerts, toasts, `model.errorMessage`) is
-  `String(localized: "…")`. Catalog: `App/Localizable.xcstrings`. A string that must not be translated
+  `String(localized: "…")`, and so is a SwiftUI argument typed `String` rather than `LocalizedStringKey`
+  (`LabeledContent(_:value:)`). Catalog: `App/Localizable.xcstrings`. A string that must not be translated
   (a number, an address) is `Text(verbatim:)`.
 - Package (`Sources/DuoVNCKit`, `Sources/DuoVNCSession`): `String(localized: "…", bundle: .module)`.
   Catalogs: `Localizable.xcstrings` next to the sources. Interpolate numbers that can reach 1000 as a

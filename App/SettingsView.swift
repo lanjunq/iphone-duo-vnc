@@ -92,13 +92,13 @@ struct HelpView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Slide one finger", value: "Move the pointer")
-                LabeledContent("Tap", value: "Click")
-                LabeledContent("Tap twice quickly", value: "Double-click")
-                LabeledContent("Tap, then hold and slide", value: "Drag")
-                LabeledContent("Tap with two fingers", value: "Right-click")
-                LabeledContent("Slide two fingers", value: "Scroll")
-                LabeledContent("Pinch", value: "Zoom the picture")
+                LabeledContent("Slide one finger", value: String(localized: "Move the pointer"))
+                LabeledContent("Tap", value: String(localized: "Click"))
+                LabeledContent("Tap twice quickly", value: String(localized: "Double-click"))
+                LabeledContent("Tap, then hold and slide", value: String(localized: "Drag"))
+                LabeledContent("Tap with two fingers", value: String(localized: "Right-click"))
+                LabeledContent("Slide two fingers", value: String(localized: "Scroll"))
+                LabeledContent("Pinch", value: String(localized: "Zoom the picture"))
             } header: {
                 Text("Trackpad")
             } footer: {
@@ -110,11 +110,11 @@ struct HelpView: View {
             }
 
             Section {
-                LabeledContent("Gestures", value: "Click, double-click, right-click, swipe up, swipe down")
-                LabeledContent("Keyboard", value: "Type, fill in the password, dictate")
-                LabeledContent("Zoom Out / Zoom In", value: "Zoom the picture around the pointer")
-                LabeledContent("Lock", value: "Watch without controlling")
-                LabeledContent("Disconnect", value: "Back to the list of Macs")
+                LabeledContent("Gestures", value: String(localized: "Click, double-click, right-click, swipe up, swipe down"))
+                LabeledContent("Keyboard", value: String(localized: "Type, fill in the password, dictate"))
+                LabeledContent("Zoom Out / Zoom In", value: String(localized: "Zoom the picture around the pointer"))
+                LabeledContent("Lock", value: String(localized: "Watch without controlling"))
+                LabeledContent("End", value: String(localized: "Back to the list of Macs"))
             } header: {
                 Text("Toolbar")
             } footer: {
@@ -140,7 +140,7 @@ struct AboutView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Name", value: "Unfold: Remote Desktop")
+                LabeledContent("Name") { Text(verbatim: "Unfold: Remote Desktop") }
                 LabeledContent("Version", value: AboutView.version)
             }
             Section {

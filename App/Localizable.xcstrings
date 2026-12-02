@@ -81,6 +81,16 @@
         }
       }
     },
+    "Back to the list of Macs" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到首页"
+          }
+        }
+      }
+    },
     "Can't Connect" : {
       "localizations" : {
         "zh-Hans" : {
@@ -141,6 +151,16 @@
         }
       }
     },
+    "Click" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单击"
+          }
+        }
+      }
+    },
     "Click the text field on the Mac first. Dictate with the microphone on the keyboard, or type or paste; line breaks are sent as Return." : {
       "localizations" : {
         "zh-Hans" : {
@@ -157,6 +177,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "先在 Mac 上点中输入框。内容只会作为按键发送，不会经过剪贴板，也不会被保存。"
+          }
+        }
+      }
+    },
+    "Click, double-click, right-click, swipe up, swipe down" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单击、双击、右键、上滑、下滑"
           }
         }
       }
@@ -321,12 +351,22 @@
         }
       }
     },
-    "Disconnect" : {
+    "Double-click" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "断开"
+            "value" : "双击"
+          }
+        }
+      }
+    },
+    "Drag" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拖拽"
           }
         }
       }
@@ -357,6 +397,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "编辑 Mac"
+          }
+        }
+      }
+    },
+    "End" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "断开"
           }
         }
       }
@@ -527,6 +577,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac 的密钥指纹"
+          }
+        }
+      }
+    },
+    "Move the pointer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移动光标"
           }
         }
       }
@@ -791,6 +851,16 @@
         }
       }
     },
+    "Right-click" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "右键"
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "zh-Hans" : {
@@ -837,6 +907,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "扫 Mac 上出的二维码或点链接、粘贴地址、在“附近的 Mac”里选，或手动填 Mac 的 Tailscale 地址或机器名。"
+          }
+        }
+      }
+    },
+    "Scroll" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动"
           }
         }
       }
@@ -1191,6 +1271,16 @@
         }
       }
     },
+    "Type, fill in the password, dictate" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打字、填入密码、口述"
+          }
+        }
+      }
+    },
     "Unfold" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1271,6 +1361,16 @@
         }
       }
     },
+    "Watch without controlling" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只看不操作"
+          }
+        }
+      }
+    },
     "When you disconnect or switch apps, the last picture is shrunk to a small image too blurry to read, kept only on this iPhone and not backed up. Turning this off deletes the saved previews." : {
       "localizations" : {
         "zh-Hans" : {
@@ -1307,6 +1407,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "缩小 / 放大"
+          }
+        }
+      }
+    },
+    "Zoom the picture" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放大画面"
+          }
+        }
+      }
+    },
+    "Zoom the picture around the pointer" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以光标为中心缩放画面"
           }
         }
       }

@@ -96,6 +96,8 @@ for k in sorted(plist_keys):
 
 # Chinese characters in string literals of interface code (comments and test data are fine).
 cjk = re.compile(r'"[^"\n]*[一-鿿　-〿＀-￯][^"\n]*"')
+# APIs that take a String, not a LocalizedStringKey: a literal there is shown untranslated.
+plain = re.compile(r'(\bvalue: |\.text = |\.placeholder = |accessibilityLabel = |accessibilityValue = |setTitle\(|title: |message: |errorMessage = |showToast\()"[A-Za-z]')
 for d in ['App', 'Widget', 'Sources/DuoVNCKit', 'Sources/DuoVNCSession']:
     for dirpath, _, files in os.walk(d):
         for f in files:
@@ -108,6 +110,8 @@ for d in ['App', 'Widget', 'Sources/DuoVNCKit', 'Sources/DuoVNCSession']:
                 code = line.split(' // ')[0]
                 if cjk.search(code):
                     problems.append('%s:%d: Chinese in a string literal; write the English text and put the Chinese in the catalog' % (p, n))
+                if d in ('App', 'Widget') and plain.search(code) and '@Parameter(' not in code:
+                    problems.append('%s:%d: a plain String literal where text is shown; use String(localized:) (or Text(verbatim:) for text that is never translated)' % (p, n))
 
 for p in problems:
     print(p)
