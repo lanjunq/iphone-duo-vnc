@@ -109,11 +109,19 @@ struct MacTimelineProvider: AppIntentTimelineProvider {
     static let lockedRetry: TimeInterval = 15 * 60
 
     func placeholder(in context: Context) -> MacEntry {
-        MacEntry(date: Date(), content: MacWidgetContent(host: WidgetHost(id: UUID(), name: "Mac"), preview: nil, date: Date()))
+        Self.example(now: Date())
     }
 
     func snapshot(for configuration: SelectMacIntent, in context: Context) async -> MacEntry {
-        entries(for: configuration, now: Date()).entries[0]
+        // The widget gallery shows an example, never this phone's Macs or their desktops.
+        if context.isPreview { return Self.example(now: Date()) }
+        return entries(for: configuration, now: Date()).entries[0]
+    }
+
+    /// Example content for the placeholder and the widget gallery: a made-up Mac, no picture.
+    static func example(now: Date) -> MacEntry {
+        MacEntry(date: now, content: MacWidgetContent(host: WidgetHost(id: UUID(), name: "我的 Mac", lastConnectedAt: now),
+                                                      preview: nil, date: now))
     }
 
     func timeline(for configuration: SelectMacIntent, in context: Context) async -> Timeline<MacEntry> {
