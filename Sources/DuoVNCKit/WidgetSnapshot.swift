@@ -27,11 +27,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.previewsEnabled = previewsEnabled
     }
 
-    /// From the home screen's hosts (already in home order). A host without a name shows its address,
-    /// as on the home screen.
+    /// From the home screen's hosts (already in home order), named as the home screen names them.
     public init(savedHosts: [SavedHost], previewsEnabled: Bool) {
         self.hosts = savedHosts.map { (h: SavedHost) -> WidgetHost in
-            WidgetHost(id: h.id, name: h.displayName.isEmpty ? h.host : h.displayName, lastConnectedAt: h.lastConnectedAt)
+            WidgetHost(id: h.id, name: h.shownName, lastConnectedAt: h.lastConnectedAt)
         }
         self.previewsEnabled = previewsEnabled
     }

@@ -139,3 +139,9 @@ public final class HostStore: @unchecked Sendable {
         }
     }
 }
+
+public extension SavedHost {
+    /// The name the app shows for this host (home screen, session title, widgets, dialogs): its display
+    /// name, or its address when it has none.
+    var shownName: String { displayName.isEmpty ? host : displayName }
+}

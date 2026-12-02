@@ -26,8 +26,9 @@ public enum HostPolicy {
     public struct Classification: Equatable, Sendable {
         public var kind: Kind
         public var decision: Decision
-        /// Short user-facing explanation (Simplified Chinese); nil when nothing needs saying.
-        public var note: String?
+        /// Short user-facing explanation (Simplified Chinese), shown under the address and in the
+        /// warn / block alerts. Every message about an address lives in this file.
+        public var note: String
         /// The normalized host (brackets, zone id and trailing dot removed; names lowercased).
         public var normalizedHost: String
     }
@@ -67,8 +68,10 @@ public enum HostPolicy {
 
     static func make(_ kind: Kind, _ host: String) -> Classification {
         switch kind {
-        case .loopback, .tailscale:
-            return Classification(kind: kind, decision: .allow, note: nil, normalizedHost: host)
+        case .loopback:
+            return Classification(kind: kind, decision: .allow, note: "本机地址", normalizedHost: host)
+        case .tailscale:
+            return Classification(kind: kind, decision: .allow, note: "Tailscale 地址，经加密隧道连接", normalizedHost: host)
         case .privateLAN:
             return Classification(kind: kind, decision: .warn,
                                   note: "局域网连接：屏幕和键盘内容未加密，建议改用 Tailscale 地址", normalizedHost: host)

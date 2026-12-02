@@ -255,7 +255,7 @@ public extension SessionStats.Summary {
             Row("解码", .number(Self.ms(decode), unit: "ms", trend: nil)),
             Row("绘制", .number(Self.ms(draw), unit: "ms", trend: nil)),
             Row("流量", .number(Self.megabytes(bytesPerSecond), unit: "MB/s", trend: .bytesPerSecond)),
-            Row("画面", .text("\(size) \(Self.encodingName(encoding))" + (pixelFormat.label.map { " \($0)" } ?? ""))),
+            Row("画面", .text("\(size) \(Self.encodingName(encoding))" + (Self.formatName(pixelFormat).map { " \($0)" } ?? ""))),
             Row("结论", .text(verdict.text)),
         ]
     }
@@ -269,6 +269,14 @@ public extension SessionStats.Summary {
     static func megabytes(_ bytesPerSecond: Double) -> String {
         let value = bytesPerSecond / 1_000_000
         return value < 10 ? String(format: "%.2f", value) : String(format: "%.1f", value)
+    }
+
+    /// The pixel format's name on the 画面 row; nil for the full-colour format, which goes unnamed.
+    static func formatName(_ format: WirePixelFormat) -> String? {
+        switch format {
+        case .bgrx8888: return nil
+        case .rgb565: return "16 位"
+        }
     }
 
     static func encodingName(_ encoding: Int32?) -> String {

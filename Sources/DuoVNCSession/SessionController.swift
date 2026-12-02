@@ -575,11 +575,7 @@ public final class SessionController {
                 self?.retryAfterDelay(generation: gen)
             }
         } else {
-            var f = failure
-            if failure.kind == .transient {
-                f.message = failure.message + "。已多次重连失败，请稍后点「重试」"
-            }
-            state = .failed(f)
+            state = .failed(failure.afterReconnectsGaveUp())
         }
     }
 

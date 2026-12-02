@@ -241,3 +241,17 @@ final class StepRecorder: SessionControllerDelegate {
         #expect(!d.onScreen)
     }
 }
+
+@Suite struct SessionFailureTextTests {
+    @Test func aTransientFailureSaysTheReconnectsGaveUp() {
+        let lost = SessionErrorDescription.describe(.connectionClosed)
+        #expect(lost.afterReconnectsGaveUp().message == "连接已断开。已多次重连失败，请稍后点“重试”")
+        #expect(lost.afterReconnectsGaveUp().kind == .transient)
+    }
+
+    @Test func otherFailuresAreUnchanged() {
+        let refused = SessionErrorDescription.describe(.authenticationFailed(nil))
+        #expect(refused.kind != .transient)
+        #expect(refused.afterReconnectsGaveUp() == refused)
+    }
+}

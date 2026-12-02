@@ -40,6 +40,15 @@ public struct SessionFailure: Equatable, Sendable {
         self.message = message
         self.error = error
     }
+
+    /// This failure once the automatic reconnects have run out: a transient one says so and points
+    /// to 重试; others are unchanged.
+    public func afterReconnectsGaveUp() -> SessionFailure {
+        guard kind == .transient else { return self }
+        var f = self
+        f.message = message + "。已多次重连失败，请稍后点“重试”"
+        return f
+    }
 }
 
 /// Where a connection attempt (`SessionState.connecting`) has got to.

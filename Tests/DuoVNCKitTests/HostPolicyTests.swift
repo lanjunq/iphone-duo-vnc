@@ -31,7 +31,7 @@ import Testing
                   "[fe80::1%25en0]", "fd00::1", "fc12::1", "Example-Mac-Mini.local", "::ffff:192.168.0.1"] {
             #expect(kind(h) == .privateLAN, "\(h)")
             #expect(decision(h) == .warn)
-            #expect(HostPolicy.classify(h).note != nil)
+            #expect(!HostPolicy.classify(h).note.isEmpty)
         }
         #expect(kind("172.15.0.1") == .publicInternet)
         #expect(kind("172.32.0.1") == .publicInternet)
@@ -46,14 +46,14 @@ import Testing
 
     @Test func names() {
         let short = HostPolicy.classify("example-mac-mini")
-        #expect(short.kind == .unresolvedName && short.decision == .allow && short.note != nil)
+        #expect(short.kind == .unresolvedName && short.decision == .allow && !short.note.isEmpty)
         let fqdn = HostPolicy.classify("vnc.example.com")
         #expect(fqdn.kind == .unresolvedName && fqdn.decision == .warn)
     }
 
     @Test func shortNameResolvedToTailscale() {
         let ts = HostPolicy.classify("my-mac", resolvedAddresses: ["100.101.102.103", "fd7a:115c:a1e0::5"])
-        #expect(ts.kind == .tailscale && ts.decision == .allow && ts.note == nil && ts.normalizedHost == "my-mac")
+        #expect(ts.kind == .tailscale && ts.decision == .allow && ts.note == "Tailscale 地址，经加密隧道连接" && ts.normalizedHost == "my-mac")
         // Unresolved, partly or not Tailscale: as without resolving.
         for addrs in [[], ["192.168.1.20"], ["100.64.0.1", "192.168.1.20"]] {
             #expect(HostPolicy.classify("my-mac", resolvedAddresses: addrs) == HostPolicy.classify("my-mac"), "\(addrs)")

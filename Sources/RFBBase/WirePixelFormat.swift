@@ -33,9 +33,6 @@ public enum WirePixelFormat: String, Sendable, Equatable, CaseIterable, Codable 
     /// Bytes per ZRLE CPIXEL (RFC 6143 7.7.6).
     @inlinable public var compactBytes: Int { self == .bgrx8888 ? 3 : 2 }
 
-    /// Short label for the performance overlay; nil for the full-colour format.
-    public var label: String? { self == .bgrx8888 ? nil : "16 位" }
-
     // MARK: Decoding (wire -> B, G, R)
 
     /// Colour of one pixel of `width` bytes (`bytesPerPixel` or `compactBytes`). For `bgrx8888` both

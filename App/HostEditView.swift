@@ -181,7 +181,7 @@ struct HostEditView: View {
             case nil: break
             }
         }
-        .confirmationDialog("删除“\(host.displayName.isEmpty ? host.host : host.displayName)”？",
+        .confirmationDialog("删除“\(host.shownName)”？",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除", role: .destructive) {
                 afterLeaving = .delete
@@ -256,22 +256,14 @@ struct HostEditView: View {
             let c: HostPolicy.Classification = policy
             switch c.decision {
             case .allow:
-                Label(allowText(c), systemImage: "checkmark.shield")
+                Label(c.note, systemImage: "checkmark.shield")
             case .warn:
-                Label(c.note ?? "画面和键盘内容可能未加密", systemImage: "exclamationmark.triangle")
+                Label(c.note, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             case .block:
-                Label(c.note ?? "不允许连接这个地址", systemImage: "xmark.octagon")
+                Label(c.note, systemImage: "xmark.octagon")
                     .foregroundStyle(.red)
             }
-        }
-    }
-
-    private func allowText(_ c: HostPolicy.Classification) -> String {
-        switch c.kind {
-        case .tailscale: return "Tailscale 地址，经加密隧道连接"
-        case .loopback: return "本机地址"
-        default: return c.note ?? "可以连接"
         }
     }
 

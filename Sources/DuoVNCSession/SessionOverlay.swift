@@ -80,7 +80,7 @@ public struct SessionOverlay: Equatable, Sendable {
             if !pictureCurrent {
                 if picture == .overdue {
                     // Never a silent black screen: a connection without a picture says so and offers a way out.
-                    return SessionOverlay(placement: blocking, title: "画面迟迟没有出现", detail: "已重新请求画面，也可以点「重试」重新连接",
+                    return SessionOverlay(placement: blocking, title: "画面迟迟没有出现", detail: "已重新请求画面，也可以点“重试”重新连接",
                                           showsSpinner: true, offersRetry: true, offersClose: true, toolbarEnabled: false)
                 }
                 return busy("正在载入画面")

@@ -93,7 +93,7 @@ struct HostListView: View {
                 .persistentSystemOverlays(.hidden)
                 .defersSystemGestures(on: .all)
         }
-        .confirmationDialog(pendingDelete.map { (h: SavedHost) -> String in "删除“\(displayName(h))”？" } ?? "",
+        .confirmationDialog(pendingDelete.map { (h: SavedHost) -> String in "删除“\(h.shownName)”？" } ?? "",
                             isPresented: deleteShown, titleVisibility: .visible, presenting: pendingDelete) { host in
             Button("删除", role: .destructive) { model.delete(host) }
             Button("取消", role: .cancel) { }
@@ -219,10 +219,6 @@ struct HostListView: View {
         Binding<Bool>(get: { model.errorMessage != nil }, set: { shown in if !shown { model.errorMessage = nil } })
     }
 
-    private func displayName(_ host: SavedHost) -> String {
-        host.displayName.isEmpty ? host.host : host.displayName
-    }
-
     private func startDemo() {
         launch = SessionLaunch(endpoint: SessionEndpoint.demo, title: "演示模式", hostID: nil)
     }
@@ -241,9 +237,9 @@ struct HostListView: View {
         target.host = c.normalizedHost
         switch c.decision {
         case .block:
-            blockedMessage = c.note ?? "不允许连接这个地址"
+            blockedMessage = c.note
         case .warn:
-            policyPrompt = PolicyPrompt(host: target, note: c.note ?? "画面和键盘内容可能未加密")
+            policyPrompt = PolicyPrompt(host: target, note: c.note)
         case .allow:
             start(target)
         }
@@ -256,7 +252,7 @@ struct HostListView: View {
             return
         }
         launch = SessionLaunch(endpoint: SessionEndpoint.remote(host: host, credential: credential),
-                               title: displayName(host), hostID: host.id)
+                               title: host.shownName, hostID: host.id)
     }
 
     /// Every link and file the app is opened with ends up here. A link that adds a Mac only opens a page for
@@ -358,7 +354,7 @@ private struct HostRow: View {
     private var titles: some View {
         VStack(alignment: .leading, spacing: 2) {
             // Fixed colors: inside a list button, hierarchical styles would take the accent tint.
-            Text(host.displayName.isEmpty ? host.host : host.displayName)
+            Text(host.shownName)
                 .foregroundStyle(Color.primary)
             if let subtitle = LastConnectedText.describe(host.lastConnectedAt, now: Date(), calendar: Calendar.current) {
                 Text(subtitle)
