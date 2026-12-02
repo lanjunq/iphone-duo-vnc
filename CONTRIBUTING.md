@@ -20,8 +20,10 @@ New features or design changes should be proposed in an issue first; the maintai
 
 - Package tests (macOS, no simulator or Xcode project needed): `scripts/test.sh`
   (extra arguments go to `swift test`, e.g. `scripts/test.sh --filter RFBCoreTests`).
-- Build the iOS app in Debug, Profile and Release for the simulator, unsigned and without booting one:
-  `scripts/build-app.sh`.
+- Build the iOS app in Debug, Profile, Experimental and Release for the simulator, unsigned and without
+  booting one, and check that all interface text is translated: `scripts/build-app.sh`.
+- Interface text: write it in English and add its Chinese to the String Catalog; see "Interface text" in
+  [App/README.md](App/README.md).
 - Build and install on a device, or run in the simulator: see [App/README.md](App/README.md).
   Copy `App/Signing.xcconfig.example` to `App/Signing.xcconfig` and set your own team; never commit it.
 - Gesture, input or layout changes: `zsh scripts/gesture-regression.sh` must report every scenario PASS.

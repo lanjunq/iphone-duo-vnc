@@ -7,7 +7,11 @@
 #   zsh scripts/build-app.sh                 # Debug, Profile, Experimental and Release
 #   zsh scripts/build-app.sh Release         # only the named configurations
 #
-# Exit 0 = every configuration built; on failure the errors and the log path are printed.
+# After a Debug build it runs scripts/check-strings.sh: every piece of interface text must have its
+# Chinese translation.
+#
+# Exit 0 = every configuration built (and the strings check passed); on failure the errors and the log
+# path are printed.
 set -u
 cd "$(dirname "$0")/.."
 configs=("$@")
@@ -26,3 +30,6 @@ for config in $configs; do
     exit 1
   fi
 done
+if (( ${configs[(Ie)Debug]} )); then
+  zsh scripts/check-strings.sh || exit 1
+fi
