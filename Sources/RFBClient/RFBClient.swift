@@ -42,6 +42,7 @@ public final class RFBClient: @unchecked Sendable {
     private var connectTask: Task<NWByteStream, Error>?
     private var stats = RFBStatistics()
     private var updateObserver: (@Sendable (RFBUpdateTiming) -> Void)?
+    private var appleClipboardObserver: (@Sendable (_ header: Data, _ payload: Data) -> Void)?
 
     private let eventLock = NSLock()
     private var eventsFinished = false
@@ -180,6 +181,24 @@ public final class RFBClient: @unchecked Sendable {
     /// `.framebufferUpdated` event; nil stops it. Set it at any time.
     public func setUpdateObserver(_ observer: (@Sendable (RFBUpdateTiming) -> Void)?) {
         lock.withLock { updateObserver = observer }
+    }
+
+    /// Experimental, for probing macOS Screen Sharing: calls `observer` (on the receive task) with the
+    /// 16-byte header and the payload of each Apple clipboard message (server message type 31), and
+    /// with the 8 bytes of each Apple status message (type 20, empty payload).
+    /// Without an observer the message is read and dropped.
+    public func setAppleClipboardObserver(_ observer: (@Sendable (_ header: Data, _ payload: Data) -> Void)?) {
+        lock.withLock { appleClipboardObserver = observer }
+    }
+
+    /// Experimental, for probing: writes `data` as one client message, unchanged.
+    public func sendRawMessage(_ data: Data) {
+        enqueue(data)
+    }
+
+    func deliverAppleClipboard(header: Data, payload: Data) {
+        let observer = lock.withLock { appleClipboardObserver }
+        observer?(header, payload)
     }
 
     /// Snapshot of the counters.
@@ -567,6 +586,24 @@ private final class ReceiveLoop: @unchecked Sendable {
                 let text = String(bytes.map { Character(Unicode.Scalar($0)) })
                 client.emit(.clipboard(text))
             }
+        case 20:
+            // Apple status message (macOS Screen Sharing), 8 bytes; only sent to a viewer that declared
+            // it. Command 2 = the pasteboard changed. Handed to the Apple clipboard observer, no payload.
+            var header = Data([type])
+            header.append(contentsOf: try await reader.bytes(7))
+            client.deliverAppleClipboard(header: header, payload: Data())
+        case 31:
+            // Apple clipboard (macOS Screen Sharing): pad, flags, pad, u32 request id, u32 uncompressed
+            // length, u32 payload length, payload (zlib).
+            var header = Data([type])
+            header.append(contentsOf: try await reader.bytes(15))
+            let h = [UInt8](header)
+            let length = Int(h[12]) << 24 | Int(h[13]) << 16 | Int(h[14]) << 8 | Int(h[15])
+            guard length <= RFBClient.Limits.maxCutTextLength else {
+                throw RFBError.protocolViolation("Apple clipboard length \(length) too large")
+            }
+            let payload = Data(try await reader.bytes(length))
+            client.deliverAppleClipboard(header: header, payload: payload)
         default:
             throw RFBError.protocolViolation("unknown server message type \(type)")
         }

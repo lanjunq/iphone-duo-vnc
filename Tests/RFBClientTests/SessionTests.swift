@@ -315,6 +315,23 @@ func rectHeader(_ b: inout ByteBuilder, _ x: Int, _ y: Int, _ w: Int, _ h: Int, 
         #expect(sess.collector.events == [.closed(.protocolViolation("unknown server message type 127"))])
     }
 
+    @Test func appleClipboardAndStatusMessagesReachTheObserver() async throws {
+        let sess = try await Session.start()
+        let seen = AppleSeen()
+        sess.client.setAppleClipboardObserver { header, payload in seen.add([UInt8](header), [UInt8](payload)) }
+        try await sess.server.send([0x14, 0, 0, 4, 0, 1, 0, 2])
+        try await sess.server.send([0x1f, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0, 9, 0, 0, 0, 3, 0xaa, 0xbb, 0xcc])
+        try await sess.server.send([0x02])    // Bell: the stream is still in step
+        #expect(await sess.collector.waitFor { $0.contains(.bell) })
+        let got = seen.all()
+        #expect(got.count == 2)
+        #expect(got.first?.0 == [0x14, 0, 0, 4, 0, 1, 0, 2])
+        #expect(got.first?.1 == [])
+        #expect(got.last?.0 == [0x1f, 0, 0, 0, 1, 2, 3, 4, 0, 0, 0, 9, 0, 0, 0, 3])
+        #expect(got.last?.1 == [0xaa, 0xbb, 0xcc])
+        sess.client.disconnect()
+    }
+
     @Test func unknownEncodingFails() async throws {
         let sess = try await Session.start()
         var b = ByteBuilder()
@@ -422,4 +439,11 @@ final class StallingWriteStream: ByteStream, @unchecked Sendable {
         for c in w { c.resume(throwing: RFBError.connectionClosed) }
         inner.close()
     }
+}
+
+final class AppleSeen: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [([UInt8], [UInt8])] = []
+    func add(_ h: [UInt8], _ p: [UInt8]) { lock.withLock { items.append((h, p)) } }
+    func all() -> [([UInt8], [UInt8])] { lock.withLock { items } }
 }
