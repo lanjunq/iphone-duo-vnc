@@ -105,8 +105,9 @@ public enum SessionErrorDescription {
         switch error {
         case .connectionClosed:
             return SessionFailure(kind: .transient, message: "连接已断开", error: error)
-        case .connectionFailed(let s):
-            return SessionFailure(kind: .transient, message: "无法连接到 Mac（\(s)）。请确认 Mac 已开机、屏幕共享已打开、手机已连上 Tailscale", error: error)
+        case .connectionFailed:
+            // The system's reason ("connection refused", ...) stays in `error`; the screen gets the advice.
+            return SessionFailure(kind: .transient, message: "无法连接到 Mac。请确认 Mac 已开机、屏幕共享已打开、手机已连上 Tailscale", error: error)
         case .timeout:
             return SessionFailure(kind: .transient, message: "连接超时。请确认 Mac 在线、手机已连上 Tailscale", error: error)
         case .protocolViolation(let s):

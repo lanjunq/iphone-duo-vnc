@@ -420,6 +420,8 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         #expect(SessionErrorDescription.describe(.connectionClosed).kind == .transient)
         #expect(SessionErrorDescription.describe(.timeout).kind == .transient)
         #expect(SessionErrorDescription.describe(.connectionFailed("refused")).kind == .transient)
+        // The system's English reason is not put on screen.
+        #expect(!SessionErrorDescription.describe(.connectionFailed("connection refused")).message.contains("refused"))
         #expect(SessionErrorDescription.describe(.authenticationFailed(nil)).kind == .authentication)
         #expect(SessionErrorDescription.describe(.authenticationFailed("bad")).message.contains("bad"))
         #expect(SessionErrorDescription.describe(.hostKeyRejected).kind == .hostKey)
