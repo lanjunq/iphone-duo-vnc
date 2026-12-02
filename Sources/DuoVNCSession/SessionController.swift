@@ -92,6 +92,8 @@ public final class SessionController {
     /// Whether an ending connection hands its last picture to the delegate as a `DesktopPreview`.
     public var capturesPreview: Bool = false
     public var shiftStrategy: ShiftStrategy = .keysymOnly
+    /// An owner check for `typeSavedPassword` is under way (a second press is ignored).
+    private var isCheckingOwner: Bool = false
     public private(set) var modifiers = ModifierLatch() {
         didSet {
             if modifiers != oldValue { delegate?.session(self, didChangeModifiers: modifiers) }
@@ -669,6 +671,28 @@ public final class SessionController {
         send(KeyMapper.keystrokes(for: text, shiftStrategy: shiftStrategy))
         if thenReturn { send(KeyMapper.keystroke(for: .returnKey)) }
         return true
+    }
+
+    /// The 密码 key: after the phone's owner confirms (Face ID or the device passcode), types the Mac
+    /// account password this session logged in with, then Return, through `typeEntry`. Nothing is
+    /// asked while nothing could be sent; nothing is sent unless the check confirms. The password is
+    /// read only after the check and never logged.
+    public func typeSavedPassword(macName: String, authenticator: OwnerAuthenticator) async -> SavedPasswordResult {
+        guard SavedPassword.loginPassword(of: endpoint) != nil else { return .manualEntry }
+        guard state.isConnected, client != nil, !isInputLocked else { return .notSent }
+        guard !isCheckingOwner else { return .notConfirmed }
+        isCheckingOwner = true
+        let check: OwnerCheck = await authenticator.checkOwner(reason: SavedPassword.reason(macName: macName))
+        isCheckingOwner = false
+        switch check {
+        case .refused: return .notConfirmed
+        case .unavailable: return .manualEntry
+        case .confirmed: break
+        }
+        // The connection may have ended or been locked while the prompt was up: typeEntry checks again.
+        guard let password = SavedPassword.loginPassword(of: endpoint),
+              typeEntry(password, thenReturn: true) else { return .notSent }
+        return .typed
     }
 
     /// Presses a special key, wrapped with the latched modifiers.

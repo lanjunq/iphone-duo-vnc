@@ -98,6 +98,20 @@ import Testing
         #expect(ToolbarItem.allCases.compactMap(\.category) == [.gestures, .keyboard])
     }
 
+    @Test func longPressOnPasswordOpensTheManualField() {
+        #expect(ControlAction.password.longPressAction == .manualPassword)
+        let keys: [ControlAction] = ControlCategory.allCases.flatMap(\.actions)
+            + ToolbarItem.allCases.flatMap(\.actions) + KeyStripContent.scrolling + KeyStripContent.pinned
+        #expect(!keys.contains(.manualPassword))                    // no key of its own
+        #expect(keys.filter { $0.longPressAction != nil } == [.password])
+        var s = ToolbarState()
+        s.toggle(.keyboard)
+        s.performed(.manualPassword)
+        #expect(s.openCategory == nil)
+        s.setInputLocked(true)
+        #expect(!s.isEnabled(.password) && !s.isEnabled(.manualPassword))
+    }
+
     @Test func swipesSendControlArrows() {
         #expect(ControlAction.swipeUp.keyCombo!.keyEvents == [
             KeyEvent(keysym: 0xffe3, down: true), KeyEvent(keysym: 0xff52, down: true),

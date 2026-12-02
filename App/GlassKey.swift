@@ -82,6 +82,16 @@ final class GlassKeyContainer: UIVisualEffectView {
         keys = actions.map { (action: ControlAction) -> GlassKey in
             let key: GlassKey = GlassKey(action)
             key.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
+            if let secondary = action.longPressAction {
+                // A recognized long press cancels the key's touch, so the tap action does not follow.
+                key.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(keyLongPressed(_:))))
+                key.accessibilityCustomActions = [
+                    UIAccessibilityCustomAction(name: ToolbarState().label(for: secondary).name) { [weak self] _ in
+                        self?.onAction?(secondary)
+                        return true
+                    },
+                ]
+            }
             contentView.addSubview(key)
             return key
         }
@@ -95,5 +105,11 @@ final class GlassKeyContainer: UIVisualEffectView {
 
     @objc private func keyTapped(_ sender: GlassKey) {
         onAction?(sender.action)
+    }
+
+    @objc private func keyLongPressed(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, let key = recognizer.view as? GlassKey, key.isEnabled,
+              let secondary = key.action.longPressAction else { return }
+        onAction?(secondary)
     }
 }

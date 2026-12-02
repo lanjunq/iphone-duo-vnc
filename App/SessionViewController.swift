@@ -83,6 +83,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     /// Small lock mark shown while input is locked (view-only mode).
     private let lockBadge: UIImageView = UIImageView(image: UIImage(systemName: "lock.fill"))
     private let networkMonitor: NetworkMonitor = NetworkMonitor()
+    private let ownerAuthenticator: DeviceOwnerAuthenticator = DeviceOwnerAuthenticator()
     private var hingeInteraction: AnyObject?
     /// Current layout (desktop, buttons, touchpad pieces), from `SessionLayout`.
     private var currentLayout: SessionLayout?
@@ -466,6 +467,8 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
         case .hideKeyboard:
             hideKeyboard()
         case .password:
+            typeSavedPassword()
+        case .manualPassword:
             presentSecureEntry()
         case .dictation:
             presentDictation()
@@ -536,6 +539,25 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
     }
 
     // MARK: - Entry sheets (password, dictation)
+
+    /// 密码: Face ID, then this Mac's saved login password and Return; the manual field when no Mac
+    /// login password is saved or the phone cannot check its owner.
+    private func typeSavedPassword() {
+        Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            let result: SavedPasswordResult = await self.session.typeSavedPassword(macName: self.sessionTitle,
+                                                                                   authenticator: self.ownerAuthenticator)
+            guard !self.isShutDown else { return }
+            switch result {
+            case .typed, .notConfirmed:
+                break
+            case .manualEntry:
+                self.presentSecureEntry()
+            case .notSent:
+                self.showToast("没有填入密码：还没连上 Mac，或输入已锁定。")
+            }
+        }
+    }
 
     private func presentSecureEntry() {
         guard !session.isInputLocked else { return }

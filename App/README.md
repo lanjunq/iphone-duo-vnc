@@ -28,6 +28,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `GlassKey.swift`, `KeyStripView.swift` | session controls as system Liquid Glass keys: the toolbar and category row (`GlassKeyContainer`), the key strip above the soft keyboard |
 | `KeyInputView.swift`, `SecureEntryViewController.swift`, `DictationViewController.swift`, `EntrySheetButtons.swift` | soft keyboard responder; password / 验证码 sheet; 口述 sheet (a draft dictated, typed or pasted, sent as key presses); the button row both sheets share |
 | `DuoHardware.swift` | the only file using the iOS 27.1 reserved-region and hinge API (`reservedRegions(kind:options:)`, `UIHingeInteraction`): occlusions on every iPhone, the fold only on a screen that reports one |
+| `DeviceOwnerAuthenticator.swift` | the Face ID / passcode check (LocalAuthentication) before 密码 types the saved Mac password |
 | `NetworkMonitor.swift` | NWPathMonitor → reconnect when the network comes back |
 | `Base.xcconfig`, `Signing.xcconfig.example` | bundle id + optional signing settings |
 
@@ -218,7 +219,9 @@ launching with `-showsPerformanceStats YES` (a UserDefaults argument, any build)
    exact pixel), tap to click at the cursor, tap twice to double-click, tap then touch again and slide
    to drag. Two-finger tap = right click, two-finger drag = scroll, pinch = zoom; three-finger swipes press the
    Mac's Mission Control and Spaces shortcuts (up ⌃↑, down ⌃↓, left ⌃→, right ⌃←).
-5. Passwords: 密码 opens a secure field (AutoFill works). 发送 types it as key presses; 发送并回车 adds
-   Return. Nothing goes through the clipboard or into logs.
+5. Passwords: 键盘 ▸ 密码 asks for Face ID (or the phone's passcode), then fills in (as key presses) the Mac
+   account password saved for this Mac, followed by Return. Without one (VNC password login, demo mode) it
+   opens the secure field instead; a long press on 密码 always opens it (AutoFill and one-time codes work):
+   发送 types it as key presses, 发送并回车 adds Return. Nothing goes through the clipboard or into logs.
 6. Dictation: 键盘 ▸ 口述 opens a text panel with the system keyboard; dictate with its microphone
    key, type or paste, then 发送 (or 发送并回车) types the text as key presses, line breaks as Return.

@@ -8,7 +8,7 @@ import Foundation
 ///
 /// Toolbar, left to right: 手势 ▸ | 键盘 ▸ | ⊖ ⊕ | 锁定 | 断开
 /// - 手势 ▸ 单击 双击 右键 上滑 下滑
-/// - 键盘 ▸ 键盘 密码 口述
+/// - 键盘 ▸ 键盘 密码 口述 (a long press on 密码: the manual password field)
 /// With the soft keyboard up, the key strip above it has the keys typing needs that the phone's
 /// keyboard lacks (`KeyStripContent`).
 public enum ToolbarItem: String, CaseIterable, Sendable {
@@ -76,7 +76,12 @@ public enum ControlAction: Hashable, Sendable {
     /// App Exposé (the trackpad's swipe down).
     case swipeDown
     // 键盘
-    case showKeyboard, password
+    case showKeyboard
+    /// Types this Mac's saved login password after Face ID (`SessionController.typeSavedPassword`).
+    case password
+    /// The field for typing a password or one-time code by hand: 密码's long press, and what 密码
+    /// falls back to when no Mac login password is saved. Not a key of its own.
+    case manualPassword
     /// The dictation panel: a draft typed, pasted or dictated on the phone, sent as key presses.
     case dictation
     // Toolbar
@@ -109,12 +114,17 @@ public enum ControlAction: Hashable, Sendable {
         }
     }
 
+    /// What a long press on the action's key does, if anything.
+    public var longPressAction: ControlAction? { self == .password ? .manualPassword : nil }
+
     /// The keys an action presses as one combination (see `TrackpadSwipe.keyCombo`).
     public var keyCombo: KeyCombo? { trackpadSwipe?.keyCombo }
 
     /// Whether the action's category row closes after it: the keyboard, the password field and the
     /// dictation panel take over the screen; pointer actions and swipes may be repeated, so the row stays.
-    public var closesCategory: Bool { self == .showKeyboard || self == .password || self == .dictation }
+    public var closesCategory: Bool {
+        self == .showKeyboard || self == .password || self == .manualPassword || self == .dictation
+    }
 
     /// Whether the action works while input is locked (view-only mode): unlocking, disconnecting,
     /// and the local zoom (it sends nothing to the Mac).
@@ -260,6 +270,7 @@ public struct ToolbarState: Equatable, Sendable {
         case .swipeDown: return KeyLabel(name: "下滑", symbol: "arrow.down", text: "下滑")
         case .showKeyboard: return .text("键盘")
         case .password: return .text("密码")
+        case .manualPassword: return .text("手动输入密码")
         case .dictation: return .text("口述")
         case .zoomOut: return .symbol("minus.magnifyingglass", "缩小")
         case .zoomIn: return .symbol("plus.magnifyingglass", "放大")
