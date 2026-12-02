@@ -24,7 +24,7 @@ public enum SessionEndpoint: Sendable {
 public enum HostKeyEvent: Equatable, Sendable {
     /// The user declined the fingerprint shown on first use.
     case declined
-    /// A different key is pinned for this host.
+    /// A different key is pinned for this host (trusted on first use, or brought by the link it was added from).
     case mismatch(presented: String)
 }
 
@@ -119,7 +119,7 @@ public enum SessionErrorDescription {
                 return SessionFailure(kind: .hostKey, message: "你没有信任这台 Mac 的主机指纹，已取消连接", error: error)
             case .mismatch(let presented)?:
                 return SessionFailure(kind: .hostKey,
-                                      message: "这台 Mac 的主机指纹和上次记住的不一致，已阻止连接。可能是重装了系统，也可能有人冒充。新指纹：\(HostKeyTrust.formatted(presented))。确认没问题后，在主机设置里清除已记住的指纹再连接",
+                                      message: "这台 Mac 的主机指纹和记住的不一致，已阻止连接。可能是重装了系统、添加时链接里的指纹不对，也可能有人冒充。新指纹：\(HostKeyTrust.formatted(presented))。确认没问题后，在主机设置里清除已记住的指纹再连接",
                                       error: error)
             case nil:
                 return SessionFailure(kind: .hostKey, message: "主机指纹验证失败，已阻止连接", error: error)

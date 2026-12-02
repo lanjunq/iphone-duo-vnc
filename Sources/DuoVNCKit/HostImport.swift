@@ -23,9 +23,11 @@ public struct HostDraft: Hashable, Sendable {
         self.droppedPassword = droppedPassword
     }
 
-    /// The new host the add page starts from.
+    /// The new host the add page starts from. A fingerprint from the source counts as pinned: the first
+    /// connection goes through without asking when the Mac presents that key, and is blocked when not.
     public var savedHost: SavedHost {
-        SavedHost(displayName: name ?? "", host: host, port: port, username: username, authKind: .macAccount)
+        SavedHost(displayName: name ?? "", host: host, port: port, username: username, authKind: .macAccount,
+                  knownHostKeySHA256: hostKeySHA256)
     }
 }
 

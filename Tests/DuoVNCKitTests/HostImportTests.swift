@@ -144,4 +144,12 @@ import Testing
         #expect(h.host == "my-mac" && h.port == 5901 && h.username == "alex" && h.displayName == "Office" && h.authKind == .macAccount)
         #expect(HostDraft(host: "my-mac").savedHost.displayName == "")
     }
+
+    @Test func linkFingerprintIsPinned() {
+        let h = link("unfold://add?host=my-mac&fp=\(fp)")?.savedHost
+        #expect(h?.knownHostKeySHA256 == fp)
+        #expect(HostKeyTrust.evaluate(pinned: h?.knownHostKeySHA256, presented: fp.uppercased()) == .trusted)
+        #expect(HostKeyTrust.evaluate(pinned: h?.knownHostKeySHA256, presented: String(repeating: "0", count: 64)) == .mismatch(pinned: fp))
+        #expect(link("unfold://add?host=my-mac")?.savedHost.knownHostKeySHA256 == nil)
+    }
 }

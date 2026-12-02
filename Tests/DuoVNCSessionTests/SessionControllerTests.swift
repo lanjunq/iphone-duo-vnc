@@ -395,6 +395,29 @@ func keyEvents(_ server: MockRFBServer) -> [KeyEvent] {
         #expect(f.message.contains(HostKeyTrust.formatted(fp)))
     }
 
+    /// A host added from an `unfold://add` link with `fp`: the link's fingerprint is the pinned one.
+    func fromLink(fp: String) -> (SessionController, RecordingDelegate) {
+        let url = URL(string: "unfold://add?host=my-mac.example.ts.net&user=u&fp=\(fp.uppercased())")!
+        guard case .addHost(let draft)? = AppLink(url: url) else { Issue.record("link not parsed"); return remote(pinned: nil) }
+        let c = SessionController(endpoint: .remote(host: draft.savedHost, credential: .macAccount(username: "u", password: "p")))
+        let d = RecordingDelegate()
+        c.delegate = d
+        return (c, d)
+    }
+
+    @Test func linkFingerprintThatMatchesConnectsWithoutAsking() async {
+        let (c, d) = fromLink(fp: AppleRSASecurityHandler.sha256Fingerprint(of: der))
+        #expect(await c.verifyHostKey(der, generation: c.testGeneration))
+        #expect(d.confirmations.isEmpty)
+    }
+
+    @Test func linkFingerprintThatDiffersBlocksWithoutAsking() async {
+        let (c, d) = fromLink(fp: String(repeating: "ab", count: 32))
+        #expect(!(await c.verifyHostKey(der, generation: c.testGeneration)))
+        #expect(d.confirmations.isEmpty)
+        #expect(c.testHostKeyEvent == .mismatch(presented: AppleRSASecurityHandler.sha256Fingerprint(of: der)))
+    }
+
     @Test func staleGenerationRejected() async {
         let (c, d) = remote(pinned: nil)
         #expect(!(await c.verifyHostKey(der, generation: c.testGeneration + 1)))

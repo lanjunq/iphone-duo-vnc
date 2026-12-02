@@ -21,6 +21,8 @@ struct HostEditView: View {
     @State private var username: String
     @State private var password: String = ""
     @State private var authKind: HostAuthKind
+    /// The pinned fingerprint: the stored one, or for a new host the one its link or paste brought.
+    @State private var pinnedKey: String?
     @State private var clearPinnedKey: Bool = false
     @State private var confirmDelete: Bool = false
     /// The last paste was not an address or link (shown under the address until it changes).
@@ -42,6 +44,7 @@ struct HostEditView: View {
         _portText = State(initialValue: String(host.port))
         _username = State(initialValue: host.username ?? "")
         _authKind = State(initialValue: host.authKind)
+        _pinnedKey = State(initialValue: host.knownHostKeySHA256)
     }
 
     var body: some View {
@@ -105,17 +108,23 @@ struct HostEditView: View {
                 }
             }
 
-            if let pinned = host.knownHostKeySHA256, !isNew {
+            if let pinned = pinnedKey {
                 Section {
                     Text(HostKeyTrust.formatted(pinned))
                         .strikethrough(clearPinnedKey)
                         .font(.system(.footnote, design: .monospaced))
                         .foregroundStyle(clearPinnedKey ? HierarchicalShapeStyle.secondary : HierarchicalShapeStyle.primary)
-                    Toggle("保存时清除指纹", isOn: $clearPinnedKey)
+                    if !isNew {
+                        Toggle("保存时清除指纹", isOn: $clearPinnedKey)
+                    }
                 } header: {
                     Text("Mac 的密钥指纹")
                 } footer: {
-                    Text("只有确认 Mac 重装过系统、指纹确实变了时才清除。")
+                    if isNew {
+                        Text("来自链接。第一次连接时和 Mac 出示的指纹核对：一致就直接记住，不一致会阻止连接。")
+                    } else {
+                        Text("只有确认 Mac 重装过系统、指纹确实变了时才清除。")
+                    }
                 }
             }
 
@@ -216,6 +225,8 @@ struct HostEditView: View {
         portText = String(draft.port)
         if let user = draft.username { username = user }
         if let n = draft.name { name = n }
+        // A fingerprint belongs to the Mac the pasted text names; another Mac's would only block it.
+        pinnedKey = draft.hostKeySHA256
         pasteDroppedPassword = draft.droppedPassword
         pasteFailed = false
     }
@@ -256,7 +267,7 @@ struct HostEditView: View {
         saved.port = port
         saved.authKind = authKind
         saved.username = authKind == .macAccount ? username.trimmingCharacters(in: .whitespaces) : nil
-        if clearPinnedKey { saved.knownHostKeySHA256 = nil }
+        saved.knownHostKeySHA256 = clearPinnedKey ? nil : pinnedKey
         model.save(saved, password: password)
         password = ""
         if connect { afterLeaving = .connect(saved) }

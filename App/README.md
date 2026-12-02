@@ -214,10 +214,21 @@ launching with `-showsPerformanceStats YES` (a UserDefaults argument, any build)
 1. On the Mac: System Settings > General > Sharing > Screen Sharing on. Allow the account you will
    log in with. Optionally set a "VNC viewers may control screen with password".
 2. On the Duo: Tailscale connected. Add a host with the Mac's Tailscale address (or
-   its MagicDNS name), login method "Mac 账号" with the macOS short user name and password.
-3. First connection shows the Mac's key fingerprint (type 33). Check it and accept. A different key later
-   blocks the connection; clear the pinned fingerprint on the host's edit page only if you know why
-   it changed.
+   its MagicDNS name), login method "Mac 账号" with the macOS short user name and password. To skip the
+   typing, run this on the Mac (nothing to install; it only reads, see the comment at its top):
+
+   ```sh
+   zsh scripts/unfold-qr.sh          # --invert on a light terminal, --help for the options
+   ```
+
+   It prints a QR code and the same `unfold://add?…` link (Tailscale name, port, user, computer name and
+   the Mac's key fingerprint, never a password). Scan the code with the iPhone's Camera, or send the link
+   to the phone and tap it: Unfold opens the add page filled in, you type the password and save. Without
+   the repository, copy the script's text into the Mac's Terminal.
+3. First connection shows the Mac's key fingerprint (type 33). Check it and accept. A Mac added from the
+   QR code or link already carries its fingerprint: the first connection goes straight through when it
+   matches. A different key blocks the connection; clear the pinned fingerprint on the host's edit page
+   only if you know why it changed.
 4. Gestures: the picture works as a trackpad. Slide one finger to move the cursor (loupe shows the
    exact pixel), tap to click at the cursor, tap twice to double-click, tap then touch again and slide
    to drag. Two-finger tap = right click, two-finger drag = scroll, pinch = zoom; three-finger swipes press the
