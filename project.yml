@@ -16,7 +16,10 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    # The version people see; changed only in a release commit. The app and the widget must match.
+    MARKETING_VERSION: "1.0.0"
+    # The build number stays 1 in the repository; scripts/archive-appstore.sh passes the commit count
+    # (`git rev-list --count HEAD`) on the command line, so every upload from main has a larger one.
     CURRENT_PROJECT_VERSION: "1"
 packages:
   DuoVNCPackage:
