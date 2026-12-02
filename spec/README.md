@@ -23,7 +23,7 @@ spec 是当前真相的快照：整体连贯，自上而下分层，简洁、直
 
 - `product.md`：产品定位、范围、全局原则。
 - `connection-and-login.md`：认证方式、服务端密钥首次固定、主机网络检查。`RFBSecurity`、`HostKeyTrust`、`HostPolicy`。
-- `protocol-and-decoding.md`：RFB 握手、消息、编码解码。`RFBBase`、`RFBClient`、`RFBDecoders`、`RFBCore`。
+- `protocol-and-decoding.md`：RFB 握手、消息、编码解码，和 Mac 剪贴板之间的文字。`RFBBase`（含 `AppleClipboard`）、`RFBClient`、`RFBDecoders`、`RFBCore`、`MacClipboardSync`、`SessionController+MacClipboard`、`App/SystemPasteboard`。
 - `session-and-input-pacing.md`：连接生命周期、重连、输入的排队和发送节奏。`DuoVNCSession`（`SessionController`、`InputPacer`、`SessionOverlay`）、`ReconnectPolicy`、`App/NetworkMonitor`、`App/ConnectionHUDView`。
 - `pointer-and-gestures.md`：触控板手势、光标、放大镜、本地缩放。`PointerEngine`、`GestureRouting`、`LoupeGeometry`、`App/PointerInputController`、`App/OneFingerTouchRecognizer`、`App/LoupeView`、`App/ZoomBadgeView`。
 - `multi-finger-gestures.md`：三指滑动对应的 Mac 快捷键、和其他手势的互斥规则。`PointerEngine`（多指部分）、`TrackpadSwipe`、`App/MultiFingerTouchRecognizer`。

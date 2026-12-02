@@ -169,6 +169,10 @@ read from the `screensharingd` binary. All integers big-endian.
   version 1 at offset 4, and at offset 34 a 256-bit map of the server message types the viewer
   understands (type `t` is bit `0x80 >> (t % 8)` of byte `t / 8`). The meaning of offsets 6 to 33
   is not known; zeros worked. With that map set the server also sent status commands 11 and 12.
+  A Clipboard message the client sent itself is reported the same way (0.2 s later).
+- This client (`RFBClient.requestMacClipboard`, `sendMacClipboard`, `setMacClipboardWatching`) uses
+  these only when the server greets with `RFB 003.889`. End to end in the simulator against this
+  Mac: a copy in the session was on the simulator's pasteboard within 3 s (polled once a second).
 - All of these are refused the same way as keyboard and mouse input when the viewer may only observe
   (read from the binary, not tested). The console user's session was not tried.
 

@@ -16,6 +16,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `HostEditView.swift` | add / edit a Mac (pushed form): paste, 附近的 Mac, a fingerprint brought by a link |
 | `NearbyMacBrowser.swift` | 附近的 Mac: `NWBrowser` for `_rfb._tcp` while the add page is open, DNS-SD resolve of a pick, Tailscale-name mapping (`NearbyMacs`) |
 | `SettingsView.swift` | settings, 使用方法, 关于, 开源许可 (bundled `LICENSE` and `THIRD_PARTY_NOTICES.md`) |
+| `SystemPasteboard.swift` | `PhonePasteboard` over `UIPasteboard.general`, local only: where text copied on the Mac goes |
 | `DebugLaunch.swift` | Debug and Profile only: every launch hook (arguments and environment variables) is read here: sample hosts, open-a-page, seed-a-test-host, auto-connect, orientation, layout log, self test, perf taps, gesture script |
 | `SessionScreen.swift` | `UIViewControllerRepresentable` wrapper |
 | `SessionViewController.swift` | session screen: view tree, layout, toolbar, hardware keyboard, loading overlay, TOFU alert |
@@ -142,7 +143,9 @@ one ended (and the first) a black picture that stays black unless the client wro
 with ClientInit, as macOS Screen Sharing does when freshly started (docs/macos-screen-sharing-notes.md;
 rfbmock greets as a standard server, so the app sends its setup late there and the fallback is exercised); `zsh scripts/background-return.sh` runs the app against each
 and checks, by screenshot, that the desktop really appears after connecting and again after the app went
-to the background and came back, with no tap (exit 0 = PASS; about two minutes with the build). Every
+to the background and came back, with no tap (exit 0 = PASS; about two minutes with the build).
+`--mac-copy-every S` simulates a copy on the Mac every S seconds ("rfbmock copy 1", ...); with the app
+connected, `xcrun simctl pbpaste <udid>` shows it arriving on the simulator's pasteboard. Every
 build logs the picture's life cycle (status changes, repeated full requests, draws the GPU refused) to
 the unified log under subsystem `com.lanjunq.duovnc`, category `Picture`.
 
