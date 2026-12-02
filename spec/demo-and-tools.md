@@ -45,7 +45,7 @@
 - `scripts/test.sh` 一条命令跑完所有 package 测试，测试框架偶发的构建故障会自动重试。
 - `rfbprobe` 不带凭据时只读版本号和安全类型，不尝试登录。
 - `tools/rfbctl` 能用脚本对真实服务端做移动、点击、滚动、打字、截图；`tools/layoutpreview` 用 app 真实的布局代码画出各种屏幕姿态的线框图。
-- `scripts/install-device.sh` 找到连着的手机，构建、签名、安装一步完成；`scripts/build-app.sh` 不签名、不开模拟器，依次构建 Debug、Profile、Release。
+- `scripts/install-device.sh` 找到连着的手机，构建、签名、安装一步完成；`scripts/build-app.sh` 不签名、不开模拟器，依次构建 Debug、Profile、Experimental、Release；`scripts/archive-appstore.sh` 归档上架用的 Release 构建，检查里面没有试验、测试入口和后台模式、带着隐私清单、版本号一致，然后导出；默认不上传，从不提交审核，不带账号时只做归档和检查。
 - 假服务端能作为独立的命令行程序运行，显示和演示模式相同的假桌面（也可以改为提供指定的图片，录屏用；给多张时每次左键或回车换下一张），并把收到的每个指针、按键和剪贴板事件带时间戳逐条写进文件，边收边写。
 - 假服务端可以按指定时长拖慢打招呼、登录结果和第一帧，用来看清 app 的各个连接阶段；也可以对每个连接的第一次画面请求只回光标形状，`scripts/background-return.sh` 用它一条命令检查连上、切后台再回来之后桌面确实画了出来（按截图判定）。
 - 用一条命令能检查一段事件是否是：只有移动、一次或多次左键单击、右键单击、拖拽、没有按键；结果是明确的通过或失败。

@@ -221,6 +221,23 @@ To add an experiment:
    `false` without it (see `pictureInPicture` in `AppModel.swift`), so a value an experimental build
    stored never applies to a Release build.
 3. Info.plist keys it needs go in the `postBuildScripts` step of `project.yml`, never in `info.properties`.
+4. Add its markers to `RELEASE_FORBIDDEN` and `EXPERIMENT_MARKERS` in `scripts/archive-appstore.sh`, then run
+   `zsh scripts/archive-appstore.sh check` (Release must not contain them) and `… check Experimental`
+   (it must).
+
+## App Store build
+
+`scripts/archive-appstore.sh` archives the Release configuration with the build number set to the commit
+count, checks the archive (no `UIBackgroundModes`, no experiment or launch-hook strings, both privacy
+manifests, app and widget versions equal, iPhone only, iOS 26.0, icon without alpha) and exports an .ipa
+for App Store Connect. `check` needs no account (unsigned archive); `archive` needs a paid team in
+`App/Signing.xcconfig` and runs on a clean main; `--upload` needs an App Store Connect API key in the
+environment. Submitting for review is done by hand.
+
+```sh
+zsh scripts/archive-appstore.sh check              # anywhere, no account
+zsh scripts/archive-appstore.sh archive            # signed archive + checks + build/export/*.ipa
+```
 
 ## Performance (tap-to-picture latency)
 
