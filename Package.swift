@@ -23,6 +23,8 @@ let package = Package(
         .target(name: "RFBClient", dependencies: ["RFBBase"]),
         .target(name: "RFBMockServer", dependencies: ["RFBBase"], linkerSettings: [.linkedLibrary("z")]),
         .target(name: "RFBCore", dependencies: ["RFBBase", "RFBSecurity", "RFBDecoders", "RFBClient"]),
+        // macOS Screen Sharing's media path (High Performance mode): offers, SRTP, AAC-ELD. Sound only.
+        .target(name: "RFBMedia", linkerSettings: [.linkedLibrary("z")]),
         .target(name: "DuoVNCKit"),
         .target(name: "DuoVNCSession", dependencies: ["RFBCore", "RFBMockServer", "DuoVNCKit"]),
         .executableTarget(name: "rfbprobe", dependencies: ["RFBCore", "RFBMockServer"], linkerSettings: [.linkedLibrary("z")]),
@@ -32,6 +34,7 @@ let package = Package(
         .testTarget(name: "RFBSecurityTests", dependencies: ["RFBSecurity"]),
         .testTarget(name: "RFBDecodersTests", dependencies: ["RFBDecoders"]),
         .testTarget(name: "RFBClientTests", dependencies: ["RFBClient"]),
+        .testTarget(name: "RFBMediaTests", dependencies: ["RFBMedia"]),
         .testTarget(name: "RFBMockServerTests", dependencies: ["RFBMockServer"]),
         .testTarget(name: "RFBMockOracleTests", dependencies: ["RFBMockOracle", "RFBMockServer", "RFBCore"]),
         .testTarget(name: "DuoVNCKitTests", dependencies: ["DuoVNCKit"]),
