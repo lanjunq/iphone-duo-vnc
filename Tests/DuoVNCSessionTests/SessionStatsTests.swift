@@ -198,6 +198,14 @@ extension SessionStats {
         ])
     }
 
+    @Test func economyFormatIsNamedInThePictureRow() {
+        var stats = SessionStats(startedAt: 0)
+        stats.recordDrawn(timing(at: 9.04, transfer: 0.0031, decode: 0.0042, bytes: 2_400_000), drawAfter: 0.006)
+        var summary = stats.summary(now: 10, remoteWidth: 3840, remoteHeight: 2160)
+        summary.pixelFormat = .rgb565
+        #expect(summary.rows.first { $0.label == "画面" }?.value == .text("3840×2160 ZRLE 16 位"))
+    }
+
     @Test func missingNumbersShowADash() {
         let rows = SessionStats(startedAt: 0).summary(now: 10, remoteWidth: 0, remoteHeight: 0).rows
         #expect(rows.map(\.value) == [

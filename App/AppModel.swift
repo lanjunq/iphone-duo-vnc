@@ -16,9 +16,12 @@ struct SessionSettings {
     var copiesMacClipboard: Bool = true
     /// Experiment: Picture in Picture while in the background (off unless turned on).
     var pictureInPicture: Bool = false
+    /// 画质: 完整 (`bgrx8888`, the default) or 省流量 (`rgb565`); applies from the next connection.
+    var pixelFormat: WirePixelFormat = .bgrx8888
 
     static let naturalScrollingKey: String = "naturalScrolling"
     static let showsStatsKey: String = "showsPerformanceStats"
+    static let pixelFormatKey: String = "pictureQuality"
     static let copiesMacClipboardKey: String = "copiesMacClipboardToPhone"
     static let pictureInPictureKey: String = "experimentPictureInPicture"
 
@@ -26,8 +29,10 @@ struct SessionSettings {
         let d: UserDefaults = UserDefaults.standard
         let natural: Bool = d.object(forKey: naturalScrollingKey) == nil ? true : d.bool(forKey: naturalScrollingKey)
         let clipboard: Bool = d.object(forKey: copiesMacClipboardKey) == nil ? true : d.bool(forKey: copiesMacClipboardKey)
+        let format: WirePixelFormat = d.string(forKey: pixelFormatKey).flatMap(WirePixelFormat.init(rawValue:)) ?? .bgrx8888
         return SessionSettings(naturalScrolling: natural, showsStats: d.bool(forKey: showsStatsKey),
-                               copiesMacClipboard: clipboard, pictureInPicture: d.bool(forKey: pictureInPictureKey))
+                               copiesMacClipboard: clipboard, pictureInPicture: d.bool(forKey: pictureInPictureKey),
+                               pixelFormat: format)
     }
 }
 

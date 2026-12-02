@@ -155,6 +155,10 @@ public final class SessionController {
     /// How long closing on purpose waits for the releases to be written before it closes anyway.
     public var releaseTimeout: TimeInterval = 1
 
+    /// Pixel format asked of the server (画质: 完整 or 省流量). Read when a connection starts, so set it
+    /// before `start()`; a change takes effect with the next connection.
+    public var pixelFormat: WirePixelFormat = .bgrx8888
+
     public init(endpoint: SessionEndpoint, reconnectPolicy: ReconnectPolicy = ReconnectPolicy()) {
         self.endpoint = endpoint
         self.reconnectPolicy = reconnectPolicy
@@ -356,7 +360,9 @@ public final class SessionController {
     public func statsSummary() -> SessionStats.Summary? {
         guard let stats else { return nil }
         let size = client?.framebuffer.size ?? (width: 0, height: 0)
-        return stats.summary(now: PerfClock.now(), remoteWidth: size.width, remoteHeight: size.height)
+        var summary = stats.summary(now: PerfClock.now(), remoteWidth: size.width, remoteHeight: size.height)
+        summary.pixelFormat = client?.configuration.pixelFormat ?? pixelFormat
+        return summary
     }
 
     private static func send(_ input: PacedInput, via client: RFBClient) {
@@ -396,6 +402,7 @@ public final class SessionController {
             var cfg = RFBClientConfiguration.standard(host: h.host, port: h.port, credential: credential,
                                                       hostKeyVerifier: makeVerifier(generation: gen))
             cfg.greetingObserver = greeted
+            cfg.pixelFormat = pixelFormat
             newClient = RFBClient(configuration: cfg)
         case .inProcess(let mockConfiguration, let credential):
             let server: MockRFBServer
@@ -411,6 +418,7 @@ public final class SessionController {
             }
             var cfg = RFBClientConfiguration.standard(host: "demo", credential: credential)
             cfg.greetingObserver = greeted
+            cfg.pixelFormat = pixelFormat
             newClient = RFBClient(configuration: cfg, stream: clientEnd)
         }
         newClient.setUpdateObserver(updateObserver(for: newClient, connection: gen))

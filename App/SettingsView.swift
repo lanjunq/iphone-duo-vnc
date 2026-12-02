@@ -1,4 +1,5 @@
 import SwiftUI
+import RFBCore
 
 /// Settings, pushed from the home screen: the switches, demo mode, how-to and about.
 struct SettingsView: View {
@@ -11,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(SessionSettings.showsStatsKey) private var showsStats: Bool = false
     @AppStorage(SessionSettings.copiesMacClipboardKey) private var copiesMacClipboard: Bool = true
     @AppStorage(SessionSettings.pictureInPictureKey) private var pictureInPicture: Bool = false
+    @AppStorage(SessionSettings.pixelFormatKey) private var pixelFormat: WirePixelFormat = .bgrx8888
 
     var body: some View {
         Form {
@@ -31,6 +33,22 @@ struct SettingsView: View {
                 Toggle("Mac 上拷贝的文字放进手机剪贴板", isOn: $copiesMacClipboard)
             } footer: {
                 Text("连接期间在 Mac 上拷贝文字，手机上就能直接粘贴。只在这台手机上，不经通用剪贴板传到别的设备。")
+            }
+
+            Section {
+                LabeledContent("画质") {
+                    Picker("画质", selection: $pixelFormat) {
+                        Text("完整").tag(WirePixelFormat.bgrx8888)
+                        Text("省流量").tag(WirePixelFormat.rgb565)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+            } header: {
+                Text("画面")
+            } footer: {
+                Text("网络慢、画面跟不上时用省流量：改用 16 位色，数据量大约降到四分之一到七成（渐变、照片多的画面省得多，纯文字省得少）。渐变和照片上会有色带，文字不受影响。下次连接时生效。")
             }
 
             Section("触控板") {

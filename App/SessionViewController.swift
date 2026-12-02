@@ -111,6 +111,7 @@ final class SessionViewController: UIViewController, SessionControllerDelegate {
 
     init(endpoint: SessionEndpoint, title: String, settings: SessionSettings) {
         self.session = SessionController(endpoint: endpoint)
+        self.session.pixelFormat = settings.pixelFormat
         self.sessionTitle = title
         self.settings = settings
         self.cover = ConnectionCoverView(hostName: title)

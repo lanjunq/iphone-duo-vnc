@@ -60,6 +60,8 @@ public struct SessionStats: Sendable {
         public var remoteHeight: Int = 0
         /// The encoding that covered the most pixels in the latest update with pixels.
         public var encoding: Int32?
+        /// The connection's pixel format; the 画面 row names it unless it is full colour.
+        public var pixelFormat: WirePixelFormat = .bgrx8888
         public var verdict: Verdict = .idle
 
         public init() {}
@@ -253,7 +255,7 @@ public extension SessionStats.Summary {
             Row("解码", .number(Self.ms(decode), unit: "ms", trend: nil)),
             Row("绘制", .number(Self.ms(draw), unit: "ms", trend: nil)),
             Row("流量", .number(Self.megabytes(bytesPerSecond), unit: "MB/s", trend: .bytesPerSecond)),
-            Row("画面", .text("\(size) \(Self.encodingName(encoding))")),
+            Row("画面", .text("\(size) \(Self.encodingName(encoding))" + (pixelFormat.label.map { " \($0)" } ?? ""))),
             Row("结论", .text(verdict.text)),
         ]
     }
