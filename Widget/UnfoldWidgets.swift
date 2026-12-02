@@ -120,7 +120,7 @@ struct MacTimelineProvider: AppIntentTimelineProvider {
 
     /// Example content for the placeholder and the widget gallery: a made-up Mac, no picture.
     static func example(now: Date) -> MacEntry {
-        MacEntry(date: now, content: MacWidgetContent(host: WidgetHost(id: UUID(), name: "我的 Mac", lastConnectedAt: now),
+        MacEntry(date: now, content: MacWidgetContent(host: WidgetHost(id: UUID(), name: String(localized: "My Mac"), lastConnectedAt: now),
                                                       preview: nil, date: now))
     }
 

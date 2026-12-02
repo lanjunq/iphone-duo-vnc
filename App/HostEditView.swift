@@ -131,9 +131,9 @@ struct HostEditView: View {
             #if EXPERIMENTS
             if authKind == .macAccount {
                 Section {
-                    Toggle("播放 Mac 的声音", isOn: $playsMacSound)
+                    Toggle("Play the Mac’s Sound", isOn: $playsMacSound)
                 } footer: {
-                    Text("试验功能。需要 Apple 芯片的 Mac 和 macOS 14 以上。听到的是整台 Mac 的声音输出，不只是这个账号的。")
+                    Text("Experimental. Needs a Mac with Apple silicon and macOS 14 or later. You hear everything the Mac plays, not only this account’s sound.")
                 }
             }
             #endif

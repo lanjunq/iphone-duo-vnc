@@ -24,13 +24,13 @@ final class MacSoundOutput {
             return nil
         case .limited(.tooMany):
             stop()
-            return "最近声音开得太频繁，这次没有声音，几分钟后重新连接会恢复"
+            return String(localized: "Sound was started too often lately, so there is none this time; reconnect in a few minutes to get it back")
         case .limited(.quickReconnect):
             stop()
-            return "刚断开不久，这次没有声音，稍后重新连接会恢复"
+            return String(localized: "Reconnected too soon after the last session, so there is no sound this time; reconnect a little later to get it back")
         case .stalled:
             stop()
-            return "Mac 迟迟没有响应声音，已不带声音重新连接"
+            return String(localized: "The Mac didn't answer with sound, so the session reconnected without it")
         default:
             stop()
             return nil
