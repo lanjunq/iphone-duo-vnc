@@ -74,6 +74,9 @@ struct HostEditView: View {
                 }
             } footer: {
                 addressFooter
+                    // Re-measured when the note changes (after a paste it was kept at the old note's
+                    // one line and cut off).
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .onChange(of: address) { pasteFailed = false }
             .task(id: trimmedAddress) { await resolveShortName() }
