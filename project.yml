@@ -9,9 +9,13 @@ options:
   developmentLanguage: zh-Hans
 # Profile = Release optimization plus the TESTHOOKS launch hooks (auto-connect, demo self-test, perf
 # taps), for measuring performance without touching the phone (scripts/perf.sh). Release has no hooks.
+# Experiments (EXPERIMENTS: Picture in Picture, and the audio background mode it needs) are in Debug,
+# Profile and Experimental; Release, the App Store build, has none. Experimental = Release + experiments,
+# what scripts/install-device.sh puts on the phone. How to add an experiment: App/README.md.
 configs:
   Debug: debug
   Profile: release
+  Experimental: release
   Release: release
 settings:
   base:
@@ -31,6 +35,7 @@ targets:
     configFiles:
       Debug: App/Base.xcconfig
       Profile: App/Base.xcconfig
+      Experimental: App/Base.xcconfig
       Release: App/Base.xcconfig
     sources:
       - path: App
@@ -75,9 +80,7 @@ targets:
         UILaunchScreen: {}
         UIUserInterfaceStyle: Dark
         UIApplicationSupportsIndirectInputEvents: true
-        # Picture in Picture (设置 > 试验) needs the audio background mode; no sound is played.
-        UIBackgroundModes:
-          - audio
+        # No UIBackgroundModes here: the experiments' audio mode is added by the post-build script below.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
@@ -128,8 +131,28 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_PREVIEWS: NO
       configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) EXPERIMENTS
         Profile:
-          SWIFT_ACTIVE_COMPILATION_CONDITIONS: TESTHOOKS
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) TESTHOOKS EXPERIMENTS
+        Experimental:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) EXPERIMENTS
+    # Picture in Picture (设置 > 试验) needs the audio background mode; no sound is played. Only builds with
+    # EXPERIMENTS get it, so a Release build can never declare it by mistake: if this script breaks, an
+    # experimental build loses PiP, not the other way round.
+    postBuildScripts:
+      - name: Add the experiments' background mode
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          case " $SWIFT_ACTIVE_COMPILATION_CONDITIONS " in
+            *" EXPERIMENTS "*)
+              plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+              /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$plist" 2>/dev/null || true
+              /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" -c "Add :UIBackgroundModes:0 string audio" "$plist"
+              ;;
+          esac
     scheme: {}
   # Home-screen widgets (spec/widgets.md): read the App Group the app writes; link only DuoVNCKit, never the
   # RFB stack. Embedded in the app, so scripts/install-device.sh installs it with the app.
@@ -139,6 +162,7 @@ targets:
     configFiles:
       Debug: Widget/Widget.xcconfig
       Profile: Widget/Widget.xcconfig
+      Experimental: Widget/Widget.xcconfig
       Release: Widget/Widget.xcconfig
     sources:
       - path: Widget

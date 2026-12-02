@@ -10,6 +10,8 @@
 #
 #   zsh scripts/install-device.sh                 # the first connected physical device
 #   DUOVNC_DEVICE=<udid> zsh scripts/install-device.sh
+#   DUOVNC_CONFIG=Release zsh scripts/install-device.sh   # the App Store build, without experiments
+# The default configuration is Experimental: Release optimization plus the experiments (App/README.md).
 set -e
 cd "$(dirname "$0")/.."
 DEVICE=${DUOVNC_DEVICE:-$(xcrun devicectl list devices 2>/dev/null | awk '/physical/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}$/) { print $i; exit } }')}
@@ -20,9 +22,9 @@ fi
 xcodegen generate
 # The destination must be the device itself: a generic iOS build leaves the device out of the
 # provisioning profile and the install then fails with 0xe8008012.
-xcodebuild -project DuoVNC.xcodeproj -scheme DuoVNC -configuration ${DUOVNC_CONFIG:-Release} -destination "id=$DEVICE" \
+xcodebuild -project DuoVNC.xcodeproj -scheme DuoVNC -configuration ${DUOVNC_CONFIG:-Experimental} -destination "id=$DEVICE" \
   -derivedDataPath build/DerivedData -allowProvisioningUpdates -allowProvisioningDeviceRegistration build \
   | grep -E 'error|BUILD' || true
-APP=build/DerivedData/Build/Products/${DUOVNC_CONFIG:-Release}-iphoneos/DuoVNC.app
+APP=build/DerivedData/Build/Products/${DUOVNC_CONFIG:-Experimental}-iphoneos/DuoVNC.app
 echo "profile expires: $(security cms -D -i "$APP/embedded.mobileprovision" 2>/dev/null | plutil -extract ExpirationDate raw -)"
 xcrun devicectl device install app --device "$DEVICE" "$APP" | grep -E 'App installed|bundleID|ERROR|Reason|Suggestion'

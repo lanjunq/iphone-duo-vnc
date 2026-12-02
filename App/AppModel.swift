@@ -14,17 +14,23 @@ struct SessionSettings {
     var showsStats: Bool
     /// Text copied on the Mac goes to the phone's clipboard.
     var copiesMacClipboard: Bool
-    /// Experiment: Picture in Picture while in the background.
+    /// Experiment: Picture in Picture while in the background; always off in a build without EXPERIMENTS,
+    /// whatever an experimental build stored.
     var pictureInPicture: Bool
     /// 画质: 完整 (`bgrx8888`) or 省流量 (`rgb565`); applies from the next connection.
     var pixelFormat: WirePixelFormat
 
     static func current() -> SessionSettings {
         let d: UserDefaults = UserDefaults.standard
+        #if EXPERIMENTS
+        let pictureInPicture: Bool = d.bool(forKey: AppSettings.pictureInPictureKey)
+        #else
+        let pictureInPicture: Bool = false
+        #endif
         return SessionSettings(naturalScrolling: d.bool(forKey: AppSettings.naturalScrollingKey),
                                showsStats: d.bool(forKey: AppSettings.showsStatsKey),
                                copiesMacClipboard: d.bool(forKey: AppSettings.copiesMacClipboardKey),
-                               pictureInPicture: d.bool(forKey: AppSettings.pictureInPictureKey),
+                               pictureInPicture: pictureInPicture,
                                pixelFormat: d.string(forKey: AppSettings.pixelFormatKey).flatMap(WirePixelFormat.init(rawValue:)) ?? .bgrx8888)
     }
 }
@@ -41,11 +47,15 @@ enum AppSettings {
     static let naturalScrollingKey: String = "naturalScrolling"
     static let showsStatsKey: String = "showsPerformanceStats"
     static let copiesMacClipboardKey: String = "copiesMacClipboardToPhone"
+    #if EXPERIMENTS
+    /// "试验：切到后台时画中画" (only in builds with EXPERIMENTS).
     static let pictureInPictureKey: String = "experimentPictureInPicture"
+    #endif
     static let pixelFormatKey: String = "pictureQuality"
     /// Keys of settings that no longer exist; removed at launch so nothing stale is left behind.
     static let retiredKeys: [String] = ["explicitShift", "zoomButtonLevel"]
 
+    #if EXPERIMENTS
     static let defaults: [String: Any] = [
         autoConnectKey: true,
         previewsKey: true,
@@ -55,6 +65,17 @@ enum AppSettings {
         pictureInPictureKey: false,
         pixelFormatKey: WirePixelFormat.bgrx8888.rawValue,
     ]
+    #else
+    // The same without the experiments' keys.
+    static let defaults: [String: Any] = [
+        autoConnectKey: true,
+        previewsKey: true,
+        naturalScrollingKey: true,
+        showsStatsKey: false,
+        copiesMacClipboardKey: true,
+        pixelFormatKey: WirePixelFormat.bgrx8888.rawValue,
+    ]
+    #endif
 
     /// Registers `defaults` and removes `retiredKeys`. Called once, before anything reads a setting.
     static func register() {

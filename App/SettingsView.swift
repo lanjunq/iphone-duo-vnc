@@ -11,7 +11,9 @@ struct SettingsView: View {
     @AppStorage(AppSettings.naturalScrollingKey) private var naturalScrolling: Bool = true
     @AppStorage(AppSettings.showsStatsKey) private var showsStats: Bool = false
     @AppStorage(AppSettings.copiesMacClipboardKey) private var copiesMacClipboard: Bool = true
+    #if EXPERIMENTS
     @AppStorage(AppSettings.pictureInPictureKey) private var pictureInPicture: Bool = false
+    #endif
     @AppStorage(AppSettings.pixelFormatKey) private var pixelFormat: WirePixelFormat = .bgrx8888
 
     var body: some View {
@@ -61,11 +63,13 @@ struct SettingsView: View {
                 Text("在画面一角显示帧率、延迟和各段耗时，用来看卡顿是网络慢还是手机慢。")
             }
 
+            #if EXPERIMENTS
             Section {
                 Toggle("试验：切到后台时画中画", isOn: $pictureInPicture)
             } footer: {
                 Text("已连接时切到别的 app，桌面缩成画中画浮窗继续显示，期间保持连接、不能操作；关掉浮窗就断开。下次连接时生效。")
             }
+            #endif
 
             Section {
                 Button("演示模式") { startDemo() }

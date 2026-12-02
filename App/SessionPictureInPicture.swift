@@ -1,3 +1,5 @@
+// Experiment (spec/picture-in-picture.md): only in builds with EXPERIMENTS (Debug, Profile, Experimental).
+#if EXPERIMENTS
 import AVFoundation
 import AVKit
 import Accelerate
@@ -543,3 +545,4 @@ private final class FrameFeeder: @unchecked Sendable {
         return sample
     }
 }
+#endif

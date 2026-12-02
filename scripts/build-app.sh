@@ -1,17 +1,17 @@
 #!/bin/zsh
 # Builds the iOS app (with its widget extension) for the iOS Simulator in each build configuration,
-# without signing and without booting a simulator, so it needs no simulator slot. Debug, Profile and
-# Release compile different code (`#if DEBUG`, `TESTHOOKS`), so a change to the app is checked in all
-# three. The builds run one after another (memory), into build/DerivedData-check.
+# without signing and without booting a simulator, so it needs no simulator slot. Debug, Profile,
+# Experimental and Release compile different code (`#if DEBUG`, `TESTHOOKS`, `EXPERIMENTS`), so a change
+# to the app is checked in all four. The builds run one after another (memory), into build/DerivedData-check.
 #
-#   zsh scripts/build-app.sh                 # Debug, Profile and Release
+#   zsh scripts/build-app.sh                 # Debug, Profile, Experimental and Release
 #   zsh scripts/build-app.sh Release         # only the named configurations
 #
 # Exit 0 = every configuration built; on failure the errors and the log path are printed.
 set -u
 cd "$(dirname "$0")/.."
 configs=("$@")
-(( $#configs )) || configs=(Debug Profile Release)
+(( $#configs )) || configs=(Debug Profile Experimental Release)
 mkdir -p build
 xcodegen generate > /dev/null || { echo "xcodegen failed" >&2; exit 1; }
 for config in $configs; do

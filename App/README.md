@@ -31,7 +31,7 @@ Status: builds with Xcode 27.2 and runs in the iPhone Duo simulator and on a rea
 | `KeyInputView.swift`, `SecureEntryViewController.swift`, `DictationViewController.swift`, `EntrySheetButtons.swift` | soft keyboard responder; password / 验证码 sheet; 口述 sheet (a draft dictated, typed or pasted, sent as key presses); the button row both sheets share |
 | `DuoHardware.swift` | the only file using the iOS 27.1 reserved-region and hinge API (`reservedRegions(kind:options:)`, `UIHingeInteraction`): occlusions on every iPhone, the fold only on a screen that reports one |
 | `DeviceOwnerAuthenticator.swift` | the Face ID / passcode check (LocalAuthentication) before 密码 types the saved Mac password |
-| `SessionPictureInPicture.swift` | experiment (设置 > 试验：切到后台时画中画, off by default): feeds scaled frames to an `AVSampleBufferDisplayLayer` behind the Metal view and keeps the session open while the system PiP window is up; its events (supported, started or failed, a heartbeat a minute, closed, back to the app, fallback to disconnect) go to the picture diagnostics; Debug and Profile `DUOVNC_PIP_SIMULATE=1` shows that layer in a corner instead, since the simulator has no PiP |
+| `SessionPictureInPicture.swift` | experiment, only in builds with `EXPERIMENTS` (设置 > 试验：切到后台时画中画, off by default): feeds scaled frames to an `AVSampleBufferDisplayLayer` behind the Metal view and keeps the session open while the system PiP window is up; its events (supported, started or failed, a heartbeat a minute, closed, back to the app, fallback to disconnect) go to the picture diagnostics; Debug and Profile `DUOVNC_PIP_SIMULATE=1` shows that layer in a corner instead, since the simulator has no PiP |
 | `NetworkMonitor.swift` | NWPathMonitor → reconnect when the network comes back |
 | `WidgetGallery.swift` | Debug and Profile only: the widgets' views at widget sizes in light and dark, for screenshots (`-DuoVNCPage widgets`, `widgets-dark`) |
 | `PrivacyInfo.xcprivacy` (and `../Widget/PrivacyInfo.xcprivacy`) | privacy manifests: no tracking, no collected data; the app declares UserDefaults (`CA92.1`, its own defaults only) and system boot time (`35F9.1`, `systemUptime` for intervals inside the app); the widget calls no required reason API. Add a category here when new code calls one (Apple's list: UserDefaults, `systemUptime` / `mach_absolute_time`, file timestamps, disk space, active keyboards) |
@@ -63,8 +63,9 @@ and gitignored.
 zsh scripts/install-device.sh
 ```
 
-The script generates the Xcode project, builds for the connected phone, signs, and installs. The phone
-must be unlocked. Things that go wrong:
+The script generates the Xcode project, builds the `Experimental` configuration (see "Experiments"
+below) for the connected phone, signs, and installs. The phone must be unlocked. `DUOVNC_CONFIG=Release`
+installs the App Store build instead. Things that go wrong:
 
 - "Developer Mode disabled": see step 4 above.
 - Install fails with `0xe8008012` ("This provisioning profile cannot be installed on this device"):
@@ -206,6 +207,20 @@ exits non-zero if any failed. Not covered: UIKit touch delivery and the arbitrat
 recognizers (for example the one-finger recognizer giving way when a second finger lands). To add a
 scenario, add an entry (name, touch steps, expected checks) to the JSON file; the step and check
 vocabulary is documented in `Sources/RFBMockOracle/GestureRegression.swift` and `GestureChecks.swift`.
+
+## Experiments
+
+Experiments (now: Picture in Picture) are compiled only with the condition `EXPERIMENTS`, which the `Debug`,
+`Profile` and `Experimental` configurations set and `Release` (the App Store build) does not
+(spec/demo-and-tools.md). `Experimental` is Release plus `EXPERIMENTS`; `scripts/install-device.sh` uses it.
+To add an experiment:
+
+1. Wrap its app-side code in `#if EXPERIMENTS … #endif`: whole files under `App/`, every call site, and its
+   row in `SettingsView`. Package code (`Sources/`) stays unconditional, so `scripts/test.sh` covers it.
+2. Put its settings key and default under `#if EXPERIMENTS` too, and make its `SessionSettings` value plain
+   `false` without it (see `pictureInPicture` in `AppModel.swift`), so a value an experimental build
+   stored never applies to a Release build.
+3. Info.plist keys it needs go in the `postBuildScripts` step of `project.yml`, never in `info.properties`.
 
 ## Performance (tap-to-picture latency)
 
