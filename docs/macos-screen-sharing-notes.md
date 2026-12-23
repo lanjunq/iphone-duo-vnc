@@ -259,7 +259,8 @@ Sources: the layouts above were measured here or read from the binaries named ab
 reverse-engineering notes (the iShareScreen project's protocol documents) pointed at what to look
 for; where they differ from these measurements (the SRP challenge header, the padded generator in
 the SRP proof, how the answer is carried, the SetEncryption forms), these notes follow the
-measurements. No code or text was taken from them.
+measurements. No code was taken from that project (AGPL-3.0); two field layouts in `tools/hpprobe`
+keep its notation.
 
 ## Not tested
 

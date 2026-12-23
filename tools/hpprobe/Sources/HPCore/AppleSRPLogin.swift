@@ -35,8 +35,9 @@ public struct Reader {
 
 /// Wire pieces of macOS Screen Sharing's SRP login, security type 33 with RSA1 authtype 2
 /// (the username travels RSA-encrypted, then SRP-6a) and type 36 (same SRP, username in clear).
-/// Layouts follow public reverse-engineering notes (see the spike report) and were checked against
-/// macOS 27 with this probe.
+/// Layouts, and the notation for two of them, follow the protocol documents of the iShareScreen project
+/// (AGPL-3.0; no code was taken) and were checked against macOS 27 with this probe; see
+/// docs/macos-screen-sharing-notes.md, "Encrypted session and sound".
 public enum AppleSRPLogin {
     /// RSA key request, written in the same segment as the selection byte 33.
     public static let keyRequest: [UInt8] = [0, 0, 0, 10, 1, 0] + Array("RSA1".utf8) + [0, 0, 0, 0]
