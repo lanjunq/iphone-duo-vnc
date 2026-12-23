@@ -1,31 +1,65 @@
-# iPhone Duo VNC
+# Unfold: Remote Desktop
 
-A VNC client for the foldable iPhone Duo, made for one job: briefly taking over a Mac through the
-Screen Sharing server built into macOS. Tap the right button, type a password, leave.
+Use your Mac from iPhone Duo. Unfold is a VNC client for the foldable iPhone, made for one job: briefly
+taking over a Mac through the Screen Sharing server built into macOS. An agent waits for a permission
+click, or a dialog wants a password, and you are not at your desk. Tap the button, type the password, leave.
 
-![Demo mode on the outer display](docs/images/demo-outer-display.png)
+[![Unfold tour: trackpad, half-fold, password and unfolded layouts](docs/images/tour.gif)](docs/images/tour.mp4)
 
-- **macOS account login** (Apple's type 33 scheme), with the server key pinned on first use.
-- **Trackpad pointer**: slide to move the cursor (with a loupe), tap to click where it is, tap then slide to drag.
-- **Passwords** go through a secure field and are sent as key presses, never via the clipboard.
-- **A small two-level toolbar**: 手势 (click, double-click, right-click, Mission Control, App Exposé), 键盘 (keyboard, password), zoom, lock, disconnect.
-- **Foldable layout**: the strip a 16:9 desktop leaves empty becomes the toolbar; folding keeps the session.
-- **Demo mode** works offline against a built-in fake server.
+<sub>[Watch the full 46-second tour](docs/images/tour.mp4). The app is recorded in the iPhone Duo simulator;
+the Mac desktop in it is a drawing served by this project's mock server.</sub>
+
+## What it does
+
+- **The screen is a trackpad.** Slide to move the pointer, tap to click where it is, tap then slide to
+  drag. Two fingers scroll, right-click and zoom; three send the Mission Control and Spaces shortcuts.
+- **The layout follows the fold.** Half-folded, the desktop stands on the top half and the bottom half is
+  the trackpad. Folding, unfolding and rotating keep the session. Regular iPhones get a layout too (iOS 26+).
+- **Passwords** are typed as key presses after Face ID, never through the clipboard. Chinese and emoji
+  arrive as typed as well.
+- **Nothing to install on the Mac.** Log in with your macOS account; the server's key is pinned on first
+  use. Add a Mac from a QR code, a `vnc://` link, a `.vncloc` file, or the list of nearby Macs.
+- **Quick ways in**: Home Screen widgets, a Control Center control, Shortcuts and Siri.
+- **Small things**: text copied on the Mac is ready to paste on the phone, a view-only lock, a data-saving
+  picture mode, an overlay that shows where the time goes, and a demo mode that works offline.
+
+| Loupe for exact clicks | Saved Macs | Widgets |
+| :---: | :---: | :---: |
+| <img src="docs/images/loupe.png" width="240" alt="A session on the outer display with the loupe over the Allow button"> | <img src="docs/images/home.png" width="240" alt="The home screen with three saved Macs and their desktop previews"> | <img src="docs/images/widgets.png" width="240" alt="The two Unfold widgets on the Home Screen"> |
+
+## How it is built
+
+Swift and system frameworks only, no third-party dependencies.
+
+- **Protocol** (`Sources/RFB*`): an RFB client written from RFC 6143 and from measurements against the real
+  macOS server, including Apple's account login, clipboard messages and encrypted session.
+- **Logic without UIKit** (`Sources/DuoVNCKit`, `Sources/DuoVNCSession`): pointer engine, fold layout,
+  input pacing, reconnecting. It lives in a Swift package, so 700+ tests run on macOS without a simulator.
+- **App** (`App/`, `Widget/`): SwiftUI pages, a UIKit session screen, and a Metal view for the desktop.
+- **Mock server** (`rfbmock`): powers demo mode and the gesture regression, which plays 27 touch scenarios in
+  the app and checks what the server received rather than what the screen looked like.
+
+macOS Screen Sharing differs from the RFB standard in ways that are mostly undocumented. For example, it
+quits about 15 seconds after its last viewer leaves, and if the next viewer sends its encodings one
+millisecond too late, that connection stays black for good.
+[docs/macos-screen-sharing-notes.md](docs/macos-screen-sharing-notes.md) records what was measured and how.
 
 ## Status
 
-A personal project, not on the App Store; the interface is in Simplified Chinese. It runs on a real
-iPhone Duo against macOS 27 over Tailscale, and the protocol code has 370 tests. VNC-password and
-Apple Remote Desktop logins, the clipboard, and cellular performance are untested against a real Mac.
-Most of the code was written by AI agents (Claude) directed and tested by the author.
+A personal project in active development, not on the App Store. The interface is in English and Simplified
+Chinese. It runs on a real iPhone Duo against macOS 27 over Tailscale. VNC-password and Apple Remote Desktop
+logins have not been tried against a real Mac, and performance over cellular has not been measured. Playing
+the Mac's sound and Picture in Picture are experiments: off by default, and left out of the Release build.
 
-Only the login is encrypted; the session is plain RFB. Use it over Tailscale or another private
-tunnel, never over the open internet.
+Most of the code was written by AI agents (Claude), directed and tested by the author.
+
+**Security:** by default only the login is encrypted; the session is plain RFB. Use it over Tailscale or
+another private tunnel, never over the open internet.
 
 ## Build
 
 Needs Xcode 27.1+, [XcodeGen](https://github.com/yonaskolb/XcodeGen), an Apple ID (a free one works,
-renewed every 7 days) and an iPhone Duo in Developer Mode.
+renewed every 7 days) and an iPhone in Developer Mode.
 
 ```sh
 cp App/Signing.xcconfig.example App/Signing.xcconfig   # set DEVELOPMENT_TEAM
@@ -33,17 +67,15 @@ zsh scripts/install-device.sh
 scripts/test.sh                                        # package tests, no simulator needed
 ```
 
-More: [App/README.md](App/README.md) for building and installing, and
-[docs/macos-screen-sharing-notes.md](docs/macos-screen-sharing-notes.md) for what macOS Screen Sharing
-actually does on the wire.
+[App/README.md](App/README.md) covers building, installing and the test tools;
+[CONTRIBUTING.md](CONTRIBUTING.md) covers changes.
 
 ## Spec
 
-The spec is a snapshot of the current source of truth: coherent, top-down, and concise. It states what
-is decided now, not how we got there; when a decision changes, the text is rewritten in place and git
-keeps the history. [`spec/`](spec/README.md) declares what the app should be: every significant feature
-or design choice is discussed and recorded there before it is built, the spec files never contradict
-each other, and every change that alters behavior updates the matching spec in the same change.
+[`spec/`](spec/README.md) (in Chinese) declares what the app should be. It is a snapshot of the current
+decisions and their reasons, not a log: when a decision changes, the text is rewritten in place and git keeps
+the history. Features are written down there before they are built, and a change that alters behavior updates
+the matching file in the same commit. People and coding agents work from the same text.
 
 ## Credits and license
 
