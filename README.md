@@ -4,10 +4,17 @@ Use your Mac from iPhone Duo. Unfold is a VNC client for the foldable iPhone, ma
 taking over a Mac through the Screen Sharing server built into macOS. An agent waits for a permission
 click, or a dialog wants a password, and you are not at your desk. Tap the button, type the password, leave.
 
-[![Unfold tour: trackpad, half-fold, password and unfolded layouts](docs/images/tour.gif)](docs/images/tour.mp4)
+![Unfold tour: trackpad, half-fold, password and unfolded layouts](docs/images/tour.gif)
 
-<sub>[Watch the full 46-second tour](docs/images/tour.mp4). The app is recorded in the iPhone Duo simulator;
-the Mac desktop in it is a drawing served by this project's mock server.</sub>
+<details>
+<summary>Watch the full 46-second tour</summary>
+
+https://github.com/user-attachments/assets/e966d504-9e16-4c22-b515-7209e8a44771
+
+</details>
+
+<sub>The app is recorded in the iPhone Duo simulator; the Mac desktop in it is a drawing served by this
+project's mock server.</sub>
 
 ## What it does
 
